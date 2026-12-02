@@ -4,7 +4,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import {
   R, TICK_MS, JUMP_DODGE, PLAYER_RADIUS, LEVEL_CAP, EVOLVE_LEVELS, POPULATION, PROTECT_MS, RESPAWN_MS,
-  DEATH_LEVEL_KEEP, RARITY_WEIGHTS, STOMP_RADIUS, SWIM, xpNeed, xpTotal, bounty, sizeOf, sunDirection, isNight, NODE_TYPES,
+  DEATH_LEVEL_KEEP, RARITY_WEIGHTS, STOMP_RADIUS, SWIM, SPAWN_CLEARANCE, LUCKY, maxHpAt, xpNeed, xpTotal, bounty, sizeOf, sunDirection, isNight, NODE_TYPES,
   CRITTERS, CRITTER_KEYS, ENRAGE, ABILITY, PLACES, EVENTS, SHOT_KIND, CLASSES, CLASS_KEYS, evolutionsOf,
   classForLevel, CARDS, deriveStats, shotRange, shotPosition, shotAltitude, MAX_ELEVATION, PLAYER_HEIGHT, makeWorld,
 } from './shared/world.js';
@@ -34,8 +34,7 @@ const PILOT_PROTECT_MS = 2000;
 const MAX_JUMP = 40;
 const MAX_NAME = 14;
 const MAX_BOTS = 9;
-const SPAWN_CLEARANCE = 2;
-const BITER_CLEARANCE = 12;
+const NODE_CLEARANCE = 2;
 const LAND_MIN = -0.4;
 const REGEN_DELAY_MS = 5000;
 const ASSIST_MS = 15000;
@@ -131,8 +130,12 @@ const world = makeWorld(SEED);
 const lm = world.landmarks;
 const nodes = world.nodes.map((n) => ({
   id: n.id, type: n.type, def: NODE_TYPES[n.type], p: [n.x, n.y, n.z], hp: NODE_TYPES[n.type].hp, respawnAt: 0,
-  top: NODE_TYPES[n.type].height * n.scale,
+  top: NODE_TYPES[n.type].height * n.scale, lucky: false, fuse: null,
 }));
+const PLAIN_NODES = new Set(['boom', 'mega', 'obsidian']);
+const rollLucky = (node) => !PLAIN_NODES.has(node.type) && Math.random() < LUCKY.chance;
+for (const node of nodes) node.lucky = rollLucky(node);
+const fuses = new Set();
 const bushes = nodes.filter((n) => n.type === 'bush');
 const CROWN_KEEPOUT = PLACES.crown.sentinelRing + CRITTERS.sentinel.sense + 3;
 const LAVA_KEEPOUT = PLACES.volcano.crater + 1.5;
@@ -226,7 +229,7 @@ function findPoints(what, fits) {
   const points = [];
   for (let i = 0; i < 8000; i++) {
     const p = randomUnit();
-    if (fits(heightAt(p)) && awayFromPlaces(p) && nodes.every((n) => dist(p, n.p) >= SPAWN_CLEARANCE)) points.push(p);
+    if (fits(heightAt(p)) && awayFromPlaces(p) && nodes.every((n) => dist(p, n.p) >= NODE_CLEARANCE)) points.push(p);
   }
   if (!points.length) throw new Error(`seed ${SEED} has no ${what}`);
   return points;
@@ -589,7 +592,7 @@ function helloMessage() {
     t: 'hello',
     now,
     seed: SEED,
-    nodes: nodes.filter((n) => n.hp < n.def.hp).map((n) => [n.id, Math.ceil(n.hp)]),
+    nodes: nodes.filter((n) => n.lucky || n.hp < n.def.hp).map((n) => [n.id, Math.ceil(n.hp), n.lucky ? 1 : 0]),
     roster: roster(),
     shots: [...shots.values()].map(shotView),
     critters: [...critters.values()].map(critterView),
@@ -619,6 +622,7 @@ function flushMe(now) {
 }
 
 const isProtected = (pl, now) => !pl.dead && now < pl.protectedUntil;
+const isShielded = (pl, now) => !pl.dead && now < pl.shieldUntil;
 const isHidden = (pl, now) => pl.stats.stealth > 0 && !pl.dead && now >= pl.revealUntil
   && now - pl.stillSince >= ABILITY.stealth.still * 1000;
 const swimming = (pl) => heightAt(pl.p) < SWIM.depth;
@@ -634,7 +638,7 @@ function reveal(pl, now) {
 function snapshot(now) {
   const p = [], c = [];
   for (const pl of players.values()) {
-    const flags = (pl.dead ? 1 : 0) | (isProtected(pl, now) ? 2 : 0) | (isHidden(pl, now) ? 4 : 0)
+    const flags = (pl.dead ? 1 : 0) | (isProtected(pl, now) || isShielded(pl, now) ? 2 : 0) | (isHidden(pl, now) ? 4 : 0)
       | (isDiving(pl, now) ? 8 : 0) | (pl.piloting ? 16 : 0);
     p.push([pl.id, r4(pl.p[0]), r4(pl.p[1]), r4(pl.p[2]), r4(pl.f[0]), r4(pl.f[1]), r4(pl.f[2]), r4(pl.y), pl.mv, Math.ceil(pl.hp), flags]);
   }
@@ -656,22 +660,23 @@ function farFromPlayers(points, self) {
   return best.slice();
 }
 
-function biterGap(p) {
+function spawnGap(p, self) {
   let gap = Infinity;
   for (const critter of critters.values()) {
-    if (critter.def.touch > 0 || critter.def.shoot) gap = Math.min(gap, dist(p, critter.p));
+    if (critter.owner !== self.id && (critter.def.touch > 0 || critter.def.shoot)) gap = Math.min(gap, dist(p, critter.p));
   }
+  for (const other of players.values()) if (other !== self && !other.dead) gap = Math.min(gap, dist(p, other.p));
   return gap;
 }
 
-function safeSpawnPoints() {
-  const gaps = spawnPoints.map(biterGap);
-  const safe = spawnPoints.filter((p, i) => gaps[i] >= BITER_CLEARANCE);
-  return safe.length ? safe : [spawnPoints[gaps.indexOf(Math.max(...gaps))]];
+function spawnPointFor(self) {
+  const gaps = spawnPoints.map((p) => spawnGap(p, self));
+  const safe = spawnPoints.filter((p, i) => gaps[i] >= SPAWN_CLEARANCE);
+  return safe.length ? farFromPlayers(safe, self) : spawnPoints[gaps.indexOf(Math.max(...gaps))].slice();
 }
 
 function place(pl, now) {
-  pl.p = farFromPlayers(safeSpawnPoints(), pl);
+  pl.p = spawnPointFor(pl);
   pl.f = tangent(pl.p, Math.abs(pl.p[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]);
   pl.y = 0;
   pl.mv = 0;
@@ -680,6 +685,7 @@ function place(pl, now) {
   pl.hp = pl.maxHp;
   pl.dead = false;
   pl.protectedUntil = now + PROTECT_MS;
+  pl.shieldUntil = now + PROTECT_MS;
   pl.stillAt = pl.p;
   pl.stillSince = now;
   pl.heat = 0;
@@ -690,8 +696,8 @@ function addPlayer(name, conn, now) {
   const pl = {
     id: nextPlayerId++, name, hue: Math.floor(Math.random() * 360), conn, bot: null,
     cls: 'sprout', evo: null, level: 1, xp: 0, score: 0, radius: PLAYER_RADIUS, tall: PLAYER_HEIGHT, cards: [], stats,
-    maxHp: stats.maxHp, hp: stats.maxHp, offer: null, pending: [],
-    p: null, f: null, y: 0, mv: 0, airborne: false, dead: false, protectedUntil: 0, respawnAt: 0, hits: [],
+    maxHp: maxHpAt(stats, 1), hp: maxHpAt(stats, 1), offer: null, pending: [],
+    p: null, f: null, y: 0, mv: 0, airborne: false, dead: false, protectedUntil: 0, shieldUntil: 0, respawnAt: 0, hits: [],
     fireAt: 0, firedAt: 0, heat: 0, volleys: 0, lastHurt: -Infinity, lastStomp: -Infinity,
     stillAt: null, stillSince: now, revealUntil: 0, dashUntil: 0, actAt: 0, warpAt: 0,
     drones: [], rammed: new Map(), under: false, diveOk: false, diveAt: 0, surfacedAt: -Infinity, piloting: false,
@@ -729,11 +735,15 @@ function refreshEvo(pl) {
   pl.meDirty = true;
 }
 
-function refreshStats(pl) {
+function refreshMaxHp(pl) {
   const before = pl.maxHp;
-  pl.stats = deriveStats(pl.cls, pl.cards);
-  pl.maxHp = pl.stats.maxHp;
+  pl.maxHp = maxHpAt(pl.stats, pl.level);
   if (!pl.dead) pl.hp = Math.min(pl.maxHp, pl.hp + Math.max(0, pl.maxHp - before));
+}
+
+function refreshStats(pl) {
+  pl.stats = deriveStats(pl.cls, pl.cards);
+  refreshMaxHp(pl);
   if (pl.drones.length !== pl.stats.drones) {
     pl.drones = Array.from({ length: pl.stats.drones }, (_, i) => ((i + 1) * ABILITY.drone.every) / pl.stats.drones);
   }
@@ -749,6 +759,7 @@ function evolve(pl, cls) {
 }
 
 function gainXp(pl, base, kind) {
+  if (pl.dead || pl.level >= LEVEL_CAP) return;
   const n = Math.round(base * XP_SCALE * pl.stats.xpGain * (eclipsed() ? EVENTS.eclipse.xp : 1));
   if (n <= 0) return;
   const was = pl.level;
@@ -758,12 +769,14 @@ function gainXp(pl, base, kind) {
     pl.level++;
     pl.pending.push(false);
   }
+  if (pl.level >= LEVEL_CAP) pl.xp = 0;
   setProgress(pl);
   if (pl.conn) send(pl.conn, { t: 'xp', n, k: kind });
   if (pl.level === was) {
     rosterDirty = true;
     return;
   }
+  refreshMaxHp(pl);
   openOffer(pl);
   refreshEvo(pl);
   broadcastRoster();
@@ -822,7 +835,7 @@ function regenerate(pl, now, dt) {
 }
 
 function hurtPlayer(pl, damage, source, now, powered) {
-  if (untouchable(pl, now)) return 0;
+  if (pl.dead || untouchable(pl, now)) return 0;
   const dealt = Math.min(pl.hp, damage * (1 - Math.min(pl.stats.resist, 0.5)));
   pl.hp -= dealt;
   pl.lastHurt = now;
@@ -840,6 +853,7 @@ function hurtPlayer(pl, damage, source, now, powered) {
 }
 
 function kill(victim, source, now) {
+  victim.dead = true;
   const marked = timed !== null && timed.k === 'bounty' && timed.target === victim.id;
   const pot = bounty(victim.level, (leader() === victim ? 1.5 : 1) * (marked ? EVENTS.bounty.multiplier : 1));
   const shares = new Map();
@@ -849,7 +863,10 @@ function kill(victim, source, now) {
     shares.set(by, (shares.get(by) || 0) + n);
     total += n;
   }
-  victim.dead = true;
+  for (const [id, n] of shares) {
+    const hitter = players.get(id);
+    if (hitter) gainXp(hitter, (pot * n) / total, 'kill');
+  }
   victim.respawnAt = now + RESPAWN_MS;
   victim.mv = 0;
   victim.y = 0;
@@ -864,10 +881,6 @@ function kill(victim, source, now) {
   setProgress(victim);
   refreshEvo(victim);
   broadcast({ t: 'dead', id: victim.id, by: source.id, byName: source.name });
-  for (const [id, n] of shares) {
-    const hitter = players.get(id);
-    if (hitter) gainXp(hitter, (pot * n) / total, 'kill');
-  }
   broadcastRoster();
 }
 
@@ -996,15 +1009,51 @@ function hurtNode(node, damage, owner, now) {
   broadcast({ t: 'n', id: node.id, hp: Math.ceil(node.hp), by: owner.id });
   if (node.hp > 0) return;
   node.respawnAt = now + node.def.respawn * 1000;
-  gainXp(owner, node.def.xp, 'node');
+  gainXp(owner, node.def.xp * (node.lucky ? LUCKY.xp : 1), 'node');
   if (node.def.heal) heal(owner, node.def.heal);
+  if (node.lucky) heal(owner, LUCKY.heal);
+  node.lucky = false;
+  if (node.def.blast) detonate(node, owner, now);
+}
+
+function detonate(pod, owner, now) {
+  const { radius, damage, chain } = pod.def.blast;
+  broadcast({ t: 'boom', id: pod.id, p: pod.p.map(r4), r: radius });
+  for (const node of nodes) {
+    if (node.hp <= 0 || dist(pod.p, node.p) > radius) continue;
+    if (!node.def.blast) {
+      hurtNode(node, damage, owner, now);
+    } else if (!node.fuse) {
+      node.fuse = { by: owner.id, at: now + chain };
+      fuses.add(node);
+    }
+  }
+  for (const critter of critters.values()) {
+    if (dist(pod.p, critter.p) <= radius) hurtCritter(critter, damage, owner);
+  }
+  if (boss && boss.state === 2 && dist(pod.p, boss.p) <= radius + EVENTS.moon.radius) hurtBoss(damage, owner, now);
+  for (const pl of players.values()) {
+    if (pl.y >= SHELL_CEILING || isShielded(pl, now) || dist(pod.p, pl.p) > radius) continue;
+    hurtPlayer(pl, damage, owner, now);
+  }
+}
+
+function burnFuses(now) {
+  for (const node of fuses) {
+    if (now < node.fuse.at) continue;
+    const owner = players.get(node.fuse.by);
+    fuses.delete(node);
+    node.fuse = null;
+    if (owner && node.hp > 0) hurtNode(node, node.hp, owner, now);
+  }
 }
 
 function respawnNodes(now) {
   for (const node of nodes) {
     if (node.hp > 0 || now < node.respawnAt) continue;
     node.hp = node.def.hp;
-    broadcast({ t: 'n', id: node.id, hp: node.hp, by: 0 });
+    node.lucky = rollLucky(node);
+    broadcast({ t: 'n', id: node.id, hp: node.hp, by: 0, l: node.lucky ? 1 : undefined });
   }
 }
 
@@ -1122,7 +1171,8 @@ function collide(shot, owner, pos, travelled, now) {
   const alt = shotAltitude(travelled, shot.rg, shot.lift);
   if (shot.owner > 0 && collideWorld(shot, owner, pos, travelled, alt, now)) return;
   for (const pl of players.values()) {
-    if (pl === owner || pl.dead || now < pl.protectedUntil || untouchable(pl, now)) continue;
+    if (pl === owner || pl.dead || untouchable(pl, now)) continue;
+    if (now < (shot.owner > 0 ? pl.protectedUntil : pl.shieldUntil)) continue;
     if (!level(shot, alt, pl.y, pl.y + pl.tall) || !touches(pos, pl.p, shot.r + pl.radius) || !unseen(shot, pl)) continue;
     const dealt = hurtPlayer(pl, shot.damage, owner, now, shot.flags);
     if (shot.owner > 0) leech(owner, dealt);
@@ -1268,7 +1318,7 @@ function hurtCritter(critter, damage, owner) {
 function nearestPlayer(p, range, now) {
   let best = null, bestGap = range;
   for (const pl of players.values()) {
-    if (pl.dead || isHidden(pl, now) || untouchable(pl, now)) continue;
+    if (pl.dead || isHidden(pl, now) || untouchable(pl, now) || isShielded(pl, now)) continue;
     const gap = dist(p, pl.p);
     if (gap < bestGap) {
       best = pl;
@@ -1282,7 +1332,7 @@ function preyOf(critter, sense, now) {
   if (critter.owner > 0) return nearestFoe(players.get(critter.owner), critter.p, sense, now);
   if (critter.prey === 0) return nearestPlayer(critter.p, sense, now);
   const marked = players.get(critter.prey);
-  return marked && !marked.dead && !isHidden(marked, now) && !untouchable(marked, now) ? marked : null;
+  return marked && !marked.dead && !isHidden(marked, now) && !untouchable(marked, now) && !isShielded(marked, now) ? marked : null;
 }
 
 const radiusOf = (target) => (target.def ? target.def.radius : target === boss ? EVENTS.moon.radius : target.radius);
@@ -1293,7 +1343,7 @@ function bite(critter, prey, power, now) {
   const owner = players.get(critter.owner);
   if (prey.def) hurtCritter(prey, power, owner);
   else if (prey === boss) hurtBoss(power, owner, now);
-  else if (!isProtected(prey, now)) hurtPlayer(prey, power, owner ?? { id: -1, name: `a ${critter.type}` }, now);
+  else if (!(owner ? isProtected(prey, now) : isShielded(prey, now))) hurtPlayer(prey, power, owner ?? { id: -1, name: `a ${critter.type}` }, now);
 }
 
 function critterShot(critter, prey, now) {
@@ -1420,7 +1470,7 @@ function addZone(p, r, now) {
 function hazards(now) {
   for (const zone of zones.values()) if (now >= zone.until) zones.delete(zone.id);
   for (const pl of players.values()) {
-    if (pl.dead || isProtected(pl, now)) continue;
+    if (pl.dead || isShielded(pl, now)) continue;
     if (pl.y < LAVA_CEILING && dist(pl.p, lm.volcano) <= PLACES.volcano.crater) {
       hurtPlayer(pl, PLACES.volcano.lavaDps * HAZARD_S, LAVA, now);
     }
@@ -1474,13 +1524,14 @@ function dropMeteor(p, warn, big, now) {
 function meteorImpact(rock, now) {
   const cfg = EVENTS.meteor;
   for (const pl of players.values()) {
-    if (!pl.dead && !isProtected(pl, now) && dist(pl.p, rock.p) <= rock.r) {
+    if (!pl.dead && !isShielded(pl, now) && dist(pl.p, rock.p) <= rock.r) {
       hurtPlayer(pl, rock.big ? cfg.finaleDamage : cfg.damage, METEOR, now);
     }
   }
   for (const node of nodes) {
     if (node.hp <= 0 || dist(node.p, rock.p) > rock.r) continue;
     node.hp = 0;
+    node.lucky = false;
     node.respawnAt = now + node.def.respawn * 1000;
     broadcast({ t: 'n', id: node.id, hp: 0, by: 0 });
   }
@@ -1593,6 +1644,7 @@ function crashShip(pilot, now) {
   if (pilot) {
     pilot.piloting = false;
     pilot.protectedUntil = now + PILOT_PROTECT_MS;
+    pilot.shieldUntil = now + PILOT_PROTECT_MS;
     pilot.fireAt = 0;
   }
   for (const pl of players.values()) {
@@ -1804,7 +1856,7 @@ function botTarget(bot) {
       bestWeight = weight;
     }
   };
-  for (const node of nodes) if (node.hp > 0) weigh(node);
+  for (const node of nodes) if (node.hp > 0 && !node.def.blast) weigh(node);
   for (const critter of critters.values()) {
     if (critter.owner === bot.id || (critter.type === 'golem' && bot.level < BOT_GOLEM_LEVEL)) continue;
     if ((critter.type === 'warden' || critter.type === 'sentinel') && !veteran) continue;
@@ -1949,6 +2001,7 @@ function botTick(bot, now, dt) {
 
 function simulate(now, dt) {
   respawnNodes(now);
+  burnFuses(now);
   for (const pl of players.values()) {
     if (pl.dead && pl.bot && now >= pl.respawnAt) respawn(pl, now);
     regenerate(pl, now, dt);
