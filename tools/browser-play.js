@@ -9,7 +9,8 @@ const CHROME = path.join(os.homedir(), 'packages/moonlet-browsers/chrome-headles
 const KEYS = {
   W: ['KeyW', 'w', 87], A: ['KeyA', 'a', 65], S: ['KeyS', 's', 83], D: ['KeyD', 'd', 68],
   Q: ['KeyQ', 'q', 81], E: ['KeyE', 'e', 69], F: ['KeyF', 'f', 70], R: ['KeyR', 'r', 82],
-  1: ['Digit1', '1', 49], 2: ['Digit2', '2', 50], 3: ['Digit3', '3', 51],
+  1: ['Digit1', '1', 49], 2: ['Digit2', '2', 50], 3: ['Digit3', '3', 51], 4: ['Digit4', '4', 52], 5: ['Digit5', '5', 53],
+  SHIFT: ['ShiftLeft', 'Shift', 16],
   SPACE: ['Space', ' ', 32], ENTER: ['Enter', 'Enter', 13], ESC: ['Escape', 'Escape', 27], BACKSPACE: ['Backspace', 'Backspace', 8],
   LEFT: ['ArrowLeft', 'ArrowLeft', 37], UP: ['ArrowUp', 'ArrowUp', 38], RIGHT: ['ArrowRight', 'ArrowRight', 39], DOWN: ['ArrowDown', 'ArrowDown', 40],
 };

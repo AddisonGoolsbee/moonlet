@@ -12,7 +12,8 @@ import {
 const ROOT = import.meta.dirname;
 const HOST = process.env.HOST || '127.0.0.1';
 const PORT = Number(process.env.PORT || 8787);
-const SEED = Number(process.env.SEED || 7);
+const SEED = Number(process.env.SEED || Math.floor(Math.random() * 1e6));
+const XP_SCALE = Number(process.env.XP_SCALE || 1);
 
 const MAX_CONNS = 40;
 const MAX_PAYLOAD = 16 * 1024;
@@ -751,7 +752,7 @@ function evolve(pl, cls) {
 }
 
 function gainXp(pl, base, kind) {
-  const n = Math.round(base * pl.stats.xpGain * (eclipsed() ? EVENTS.eclipse.xp : 1));
+  const n = Math.round(base * XP_SCALE * pl.stats.xpGain * (eclipsed() ? EVENTS.eclipse.xp : 1));
   if (n <= 0) return;
   const was = pl.level;
   pl.xp += n;

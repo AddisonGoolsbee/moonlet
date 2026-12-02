@@ -508,7 +508,7 @@ function addAvatar(info) {
   av.setTint(tmpColor.setHSL(info.hue / 360, 0.85, 0.6));
   av.setClass(info.cls);
   scene.add(av.group);
-  const a = { id: info.id, av, p: new THREE.Vector3(0, 1, 0), f: new THREE.Vector3(0, 0, 1), tp: new THREE.Vector3(0, 1, 0), tf: new THREE.Vector3(0, 0, 1), y: 0, ty: 0, mv: 0, recoil: 0, hp: info.maxHp, dead: false, prot: false, hidden: false, fresh: true, size: 1, cls: info.cls };
+  const a = { id: info.id, av, p: new THREE.Vector3(0, 1, 0), f: new THREE.Vector3(0, 0, 1), tp: new THREE.Vector3(0, 1, 0), tf: new THREE.Vector3(0, 0, 1), y: 0, ty: 0, mv: 0, recoil: 0, hp: info.maxHp, dead: false, prot: false, hidden: false, fresh: true, size: 1, shown: 1, cls: info.cls };
   if (info.id === me.id) av.setNameVisible(false);
   avatars.set(info.id, a);
   return a;
@@ -615,7 +615,10 @@ function addShot(r) {
   shotColor(s.owner, s.kind, r[13], s.color);
   shots.set(s.id, s);
   const a = avatars.get(s.owner);
-  if (a) a.recoil = 1;
+  if (a) {
+    a.recoil = 1;
+    if (nearness(a.p) > 0) burst(tmpA.copy(a.av.group.position).addScaledVector(a.p, 1.1 * a.size).addScaledVector(s.d, 1.2 * a.size), s.d, s.color, 4, 3.2, 0.9);
+  }
   if (s.owner !== me.id) {
     const v = nearness(s.p0);
     if (s.kind === SHOT_KIND.boss) sfx.thud(v * 0.5);
@@ -1497,8 +1500,10 @@ function updateAvatars(dt) {
     a.recoil = Math.max(0, a.recoil - dt * 7);
     a.av.group.position.copy(a.p).multiplyScalar(R + Math.max(world.height(a.p.x, a.p.y, a.p.z), SWIM_DEPTH) + a.y);
     orient(a.av.group, a.p, a.f);
+    a.shown += (a.size - a.shown) * Math.min(1, dt * 4);
+    const q = a.recoil * a.recoil;
     if (mine && me.warp) a.av.group.scale.setScalar(a.size * Math.max(0.03, me.warp === 1 ? 1 - me.warpT / 0.65 : me.warpT / 0.5));
-    else a.av.group.scale.setScalar(a.av.group.scale.x + (a.size - a.av.group.scale.x) * Math.min(1, dt * 4));
+    else a.av.group.scale.set(a.shown * (1 + 0.22 * q), a.shown * (1 - 0.28 * q), a.shown * (1 + 0.34 * q));
     const wet = world.height(a.p.x, a.p.y, a.p.z) < SWIM.depth;
     a.av.update(dt, { moving: mine ? me.moving : a.mv === 1, recoil: a.recoil, airborne: a.y > 0.4, dash: mine && performance.now() < me.dashUntil, swim: wet && a.y > -0.5, dive: wet && a.y <= -0.5 });
     if (a.id === leaderId && !a.dead && !mine) {
