@@ -980,6 +980,7 @@ export class Avatar {
     this.tag = new THREE.Sprite(
       new THREE.SpriteMaterial({ map: this.tagTexture, transparent: true, depthWrite: false }),
     );
+    this.tagZoom = 1;
     this.figure.add(this.tag);
     this.drawTag();
     this.setClass('sprout');
@@ -1068,6 +1069,10 @@ export class Avatar {
 
   setNameVisible(visible) {
     this.tag.visible = visible;
+  }
+
+  setTagZoom(zoom) {
+    this.tagZoom = zoom;
   }
 
   setCrown(on) {
@@ -1159,8 +1164,9 @@ export class Avatar {
     });
 
     const level = this.group.scale.y;
-    this.tag.scale.set(TAG_SIZE / level, (TAG_SIZE * TAG_HEIGHT) / TAG_WIDTH / level, 1);
-    this.tag.position.y = 2 + spec.lift + 0.45 / level;
+    const zoom = this.tagZoom / level;
+    this.tag.scale.set(TAG_SIZE * zoom, ((TAG_SIZE * TAG_HEIGHT) / TAG_WIDTH) * zoom, 1);
+    this.tag.position.y = 2 + spec.lift + 0.45 * zoom;
 
     if (this.bubble.visible) this.bubble.scale.setScalar(1 + Math.sin(t * 3) * 0.03);
 

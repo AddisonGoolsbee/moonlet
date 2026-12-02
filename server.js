@@ -99,10 +99,7 @@ const LAVA = { id: 0, name: 'the lava' };
 const FIRE = { id: 0, name: 'the fire' };
 const WRECK = { id: 0, name: 'the ship' };
 
-const BOT_NAMES = [
-  'Pip', 'Moss', 'Tavi', 'Biscuit', 'Nori', 'Fenn', 'Olla', 'Rook', 'Mabel', 'Kip', 'Sol', 'Juniper',
-  'Wren', 'Dot', 'Basil', 'Clover', 'Echo', 'Fig', 'Gus', 'Hazel', 'Indy', 'Jinx', 'Lumi', 'Pebble',
-];
+const BOT_NAMES = Array.from('ABCDEFGHIJKLMNOPQRSTUVWX', (letter) => `Explorer ${letter}`);
 const BOT_THREAT_RANGE = 6;
 const BOT_SPEED = 0.85;
 const BOT_BODY = 0.4;

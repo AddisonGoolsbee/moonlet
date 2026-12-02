@@ -1497,6 +1497,7 @@ function updateAvatars(dt) {
       a.y += (a.ty - a.y) * k;
     }
     a.recoil = Math.max(0, a.recoil - dt * 7);
+    a.av.setTagZoom(clamp(camera.position.distanceTo(a.av.group.position) / 16, 1, 3.2));
     a.av.group.position.copy(a.p).multiplyScalar(R + Math.max(world.height(a.p.x, a.p.y, a.p.z), SWIM_DEPTH) + a.y);
     orient(a.av.group, a.p, a.f);
     a.shown += (a.size - a.shown) * Math.min(1, dt * 4);
