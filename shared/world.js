@@ -8,6 +8,7 @@ export const LEVEL_CAP = 30;
 export const EVOLVE_LEVELS = [10, 20];
 export const POPULATION = 10;
 export const PROTECT_MS = 6000;
+export const SPAWN_CLEARANCE = 18;
 export const RESPAWN_MS = 3500;
 export const DEATH_LEVEL_KEEP = 0.5;
 export const RARITY_WEIGHTS = [0.7, 0.24, 0.06];
@@ -18,7 +19,8 @@ export const STOMP_RADIUS = 4.5;
 export const MAX_ELEVATION = 1.15;
 export const PLAYER_HEIGHT = 1.9;
 export const CARD_FALLOFF = 0.7;
-export const SWIM = { depth: -0.3, speed: 0.6, diveSpeed: 0.35, diveTime: 2.5, diveCooldown: 3, diveDepth: -1 };
+export const SWIM = { depth: -0.02, speed: 0.6, diveSpeed: 0.35, diveTime: 2, diveCooldown: 3, diveDepth: -1 };
+export const LUCKY = { chance: 0.06, xp: 5, heal: 15 };
 
 export const xpNeed = (level) => Math.round(40 * Math.pow(1.19, level - 1));
 export const xpTotal = (level) => {
@@ -26,7 +28,8 @@ export const xpTotal = (level) => {
   for (let i = 1; i < level; i++) sum += xpNeed(i);
   return sum;
 };
-export const bounty = (level, multiplier) => Math.round((20 + 0.25 * xpTotal(level)) * multiplier);
+export const bounty = (level, multiplier) => Math.round(40 * level * multiplier);
+export const maxHpAt = (stats, level) => Math.round(stats.maxHp * (1 + 0.03 * (level - 1)));
 export const sizeOf = (level) => 1 + 0.02 * (level - 1);
 
 export function sunDirection(ms, out) {
@@ -48,13 +51,14 @@ export const NODE_TYPES = {
   gold: { hp: 110, xp: 24, respawn: 60, radius: 0.85, height: 0.9 },
   crystal: { hp: 160, xp: 40, respawn: 80, radius: 0.7, height: 1.7 },
   mega: { hp: 420, xp: 130, respawn: 120, radius: 1.5, height: 4.0 },
+  boom: { hp: 20, xp: 10, respawn: 40, radius: 0.6, height: 1.1, blast: { radius: 5, damage: 45, chain: 150 } },
   obsidian: { hp: 260, xp: 75, respawn: 90, radius: 1.0, height: 1.6 },
 };
 
 export const CRITTERS = {
-  blob: { hp: 45, speed: 4.6, radius: 0.8, height: 1.0, touch: 9, xp: 12, sense: 16, count: 24 },
+  blob: { hp: 45, speed: 4.4, radius: 0.8, height: 1.0, touch: 6, xp: 12, sense: 12, count: 24 },
   hopper: { hp: 20, speed: 7, radius: 0.6, height: 1.0, touch: 0, xp: 16, sense: 10, count: 14 },
-  spitter: { hp: 55, speed: 2.6, radius: 0.8, height: 1.4, touch: 0, xp: 24, sense: 20, count: 12, shoot: { every: 1.6, damage: 12, speed: 13, range: 18, radius: 0.45, burst: 1 } },
+  spitter: { hp: 55, speed: 2.6, radius: 0.8, height: 1.4, touch: 0, xp: 24, sense: 20, count: 12, shoot: { every: 1.8, damage: 8, speed: 12, range: 16, radius: 0.45, burst: 1 } },
   golem: { hp: 520, speed: 3.4, radius: 1.7, height: 2.9, touch: 40, xp: 220, sense: 18, count: 6 },
   sentinel: { hp: 700, speed: 0, radius: 1.5, height: 3.3, touch: 0, xp: 300, sense: 26, count: 0, respawn: 90, shoot: { every: 1.3, damage: 15, speed: 20, range: 26, radius: 0.5, burst: 3 } },
   golden: { hp: 80, speed: 10, radius: 0.6, height: 1.1, touch: 0, xp: 400, sense: 18, count: 0 },
@@ -338,6 +342,12 @@ export function makeWorld(seed) {
       nodes.push({ id: nodes.length, type, snowy: false, x, y, z, h: height(x, y, z), yaw: rng() * Math.PI * 2, scale: 0.9 + rng() * 0.3 });
     }
   };
+  for (let attempt = 0, made = 0; attempt < 4000 && made < 26; attempt++) {
+    const p = randomUnit(), [x, y, z] = p, h = height(x, y, z);
+    if (h < 0.3 || !clear(p) || nodes.some((n) => (n.x - x) ** 2 + (n.y - y) ** 2 + (n.z - z) ** 2 < minChord * minChord)) continue;
+    nodes.push({ id: nodes.length, type: 'boom', snowy: false, x, y, z, h, yaw: rng() * Math.PI * 2, scale: 0.9 + rng() * 0.3 });
+    made++;
+  }
   special('mega', crown, PLACES.crown.megaRing, PLACES.crown.megas, 0);
   special('obsidian', volcano, 8.5, PLACES.volcano.obsidian, 4);
 
