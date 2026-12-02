@@ -1728,7 +1728,7 @@ function updateAvatars(dt) {
     a.shown += (a.size - a.shown) * Math.min(1, dt * 4);
     const q = a.recoil * a.recoil;
     if (mine && me.warp) a.av.group.scale.setScalar(a.size * Math.max(0.03, me.warp === 1 ? 1 - me.warpT / 0.65 : me.warpT / 0.5));
-    else a.av.group.scale.set(a.shown * (1 + 0.22 * q), a.shown * (1 - 0.28 * q), a.shown * (1 + 0.34 * q));
+    else a.av.group.scale.set(a.shown * (1 + 0.1 * q), a.shown * (1 - 0.12 * q), a.shown * (1 + 0.16 * q));
     a.av.update(dt, { moving: mine ? me.moving : a.mv === 1, recoil: a.recoil, airborne: a.y > 0.4, dash: mine && performance.now() < me.dashUntil, swim: wet && a.y > -0.5, dive: wet && a.y <= -0.5, jump: mine && performance.now() < me.jumpUntil, speed: mine ? me.pace : 1 });
     if (a.id === leaderId && !a.dead && !mine) {
       beam.visible = true;
