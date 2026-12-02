@@ -44,29 +44,29 @@ export function sunDirection(ms, out) {
 export const isNight = (p, sun) => p[0] * sun[0] + p[1] * sun[1] + p[2] * sun[2] < -0.1;
 
 export const NODE_TYPES = {
-  pine: { hp: 30, xp: 6, respawn: 25, radius: 0.5, height: 3.5 },
-  oak: { hp: 30, xp: 6, respawn: 25, radius: 0.55, height: 3.0 },
-  palm: { hp: 24, xp: 6, respawn: 25, radius: 0.4, height: 2.8 },
-  bush: { hp: 15, xp: 4, respawn: 20, radius: 0.6, height: 0.9, heal: 25 },
-  rock: { hp: 45, xp: 8, respawn: 30, radius: 0.85, height: 0.9 },
-  iron: { hp: 70, xp: 14, respawn: 45, radius: 0.85, height: 1.0 },
-  gold: { hp: 110, xp: 24, respawn: 60, radius: 0.85, height: 0.9 },
-  crystal: { hp: 160, xp: 40, respawn: 80, radius: 0.7, height: 1.7 },
-  mega: { hp: 420, xp: 130, respawn: 120, radius: 1.5, height: 4.0 },
-  boom: { hp: 20, xp: 10, respawn: 40, radius: 0.6, height: 1.1, blast: { radius: 5, damage: 45, chain: 150 } },
-  obsidian: { hp: 260, xp: 75, respawn: 90, radius: 1.0, height: 1.6 },
+  pine: { hp: 42, xp: 6, respawn: 25, radius: 0.5, height: 3.5 },
+  oak: { hp: 42, xp: 6, respawn: 25, radius: 0.55, height: 3.0 },
+  palm: { hp: 34, xp: 6, respawn: 25, radius: 0.4, height: 2.8 },
+  bush: { hp: 20, xp: 4, respawn: 20, radius: 0.6, height: 0.9, heal: 25 },
+  rock: { hp: 64, xp: 8, respawn: 30, radius: 0.85, height: 0.9 },
+  iron: { hp: 100, xp: 14, respawn: 45, radius: 0.85, height: 1.0 },
+  gold: { hp: 155, xp: 24, respawn: 60, radius: 0.85, height: 0.9 },
+  crystal: { hp: 225, xp: 40, respawn: 80, radius: 0.7, height: 1.7 },
+  mega: { hp: 600, xp: 130, respawn: 120, radius: 1.5, height: 4.0 },
+  boom: { hp: 26, xp: 10, respawn: 40, radius: 0.6, height: 1.1, blast: { radius: 5, damage: 45, chain: 150 } },
+  obsidian: { hp: 360, xp: 75, respawn: 90, radius: 1.0, height: 1.6 },
 };
 
 export const CRITTERS = {
-  blob: { hp: 45, speed: 4.4, radius: 0.8, height: 1.0, touch: 6, xp: 12, sense: 12, count: 24 },
-  hopper: { hp: 20, speed: 7, radius: 0.6, height: 1.0, touch: 0, xp: 16, sense: 10, count: 14 },
-  spitter: { hp: 55, speed: 2.6, radius: 0.8, height: 1.4, touch: 0, xp: 24, sense: 20, count: 12, shoot: { every: 1.8, damage: 8, speed: 12, range: 16, radius: 0.45, burst: 1 } },
-  golem: { hp: 520, speed: 3.4, radius: 1.7, height: 2.9, touch: 40, xp: 220, sense: 18, count: 6 },
-  sentinel: { hp: 700, speed: 0, radius: 1.5, height: 3.3, touch: 0, xp: 300, sense: 26, count: 0, respawn: 90, shoot: { every: 1.3, damage: 15, speed: 20, range: 26, radius: 0.5, burst: 3 } },
-  golden: { hp: 80, speed: 10, radius: 0.6, height: 1.1, touch: 0, xp: 400, sense: 18, count: 0 },
-  shard: { hp: 40, speed: 0, radius: 0.9, height: 1.6, touch: 0, xp: 150, sense: 0, count: 0 },
-  warden: { hp: 900, speed: 3, radius: 1.8, height: 3.3, touch: 30, xp: 400, sense: 22, count: 0, shoot: { every: 1.5, damage: 16, speed: 18, range: 22, radius: 0.55, burst: 3 } },
-  turret: { hp: 80, speed: 0, radius: 0.7, height: 1.0, touch: 0, xp: 20, sense: 16, count: 0, shoot: { every: 0.7, damage: 0.5, speed: 26, range: 16, radius: 0.35, burst: 1 } },
+  blob: { hp: 68, speed: 4.4, radius: 0.8, height: 1.0, touch: 6, xp: 12, sense: 12, count: 24 },
+  hopper: { hp: 30, speed: 7, radius: 0.6, height: 1.0, touch: 0, xp: 16, sense: 10, count: 14 },
+  spitter: { hp: 82, speed: 2.6, radius: 0.8, height: 1.4, touch: 0, xp: 24, sense: 20, count: 12, shoot: { every: 1.8, damage: 8, speed: 12, range: 16, radius: 0.45, burst: 1 } },
+  golem: { hp: 780, speed: 3.4, radius: 1.7, height: 2.9, touch: 40, xp: 220, sense: 18, count: 6 },
+  sentinel: { hp: 1050, speed: 0, radius: 1.5, height: 3.3, touch: 0, xp: 300, sense: 26, count: 0, respawn: 90, shoot: { every: 1.3, damage: 15, speed: 20, range: 26, radius: 0.5, burst: 3 } },
+  golden: { hp: 120, speed: 10, radius: 0.6, height: 1.1, touch: 0, xp: 400, sense: 18, count: 0 },
+  shard: { hp: 60, speed: 0, radius: 0.9, height: 1.6, touch: 0, xp: 150, sense: 0, count: 0 },
+  warden: { hp: 1350, speed: 3, radius: 1.8, height: 3.3, touch: 30, xp: 400, sense: 22, count: 0, shoot: { every: 1.5, damage: 16, speed: 18, range: 22, radius: 0.55, burst: 3 } },
+  turret: { hp: 120, speed: 0, radius: 0.7, height: 1.0, touch: 0, xp: 20, sense: 16, count: 0, shoot: { every: 0.7, damage: 0.5, speed: 26, range: 16, radius: 0.35, burst: 1 } },
 };
 export const CRITTER_KEYS = Object.keys(CRITTERS);
 export const ENRAGE = { speed: 1.35, touch: 1.5, sense: 1.4 };
@@ -102,7 +102,7 @@ export const EVENTS = {
   swarm: { count: 22, duration: 45, near: 28 },
   gold: { life: 45 },
   gravity: { duration: 30, scale: 0.35 },
-  moon: { duration: 110, descend: 6, radius: 5, baseHp: 2500, hpPerHuman: 500, ringEvery: 3, ringShots: 16, shotSpeed: 15, shotRange: 70, shotDamage: 18, shotRadius: 0.75, spawnEvery: 9, speed: 1.6, xp: 1500 },
+  moon: { duration: 110, descend: 6, radius: 5, baseHp: 4000, hpPerHuman: 800, ringEvery: 3, ringShots: 16, shotSpeed: 15, shotRange: 70, shotDamage: 18, shotRadius: 0.75, spawnEvery: 9, speed: 1.6, xp: 1500 },
   eclipse: { duration: 40, xp: 2 },
   bounty: { duration: 45, multiplier: 2 },
   ship: { wait: 90, board: 3, fuel: 35, strikeRate: 2.5, strikeRange: 16, strikeDelay: 1.1, strikeSplash: 3.5, strikeDamage: 32, crashRadius: 9, crashDamage: 90, altitude: 16, speed: 1.8 },
@@ -111,7 +111,7 @@ export const EVENTS = {
 export const SHOT_KIND = { normal: 0, shell: 1, boss: 2, critter: 3, boulder: 4 };
 
 export const BASE_STATS = {
-  damage: 13, fireRate: 2.4, shotSpeed: 28, range: 23, shotRadius: 0.4, pierce: 0, barrels: 1, rear: 0, split: 0, blast: 0,
+  damage: 22, fireRate: 2.4, shotSpeed: 28, range: 23, shotRadius: 0.4, pierce: 0, barrels: 1, rear: 0, split: 0, blast: 0,
   maxHp: 100, regenDelay: 5, regenRate: 0.15, moveSpeed: 7.5, jump: 7.5, view: 1,
   body: 0, stomp: 0, lifesteal: 0, xpGain: 1, resist: 0, crit: 0, keep: 0, overcharge: 0,
   spread: 0, ring: 0, ramp: 0, fireSlow: 1, dash: 0, drones: 0, raise: 0, turrets: 0, lob: 0, splash: 0, lap: 0, stealth: 0, boulder: 0,
@@ -132,8 +132,8 @@ export const CLASSES = {
   keeper: { name: 'Keeper', tier: 1, from: 'sprout', desc: 'Three fireflies circle you and shoot the nearest enemy on their own.', mods: { damage: 0.85, drones: 3 } },
   shepherd: { name: 'Shepherd', tier: 2, from: 'keeper', desc: 'Critters you knock out get back up and fight for you, up to 6.', mods: { damage: 0.9, drones: 3, raise: 6 } },
   gardener: { name: 'Gardener', tier: 2, from: 'keeper', desc: 'Right mouse or Shift: plant a turret sprout, up to 3.', mods: { damage: 0.85, drones: 4, turrets: 3 } },
-  lobber: { name: 'Lobber', tier: 1, from: 'sprout', desc: 'Lobs shells over everything. They burst where they land.', mods: { damage: 1.6, fireRate: 0.5, range: 0.7, lob: 1, splash: 3.2 } },
-  mortar: { name: 'Mortar', tier: 2, from: 'lobber', desc: 'Shells land far over the horizon with a huge blast.', mods: { damage: 2.2, fireRate: 0.35, range: 1.6, view: 1.2, lob: 1, splash: 5 } },
+  lobber: { name: 'Lobber', tier: 1, from: 'sprout', desc: 'Lobs heavy shells over everything. Tilt the camera to choose where they burst.', mods: { damage: 2.2, fireRate: 0.5, range: 0.9, lob: 1, splash: 3.4 } },
+  mortar: { name: 'Mortar', tier: 2, from: 'lobber', desc: 'Shells land far over the horizon with a huge blast.', mods: { damage: 3.2, fireRate: 0.35, range: 1.9, view: 1.2, lob: 1, splash: 5 } },
   bertha: { name: 'Bertha', tier: 2, from: 'lobber', desc: 'One enormous rolling boulder that flattens everything in its path.', mods: { damage: 3, fireRate: 0.3, shotRadius: 4.5, shotSpeed: 0.55, range: 1.2, pierce: 99, boulder: 1 } },
 };
 export const CLASS_KEYS = Object.keys(CLASSES);
@@ -157,7 +157,6 @@ export const CARDS = [
   { id: 'twin', name: 'Twin Barrels', desc: 'Fire 2 shots side by side, each 30% weaker', rarity: 1, max: 1, apply: (s) => { s.barrels += 1; s.damage *= 0.7; } },
   { id: 'rear', name: 'Rear Guard', desc: 'Also fire a shot backward', rarity: 1, max: 1, apply: (s) => { s.rear = 1; } },
   { id: 'drill', name: 'Drill Tip', desc: 'Shots pass through one more target', rarity: 1, max: 2, apply: (s) => { s.pierce += 1; } },
-  { id: 'leech', name: 'Leech', desc: 'Heal 8% of the damage you deal', rarity: 1, max: 2, apply: (s, f) => { s.lifesteal += 0.08 * f; } },
   { id: 'scholar', name: 'Stargazer', desc: '+25% experience', rarity: 1, max: 2, apply: (s, f) => { s.xpGain += 0.25 * f; } },
   { id: 'boots', name: 'Moon Boots', desc: 'Jump 25% higher; landing stomps for 25', rarity: 1, max: 1, apply: (s) => { s.jump *= 1.25; s.stomp += 25; } },
   { id: 'hide', name: 'Tough Hide', desc: 'Take 10% less damage', rarity: 1, max: 3, apply: (s, f) => { s.resist += 0.1 * f; } },

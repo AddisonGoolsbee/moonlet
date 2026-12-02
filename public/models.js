@@ -796,7 +796,7 @@ const GEAR = {
   keeper: gear({
     held: [-0.55, 0.1, 0.08],
     gripR: STAFF_GRIP,
-    flies: 2,
+    flies: 3,
     parts: [
       ...STAFF,
       ['held', 'tube', 'metal', [0, 0.93, 0], [0.08, 0.08, 0.03], [HALF, 0, 0]],
@@ -807,7 +807,7 @@ const GEAR = {
   shepherd: gear({
     held: [-0.55, 0.1, 0.08],
     gripR: STAFF_GRIP,
-    flies: 2,
+    flies: 3,
     parts: [
       ...STAFF,
       ['held', 'ring', 'wood', [0, 0.98, 0.13], [0.13, 0.13, 0.09], [0, HALF, 0]],
@@ -817,7 +817,7 @@ const GEAR = {
   gardener: gear({
     held: [-0.44, 0.1, 0.2],
     gripR: new THREE.Vector3(0, 0.02, -0.18),
-    flies: 3,
+    flies: 4,
     parts: [
       ['held', 'tube', 'accent', [0, 0, 0], [0.13, 0.13, 0.2], [HALF, 0, 0]],
       ['held', 'tube', 'accent', [0, 0.05, 0.24], [0.03, 0.03, 0.3], [-0.6, 0, 0]],
@@ -1025,7 +1025,7 @@ export class Avatar {
     this.held = pivot(this.body, 0, 0, 0);
     this.spin = pivot(this.held, 0, 0, 0);
     this.flies = pivot(this.body, 0, 0, 0);
-    this.flyMeshes = [0, 1, 2].map(() => put(this.flies, 'ball', m.lamp, [0, 0, 0], [0.055, 0.055, 0.055]));
+    this.flyMeshes = [0, 1, 2, 3].map(() => put(this.flies, 'ball', m.lamp, [0, 0, 0], [0.17, 0.17, 0.17]));
 
     this.bubble = new THREE.Mesh(
       SHAPES.bubble,
@@ -1095,7 +1095,7 @@ export class Avatar {
     this.flyMeshes.forEach((fly, i) => {
       const a = (i / spec.flies) * Math.PI * 2;
       fly.visible = i < spec.flies;
-      if (fly.visible) fly.position.set(Math.sin(a) * 0.74, 0, Math.cos(a) * 0.74);
+      if (fly.visible) fly.position.set(Math.sin(a) * 1.15, 0, Math.cos(a) * 1.15);
     });
     this.spin.rotation.z = 0;
     this.update(0, { moving: false, recoil: 0, airborne: false, dash: false, swim: false, dive: false });
@@ -1342,9 +1342,9 @@ export class Avatar {
     else swing(this.armL, paddle(-1), splay);
 
     for (const [flame, length] of this.flames) flame.scale.z = length * (0.6 + 0.25 * Math.sin(t * 40) + this.rush * 2.4);
-    this.flies.rotation.y = t * 1.7;
+    this.flies.rotation.y = t * 2.4;
     this.flyMeshes.forEach((fly, i) => {
-      fly.position.y = 0.5 + 0.12 * Math.sin(t * 3 + i * 2);
+      fly.position.y = 1.05 + 0.3 * Math.sin(t * 3 + i * 2);
     });
 
     const level = this.group.scale.y;

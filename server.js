@@ -730,7 +730,10 @@ function setProgress(pl) {
 
 function refreshEvo(pl) {
   const gate = EVOLVE_LEVELS[CLASSES[pl.cls].tier];
-  pl.evo = gate !== undefined && pl.level >= gate ? evolutionsOf(pl.cls) : null;
+  if (gate === undefined || pl.level < gate) pl.evo = null;
+  else if (!pl.evo || pl.evo.some((id) => CLASSES[id].from !== pl.cls)) {
+    pl.evo = evolutionsOf(pl.cls).map((id) => [Math.random(), id]).sort((a, b) => a[0] - b[0]).slice(0, 3).map(([, id]) => id);
+  }
   pl.meDirty = true;
 }
 

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   R, makeWorld, NODE_TYPES, CRITTER_KEYS, EVENTS, SHOT_KIND, BASE_STATS, CARD_BY_ID, CLASSES, PLACES, ABILITY, GRAVITY, SHOT_ALT,
-  DEATH_LEVEL_KEEP, SWIM, CRITTERS, LAUNCH_FADE, sizeOf, shotRange, shotAltitude, sunDirection,
+  DEATH_LEVEL_KEEP, SWIM, CRITTERS, LAUNCH_FADE, MAX_ELEVATION, sizeOf, shotRange, shotAltitude, sunDirection,
 } from '/shared/world.js';
 import { toonMaterial, buildNodeGeometries, buildCritterGeometries, buildPlaceGeometries, Avatar, MoonBoss } from './models.js';
 import { hud } from './hud.js';
@@ -1146,12 +1146,14 @@ const landing = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: '#f
 landing.visible = false;
 scene.add(landing);
 
+const lobTilt = () => (me.stats.lob === 1 && !me.pilot ? clamp((me.pitch - 0.3) * 1.3, 0, MAX_ELEVATION) : 0);
+
 function updateAim() {
   aimLine.visible = me.playing && !me.dead;
   landing.visible = aimLine.visible && (me.stats.lob === 1 || me.pilot);
   if (!aimLine.visible) return;
   if (landing.visible) {
-    const a = (me.pilot ? EVENTS.ship.strikeRange : shotRange(me.stats)) / R;
+    const a = (me.pilot ? EVENTS.ship.strikeRange : shotRange(me.stats) * Math.cos(lobTilt())) / R;
     tmpA.copy(me.p).multiplyScalar(Math.cos(a)).addScaledVector(me.c, Math.sin(a));
     landing.position.copy(tmpA).multiplyScalar(R + ground(tmpA) + 0.3);
     landing.quaternion.setFromUnitVectors(tmpB.set(0, 0, 1), tmpA);
@@ -1702,7 +1704,7 @@ function updateMe(dt, now) {
     const rate = (me.pilot ? EVENTS.ship.strikeRate : me.stats.fireRate * (me.stats.ramp ? 1 + (me.stats.ramp - 1) * me.heat : 1)) * 0.97;
     if (firing && !soaking && !me.swimming && me.y < 4 && now - me.lastFire >= 1000 / rate) {
       me.lastFire = now;
-      send({ t: 'fire', d: [me.c.x, me.c.y, me.c.z].map((v) => Math.round(v * 10000) / 10000), e: 0 });
+      send({ t: 'fire', d: [me.c.x, me.c.y, me.c.z].map((v) => Math.round(v * 10000) / 10000), e: Math.round(lobTilt() * 1000) / 1000 });
       sfx.fire();
       me.shake = Math.max(me.shake, 0.18);
     }
