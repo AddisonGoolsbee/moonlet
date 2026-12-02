@@ -9,7 +9,7 @@ remote=/tmp/moonlet-bplay/$sess
 local_dir=/tmp/moonlet-bplay/$sess
 mkdir -p "$local_dir"
 if [ "${1:-}" = start ]; then
-  ssh "$HOST" "mkdir -p $remote && cd ~/packages/moonlet && (nohup node tools/browser-play.js start --dir $remote > $remote/log 2>&1 &) && sleep 5 && cat $remote/log"
+  ssh "$HOST" "mkdir -p $remote && cd ~/packages/moonlet && (nohup node tools/browser-play.js start --dir $remote --url \"${MOONLET_URL:-http://127.0.0.1:8787/?lite}\" > $remote/log 2>&1 &) && sleep 5 && cat $remote/log"
   exit
 fi
 out=$(ssh "$HOST" "cd ~/packages/moonlet && node tools/browser-play.js do --dir $remote $(printf '%q ' "$@")") || { echo "$out"; exit 2; }
