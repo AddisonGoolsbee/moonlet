@@ -1256,7 +1256,7 @@ function addBot(now) {
 
 function rebalanceBots() {
   const bots = [...players.values()].filter((pl) => pl.bot).sort((a, b) => a.score - b.score);
-  const want = Math.min(4, Math.max(0, 6 - (players.size - bots.length)));
+  const want = Math.min(9, Math.max(0, 10 - (players.size - bots.length)));
   for (let i = bots.length; i < want; i++) addBot(Date.now());
   for (let i = 0; i < bots.length - want; i++) players.delete(bots[i].id);
 }
