@@ -692,7 +692,7 @@ body {
   position: fixed;
   left: 0;
   top: 0;
-  z-index: 12;
+  z-index: 8;
   width: 0;
   height: 0;
   visibility: hidden;
@@ -993,14 +993,14 @@ body:not(.is-playing) .pointer {
 
 .dock {
   position: fixed;
-  left: 50%;
-  bottom: calc(var(--edge) + 4px);
+  inset: auto 0 calc(var(--edge) + 4px);
   z-index: 30;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 10px;
-  translate: -50% 0;
+  width: fit-content;
+  margin-inline: auto;
   pointer-events: none;
 }
 
@@ -1037,8 +1037,18 @@ body:not(.is-playing) .pointer {
   translate: -50% 0;
 }
 
-.is-playing.is-evolving .evolve {
+.is-playing .evolve.is-open {
   display: flex;
+}
+
+.is-locked .class,
+.is-locked .pick {
+  pointer-events: none;
+  filter: grayscale(1) opacity(.72);
+}
+
+.is-locked .choose {
+  opacity: .6;
 }
 
 .evolve__title {
@@ -1103,9 +1113,9 @@ body:not(.is-playing) .pointer {
   text-align: center;
   cursor: pointer;
   pointer-events: auto;
-  animation: pick-in .55s var(--spring) both, bob 2.2s ease-in-out infinite;
-  animation-delay: calc(.15s + var(--i) * 70ms), calc(var(--i) * -440ms);
-  transition: scale .12s;
+  animation: pick-in .4s var(--spring) both, bob 2.2s ease-in-out infinite;
+  animation-delay: calc(var(--i) * 40ms), calc(var(--i) * -440ms);
+  transition: scale .12s, filter .2s;
 }
 
 .class:nth-child(2) { --tone: var(--gold); }
@@ -1169,10 +1179,6 @@ body:not(.is-playing) .pointer {
   display: flex;
 }
 
-.is-evolving .offer.is-open {
-  display: none;
-}
-
 .choose {
   position: relative;
   z-index: 1;
@@ -1226,9 +1232,9 @@ body:not(.is-playing) .pointer {
   cursor: pointer;
   pointer-events: auto;
   rotate: calc((var(--i) - 1) * 1.6deg);
-  animation: pick-in .5s var(--spring) both;
-  animation-delay: calc(var(--i) * 70ms);
-  transition: translate .12s, box-shadow .12s;
+  animation: pick-in .32s var(--spring) both;
+  animation-delay: calc(var(--i) * 40ms);
+  transition: translate .12s, box-shadow .12s, filter .2s;
 }
 
 .pick:hover {
@@ -1326,8 +1332,8 @@ body:not(.is-playing) .pointer {
 .pick.r2 {
   background: #fff0b0;
   box-shadow: 0 0 0 3px var(--gold), 0 0 0 6px var(--ink), 3px 5px 0 6px var(--ink);
-  animation: pick-in .5s var(--spring) both, wobble 2.4s ease-in-out .6s infinite;
-  animation-delay: calc(var(--i) * 70ms), .6s;
+  animation: pick-in .32s var(--spring) both, wobble 2.4s ease-in-out .6s infinite;
+  animation-delay: calc(var(--i) * 40ms), .6s;
 }
 
 .pick.r2 .pick__bg::before {
@@ -1482,6 +1488,46 @@ body:not(.is-playing) .pointer {
 
 .xp__spark:nth-child(3n) { background: var(--crystal); }
 .xp__spark:nth-child(3n + 1) { background: var(--paper); border-radius: 50%; }
+
+.prompt {
+  display: none;
+  align-items: center;
+  gap: 11px;
+  padding: 6px 18px 9px 10px;
+  background: var(--paper);
+  border: 3px solid var(--ink);
+  border-radius: 16px;
+  box-shadow: var(--drop), inset 0 2px 0 rgba(255, 255, 255, .85);
+  white-space: nowrap;
+}
+
+.is-playing .prompt.is-open {
+  display: flex;
+}
+
+.dock:has(.evolve.is-open, .offer.is-open) .prompt {
+  position: fixed;
+  right: calc(var(--edge) + 3px);
+  bottom: calc(var(--edge) - 2px);
+}
+
+.prompt kbd {
+  display: grid;
+  place-items: center;
+  min-width: 40px;
+  height: 36px;
+  padding: 0 11px 1px;
+  background: var(--gold);
+  border: 3px solid var(--ink);
+  border-radius: 11px;
+  box-shadow: 0 4px 0 var(--ink);
+  font: 700 17px/1 var(--display);
+  animation: press 1s ease-in-out infinite;
+}
+
+.prompt b {
+  font: 700 21px/1 var(--display);
+}
 
 .death {
   position: fixed;
@@ -1924,6 +1970,11 @@ body:not(.is-playing) .pointer {
   background: var(--berry);
 }
 
+@keyframes press {
+  0%, 55%, 100% { translate: 0 0; box-shadow: 0 4px 0 var(--ink); }
+  28% { translate: 0 3px; box-shadow: 0 1px 0 var(--ink); }
+}
+
 @keyframes bob {
   50% { translate: 0 -5px; }
 }
@@ -2064,6 +2115,7 @@ body:not(.is-playing) .pointer {
   .pick.r2 .pick__bg::after,
   .pick__star,
   .death.is-ready .respawn,
+  .prompt kbd,
   .class,
   .evolve__title span,
   .evolve__title .star,

@@ -77,6 +77,10 @@ const deathBy = $('death-by');
 const deathCount = $('death-count');
 const deathLevel = $('death-level');
 const respawnButton = $('respawn');
+const evolve = $('evolve');
+const prompt = $('prompt');
+const promptKey = $('prompt-key');
+const promptText = $('prompt-text');
 const toasts = $('toasts');
 const floaters = $('floaters');
 const hurt = $('hurt');
@@ -98,6 +102,39 @@ let boardKey = '';
 let offerKey = '';
 let buildKey = '';
 let evolveKey = '';
+let promptShown = '';
+let dead = false;
+
+const choosers = {
+  evolve: { node: evolve, lock: 700, liveAt: 0, timer: 0, shown: '' },
+  cards: { node: offer, lock: 400, liveAt: 0, timer: 0, shown: '' },
+};
+
+function refreshChoosers() {
+  const want = { evolve: dead ? '' : evolveKey, cards: dead || evolveKey ? '' : offerKey };
+  for (const name of ['evolve', 'cards']) {
+    const chooser = choosers[name];
+    if (want[name] === chooser.shown) continue;
+    chooser.shown = want[name];
+    clearTimeout(chooser.timer);
+    chooser.node.classList.toggle('is-open', chooser.shown !== '');
+    chooser.node.classList.toggle('is-locked', chooser.shown !== '');
+    if (chooser.shown === '') continue;
+    chooser.liveAt = performance.now() + chooser.lock;
+    chooser.timer = setTimeout(() => {
+      chooser.node.classList.remove('is-locked');
+      for (const card of chooser.node.querySelectorAll('button')) pop(card, 1.08);
+    }, chooser.lock);
+  }
+  document.body.classList.toggle('is-evolving', choosers.evolve.shown !== '');
+  if (choosers.evolve.shown || choosers.cards.shown) {
+    while (toasts.children.length > 1) toasts.firstChild.remove();
+  }
+}
+
+function chooserReady(chooser) {
+  return chooser.shown !== '' && performance.now() >= chooser.liveAt;
+}
 let abilityReady = false;
 let deathTimer = 0;
 
@@ -265,13 +302,16 @@ export const hud = {
       });
       return btn;
     }));
-    while (toasts.children.length > 1) toasts.firstChild.remove();
-    offer.classList.add('is-open');
+    refreshChoosers();
   },
 
   hideCards() {
     offerKey = '';
-    offer.classList.remove('is-open');
+    refreshChoosers();
+  },
+
+  cardsReady() {
+    return chooserReady(choosers.cards);
   },
 
   showEvolve(options) {
@@ -296,13 +336,34 @@ export const hud = {
       });
       return btn;
     }));
-    while (toasts.children.length > 1) toasts.firstChild.remove();
-    document.body.classList.add('is-evolving');
+    refreshChoosers();
   },
 
   hideEvolve() {
     evolveKey = '';
-    document.body.classList.remove('is-evolving');
+    refreshChoosers();
+  },
+
+  evolveReady() {
+    return chooserReady(choosers.evolve);
+  },
+
+  setPrompt(key, text) {
+    const next = `${key}\n${text}`;
+    if (next === promptShown) return;
+    promptShown = next;
+    promptKey.textContent = key;
+    promptText.textContent = text;
+    prompt.classList.add('is-open');
+    prompt.animate(
+      [{ transform: 'translateY(22px) scale(.5)', opacity: 0 }, { transform: 'translateY(0) scale(1)', opacity: 1 }],
+      { duration: 420, easing: SPRING },
+    );
+  },
+
+  clearPrompt() {
+    promptShown = '';
+    prompt.classList.remove('is-open');
   },
 
   setClass(name) {
@@ -376,18 +437,22 @@ export const hud = {
     deathTimer = setInterval(tick, 100);
     tick();
     death.classList.add('is-open');
+    dead = true;
+    refreshChoosers();
   },
 
   hideDeath() {
     clearInterval(deathTimer);
     death.classList.remove('is-open', 'is-ready');
+    dead = false;
+    refreshChoosers();
   },
 
   toast(text) {
     for (const old of [...toasts.children]) {
       if (old.textContent === text) old.remove();
     }
-    const room = offer.classList.contains('is-open') || evolveKey ? 0 : 2;
+    const room = choosers.evolve.shown || choosers.cards.shown ? 0 : 2;
     while (toasts.children.length > room) toasts.firstChild.remove();
     const node = el('div', 'toast', text);
     node.addEventListener('animationend', () => node.remove());
