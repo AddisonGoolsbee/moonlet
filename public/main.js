@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   R, makeWorld, NODE_TYPES, CRITTER_KEYS, EVENTS, SHOT_KIND, BASE_STATS, CARD_BY_ID, CLASSES, PLACES, ABILITY, GRAVITY, SHOT_ALT,
-  DEATH_LEVEL_KEEP, SWIM, CRITTERS, MAX_ELEVATION, sizeOf, shotRange, shotAltitude, sunDirection,
+  DEATH_LEVEL_KEEP, SWIM, CRITTERS, sizeOf, shotRange, shotAltitude, sunDirection,
 } from '/shared/world.js';
 import { toonMaterial, buildNodeGeometries, buildCritterGeometries, buildPlaceGeometries, Avatar, MoonBoss } from './models.js';
 import { hud } from './hud.js';
@@ -978,8 +978,6 @@ const landing = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: '#f
 landing.visible = false;
 scene.add(landing);
 
-const elevation = () => (me.pilot || me.stats.lob ? 0 : clamp((0.5 - me.pitch) * 1.2, 0, MAX_ELEVATION));
-
 function updateAim() {
   aimLine.visible = me.playing && !me.dead;
   landing.visible = aimLine.visible && (me.stats.lob === 1 || me.pilot);
@@ -994,7 +992,7 @@ function updateAim() {
   const pos = aimGeo.attributes.position;
   tmpD.crossVectors(me.c, me.p);
   const flat = me.pilot || me.stats.lob === 1 || me.stats.lap === 1;
-  const e = elevation(), reach = flat ? 16 : shotRange(me.stats) * Math.cos(e), lift = Math.tan(e);
+  const reach = flat ? 16 : shotRange(me.stats);
   if (!flat) {
     landing.visible = true;
     const a = reach / R;
@@ -1006,7 +1004,7 @@ function updateAim() {
   for (let i = 0; i <= AIM_SEGMENTS; i++) {
     const dist = 1.2 + ((Math.min(reach, 60) - 1.2) * i) / AIM_SEGMENTS, a = dist / R;
     tmpA.copy(me.p).multiplyScalar(Math.cos(a)).addScaledVector(me.c, Math.sin(a));
-    tmpB.copy(tmpA).multiplyScalar(R + ground(tmpA) + (flat ? 0.3 : Math.max(0.2, shotAltitude(dist, reach, lift))));
+    tmpB.copy(tmpA).multiplyScalar(R + ground(tmpA) + (flat ? 0.3 : Math.max(0.2, shotAltitude(dist, reach, 0))));
     const w = 0.07 * (1 - i / (AIM_SEGMENTS + 4));
     pos.setXYZ(i * 2, tmpB.x - tmpD.x * w, tmpB.y - tmpD.y * w, tmpB.z - tmpD.z * w);
     pos.setXYZ(i * 2 + 1, tmpB.x + tmpD.x * w, tmpB.y + tmpD.y * w, tmpB.z + tmpD.z * w);
@@ -1339,7 +1337,7 @@ window.addEventListener('mouseup', () => { mouseFire = false; });
 window.addEventListener('mousemove', (e) => {
   if (document.pointerLockElement !== canvas) return;
   yawDelta -= e.movementX * 0.0026;
-  me.pitch = clamp(me.pitch + e.movementY * 0.002, -0.45, 1.25);
+  me.pitch = clamp(me.pitch + e.movementY * 0.002, 0.08, 1.25);
 });
 canvas.addEventListener('wheel', (e) => { me.dist = clamp(me.dist * (1 + Math.sign(e.deltaY) * 0.08), 6, 20); }, { passive: true });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -1415,7 +1413,7 @@ function updateMe(dt, now) {
   const yaw = yawDelta + turn * 1.6 * dt;
   yawDelta = 0;
   if (yaw) me.c.applyAxisAngle(me.p, yaw);
-  me.pitch = clamp(me.pitch + ((keys.has('ArrowDown') ? 1 : 0) - (keys.has('ArrowUp') ? 1 : 0)) * dt, -0.45, 1.25);
+  me.pitch = clamp(me.pitch + ((keys.has('ArrowUp') ? 1 : 0) - (keys.has('ArrowDown') ? 1 : 0)) * dt, 0.08, 1.25);
   tangentize(me.c, me.p);
 
   me.moving = false;
@@ -1471,7 +1469,7 @@ function updateMe(dt, now) {
     const rate = (me.pilot ? EVENTS.ship.strikeRate : me.stats.fireRate * (me.stats.ramp ? 1 + (me.stats.ramp - 1) * me.heat : 1)) * 0.97;
     if (firing && !soaking && !me.swimming && now - me.lastFire >= 1000 / rate) {
       me.lastFire = now;
-      send({ t: 'fire', d: [me.c.x, me.c.y, me.c.z].map((v) => Math.round(v * 10000) / 10000), e: Math.round(elevation() * 1000) / 1000 });
+      send({ t: 'fire', d: [me.c.x, me.c.y, me.c.z].map((v) => Math.round(v * 10000) / 10000), e: 0 });
       sfx.fire();
       me.shake = Math.max(me.shake, 0.18);
     }
@@ -1523,7 +1521,7 @@ let attract = 0;
 
 function clearDistance() {
   let limit = me.dist * (me.pilot ? 2.4 : me.stats.view);
-  const cp = Math.cos(Math.max(me.pitch, 0.12));
+  const cp = Math.cos(me.pitch);
   if (me.pilot) return limit;
   rightDir.crossVectors(me.c, me.p);
   for (const v of nodeViews) {
@@ -1546,9 +1544,7 @@ function updateCamera(dt) {
   const up = me.p;
   me.camDist += (clearDistance() - me.camDist) * Math.min(1, dt * 8);
   focus.copy(up).multiplyScalar(R + Math.max(world.height(up.x, up.y, up.z), SWIM_DEPTH) + Math.max(me.y, 0) * 0.5 + 3.3 + (me.pilot ? ship.alt * 0.6 : 0));
-  const tilt = Math.max(me.pitch, 0.12);
-  camPos.copy(focus).addScaledVector(me.c, -Math.cos(tilt) * me.camDist).addScaledVector(up, Math.sin(tilt) * me.camDist);
-  focus.addScaledVector(up, (tilt - me.pitch) * 4);
+  camPos.copy(focus).addScaledVector(me.c, -Math.cos(me.pitch) * me.camDist).addScaledVector(up, Math.sin(me.pitch) * me.camDist);
   tmpA.copy(camPos).normalize();
   const floor = R + ground(tmpA) + 0.8;
   if (camPos.length() < floor) camPos.setLength(floor);

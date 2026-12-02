@@ -102,7 +102,7 @@ export const EVENTS = {
 export const SHOT_KIND = { normal: 0, shell: 1, boss: 2, critter: 3, boulder: 4 };
 
 export const BASE_STATS = {
-  damage: 10, fireRate: 2.2, shotSpeed: 28, range: 30, shotRadius: 0.4, pierce: 0,
+  damage: 10, fireRate: 2.2, shotSpeed: 28, range: 23, shotRadius: 0.4, pierce: 0,
   maxHp: 100, regen: 1.5, moveSpeed: 7.5, jump: 7.5, view: 1,
   body: 0, stomp: 0, lifesteal: 0, xpGain: 1, resist: 0, crit: 0, keep: 0, overcharge: 0,
   spread: 0, ring: 0, ramp: 0, fireSlow: 1, dash: 0, drones: 0, raise: 0, turrets: 0, lob: 0, splash: 0, lap: 0, stealth: 0, boulder: 0,
@@ -169,8 +169,8 @@ export function deriveStats(classId, cardIds) {
 
 export const shotRange = (stats) => (stats.lap ? 2 * Math.PI * R : stats.range);
 
-// Height above the local ground of a shot that has travelled `distance` of its `range`, launched with slope `lift` (tan of the elevation).
-export const shotAltitude = (distance, range, lift) => SHOT_ALT + lift * distance - ((SHOT_ALT + lift * range) / (range * range)) * distance * distance;
+// Height above the local ground of a shot that has travelled `distance` of its `range`: level for most of the way, then it drops to the ground at the end. `lift` adds an arc.
+export const shotAltitude = (distance, range, lift) => SHOT_ALT * (1 - Math.pow(distance / range, 6)) + lift * distance * (1 - distance / range);
 
 export function shotPosition(p0, d, distance, out) {
   const a = distance / R, c = Math.cos(a), s = Math.sin(a);
