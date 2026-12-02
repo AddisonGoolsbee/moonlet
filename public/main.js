@@ -139,7 +139,7 @@ skyGroup.add(meteorStreak);
 const streak = { t: 1, from: new THREE.Vector3(), dir: new THREE.Vector3(), next: 0 };
 
 const CLOUDS = 34, PUFFS = 4;
-const cloudMesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), toonMaterial({ color: '#ffffff' }), CLOUDS * PUFFS);
+const cloudMesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), toonMaterial({ color: '#ffffff', emissive: '#8f9bc4', emissiveIntensity: 0.55 }), CLOUDS * PUFFS);
 cloudMesh.geometry.computeVertexNormals();
 cloudMesh.frustumCulled = false;
 scene.add(cloudMesh);
