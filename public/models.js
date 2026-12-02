@@ -101,6 +101,14 @@ const spikes = (list) => list.map(([center, tilt, size, color]) => ({
 
 const glow = (hex, gain) => new THREE.Color(hex).multiplyScalar(gain);
 
+const around = (count, build) => Array.from({ length: count }, (_, i) => build((i / count) * Math.PI * 2, i));
+
+const prism = (top, bottom, height, sides, color, position, rotation = [0, 0, 0]) => ({
+  geo: new THREE.CylinderGeometry(top, bottom, height, sides),
+  color,
+  matrix: xf(position, rotation),
+});
+
 const trunk = (top, bottom, height, color) => ({
   geo: new THREE.CylinderGeometry(top, bottom, height, 6),
   color,
@@ -251,6 +259,38 @@ function shard() {
   ]);
 }
 
+const MEGA_SHARDS = [
+  [[0, 2, 0], [0.05, 0.4, 0.04], [0.55, 2, 0.55], glow('#35d6ee', 1.2)],
+  [[0.75, 1.3, 0.2], [0.1, 0.9, -0.45], [0.4, 1.4, 0.4], '#a56bff'],
+  [[-0.8, 1.2, -0.1], [-0.1, 0.3, 0.5], [0.38, 1.3, 0.38], '#a4f2fb'],
+  [[0.1, 1, 0.85], [0.5, 1.2, 0.05], [0.33, 1.1, 0.33], '#58e0f2'],
+  [[-0.2, 1.1, -0.85], [-0.5, 0.5, -0.1], [0.36, 1.2, 0.36], '#8f5cf0'],
+  [[0.95, 0.5, -0.7], [-0.6, 0.2, -0.7], [0.22, 0.6, 0.22], '#a4f2fb'],
+  [[-0.9, 0.45, 0.75], [0.6, 0.9, 0.7], [0.22, 0.55, 0.22], '#a56bff'],
+  [[1.1, 0.4, 0.75], [0.5, 0, -0.8], [0.18, 0.5, 0.18], '#35d6ee'],
+];
+const OBSIDIAN_SHARDS = [
+  [[0, 0.75, 0], [0.1, 0.3, 0.1], [0.56, 0.85, 0.52], '#2a2238'],
+  [[0.45, 0.5, 0.22], [0.2, 1, -0.5], [0.4, 0.62, 0.4], '#3a2d52'],
+  [[-0.46, 0.45, -0.15], [-0.2, 0.4, 0.55], [0.42, 0.56, 0.4], '#231c30'],
+  [[0.02, 0.4, -0.5], [-0.6, 0, 0.1], [0.36, 0.52, 0.36], '#342848'],
+  [[-0.15, 0.36, 0.5], [0.65, 0.7, 0.1], [0.34, 0.46, 0.32], '#2f2542'],
+  [[0.2, 1.0, 0.22], [0.25, 0, -0.3], [0.03, 0.2, 0.03], glow('#ff7a1f', 2)],
+  [[-0.24, 0.8, 0.2], [0.2, 0, 0.5], [0.03, 0.18, 0.03], glow('#ff7a1f', 2)],
+];
+
+function mega() {
+  return merge([blob([0, 0.2, 0], [1.3, 0.45, 1.2], '#6d7691', 82), ...spikes(MEGA_SHARDS)]);
+}
+
+function obsidian() {
+  return merge([
+    blob([0, 0.05, 0], [0.85, 0.14, 0.8], '#1c1826', 84),
+    blob([0, 0.45, 0], [0.5, 0.52, 0.46], glow('#ff7a1f', 2), 85),
+    ...spikes(OBSIDIAN_SHARDS),
+  ]);
+}
+
 function stump() {
   return merge([
     trunk(0.19, 0.23, 0.38, '#7a5030'),
@@ -271,6 +311,8 @@ export function buildNodeGeometries() {
     crystal: crystal(),
     stump: stump(),
     shard: shard(),
+    mega: mega(),
+    obsidian: obsidian(),
   };
 }
 
@@ -353,12 +395,191 @@ function golem() {
   ]);
 }
 
+const SPITTER_SPINES = [
+  [[0, 1.3, 0.02], [0.1, 0, 0], [0.03, 0.09, 0.03], '#f4ffd6'],
+  [[0.22, 1.24, -0.12], [-0.3, 0, -0.5], [0.03, 0.09, 0.03], '#f4ffd6'],
+  [[-0.24, 1.22, -0.1], [-0.3, 0, 0.5], [0.03, 0.09, 0.03], '#f4ffd6'],
+  [[0.6, 0.93, -0.02], [0, 0, -0.2], [0.03, 0.08, 0.03], '#f4ffd6'],
+  [[-0.6, 0.93, -0.02], [0, 0, 0.2], [0.03, 0.08, 0.03], '#f4ffd6'],
+];
+
+function spitter() {
+  return merge([
+    blob([0, 0, 0], [0.72, 0.13, 0.68], '#2f7d43', 120),
+    blob([0, 0.5, 0], [0.55, 0.6, 0.5], '#49a857', 121),
+    blob([0, 0.86, 0.06], [0.46, 0.42, 0.44], '#5cc063', 122),
+    { geo: new THREE.TorusGeometry(0.25, 0.09, 5, 9), color: '#ff7fb0', matrix: xf([0, 0.84, 0.54]) },
+    prism(0.24, 0.24, 0.06, 9, '#8f1f52', [0, 0.84, 0.53], [Math.PI / 2, 0, 0]),
+    ...[1, -1].flatMap((side) => [
+      blob([side * 0.6, 0.6, -0.02], [0.17, 0.3, 0.17], '#49a857', 123),
+      blob([side * 0.46, 0.42, -0.02], [0.2, 0.13, 0.14], '#3f9a4e', 124),
+      ball(0.09, '#ffffff', [side * 0.2, 1.17, 0.3]),
+      ball(0.045, '#1d1b26', [side * 0.2, 1.18, 0.37]),
+    ]),
+    ...spikes(SPITTER_SPINES),
+  ]);
+}
+
+const HEX_TURN = [0, Math.PI / 6, 0];
+const SENTINEL_SHARDS = [
+  [[0.35, 0.12, 0.2], [0.3, 0, -0.9], [0.07, 0.22, 0.07], '#9eeaf7'],
+  [[-0.3, 0.1, -0.25], [-0.5, 0, 1], [0.06, 0.2, 0.06], '#c9f6ff'],
+  [[0.95, 1.3, 0.3], [0.2, 0, -0.3], [0.11, 0.36, 0.11], '#9eeaf7'],
+  [[-0.8, 2, -0.6], [-0.2, 0, 0.25], [0.1, 0.32, 0.1], '#d8fbff'],
+  [[-0.25, 2.6, 0.95], [0.3, 0, 0.1], [0.09, 0.28, 0.09], '#b79cff'],
+  [[0, 2, 0.5], [0, 0, 0], [0.24, 0.11, 0.1], glow('#ff5fa8', 2)],
+];
+
+function sentinel() {
+  return merge([
+    blob([0, 0, 0], [0.7, 0.1, 0.7], '#3d4a66', 130),
+    { geo: new THREE.ConeGeometry(0.55, 0.7, 6), color: '#7fdcf2', matrix: xf([0, 0.75, 0], [Math.PI, Math.PI / 6, 0]) },
+    prism(0.42, 0.55, 1.5, 6, '#bff4ff', [0, 1.85, 0], HEX_TURN),
+    { geo: new THREE.ConeGeometry(0.42, 0.65, 6), color: glow('#e9fcff', 1.2), matrix: xf([0, 2.925, 0], HEX_TURN) },
+    prism(0.56, 0.6, 0.26, 6, '#17324d', [0, 2, 0], HEX_TURN),
+    ...spikes(SENTINEL_SHARDS),
+  ]);
+}
+
+const TURRET_LEAVES = [
+  [[-0.2, 0.6, 0], [0, 0, 0.5], [0.2, 0.035, 0.1], '#4fae4c'],
+  [[0.17, 0.52, 0.03], [0, 0.4, -0.6], [0.15, 0.03, 0.08], '#66c659'],
+];
+
+function turret() {
+  return merge([
+    prism(0.3, 0.22, 0.32, 8, '#d9824a', [0, 0.16, 0]),
+    prism(0.34, 0.32, 0.08, 8, '#e89a62', [0, 0.34, 0]),
+    prism(0.27, 0.27, 0.02, 8, '#5a3b2a', [0, 0.385, 0]),
+    prism(0.045, 0.06, 0.44, 6, '#4fae4c', [0, 0.6, 0]),
+    ball(0.2, '#7ed957', [0, 0.84, 0.02]),
+    prism(0.11, 0.08, 0.22, 7, '#ffd23f', [0, 0.84, 0.28], [Math.PI / 2, 0, 0]),
+    prism(0.075, 0.075, 0.02, 7, '#3a2a12', [0, 0.84, 0.395], [Math.PI / 2, 0, 0]),
+    ball(0.04, '#1d1b26', [0.09, 0.92, 0.19]),
+    ball(0.04, '#1d1b26', [-0.09, 0.92, 0.19]),
+    ...spikes(TURRET_LEAVES),
+  ]);
+}
+
+const GUNMETAL = '#5d6675';
+const HAZARD = '#ffc823';
+
+function warden() {
+  return merge([
+    ball(1, GUNMETAL, [0, 1.75, 0], [1.05, 1, 0.95]),
+    ball(1, '#4a5260', [0, 2.78, 0], [0.55, 0.4, 0.5]),
+    { geo: new THREE.BoxGeometry(0.74, 0.18, 0.2), color: '#20242c', matrix: xf([0, 2.82, 0.4]) },
+    ball(0.12, glow('#ff3b30', 2.2), [0, 2.82, 0.5], [1.6, 1, 0.6]),
+    ball(0.08, glow(HAZARD, 1.6), [0, 3.2, 0]),
+    ...around(10, (a, i) => ({
+      geo: new THREE.BoxGeometry(0.62, 0.26, 0.2),
+      color: i % 2 ? '#22252b' : HAZARD,
+      matrix: xf([Math.sin(a) * 1.01, 1.55, Math.cos(a) * 0.92], [0, a, 0]),
+    })),
+    ...[1, -1].flatMap((side) => [
+      ball(0.4, '#4a5260', [side * 1.12, 2.05, 0]),
+      prism(0.26, 0.3, 1.1, 8, GUNMETAL, [side * 1.25, 1.78, 0.45], [Math.PI / 2, 0, 0]),
+      prism(0.34, 0.34, 0.16, 8, HAZARD, [side * 1.25, 1.78, 0.98], [Math.PI / 2, 0, 0]),
+      prism(0.2, 0.2, 0.04, 8, '#20242c', [side * 1.25, 1.78, 1.07], [Math.PI / 2, 0, 0]),
+      prism(0.3, 0.36, 0.72, 8, '#4a5260', [side * 0.5, 0.5, 0]),
+      { geo: new THREE.BoxGeometry(0.66, 0.28, 0.9), color: '#353b46', matrix: xf([side * 0.5, 0.14, 0.08]) },
+    ]),
+  ]);
+}
+
 export function buildCritterGeometries() {
   return {
     blob: jelly(),
     hopper: hopper('#ff8fc4', '#9b6bff', false),
+    spitter: spitter(),
     golem: golem(),
+    sentinel: sentinel(),
     golden: hopper('#ffcf33', '#ff9f1c', true),
+    turret: turret(),
+    warden: warden(),
+  };
+}
+
+function portal() {
+  return merge([
+    {
+      geo: new THREE.TorusGeometry(1.5, 0.24, 5, 14),
+      color: '#6f7890',
+      matrix: xf([0, 0.06, 0], [Math.PI / 2, 0, 0], [1, 1, 0.9]),
+    },
+    ...around(7, (a, i) => {
+      const tall = 0.75 + (i % 3) * 0.2;
+      return [
+        blob([Math.sin(a) * 1.55, tall * 0.8, Math.cos(a) * 1.55], [0.26, tall, 0.22], i % 2 ? '#8a93a8' : '#7a8398', 150 + i),
+        ...spikes([[[Math.sin(a) * 1.32, tall, Math.cos(a) * 1.32], [0, a, 0], [0.05, 0.1, 0.05], glow('#7ff3ff', 1.8)]]),
+      ];
+    }).flat(),
+  ]);
+}
+
+function geyser() {
+  return merge([
+    prism(0.36, 0.8, 0.72, 9, '#b9aa98', [0, 0.36, 0]),
+    prism(0.27, 0.27, 0.02, 9, '#3fbfd9', [0, 0.73, 0]),
+    ...around(6, (a, i) =>
+      blob([Math.sin(a) * 0.36, 0.72, Math.cos(a) * 0.36], [0.15, 0.1, 0.15], i % 2 ? '#e8e0d2' : '#cfc4b3', 160 + i)),
+    ...around(5, (a, i) => blob([Math.sin(a) * 0.66, 0.05, Math.cos(a) * 0.66], [0.17, 0.15, 0.17], '#a39582', 170 + i)),
+  ]);
+}
+
+function springRocks() {
+  return merge(around(28, (a, i) => {
+    const size = 0.36 + hash(i, 4, 5, 6) * 0.22;
+    const reach = 5.1 + hash(i, 7, 8, 9) * 0.3;
+    const angle = a + hash(i, 1, 2, 3) * 0.12;
+    return blob(
+      [Math.sin(angle) * reach, size * 0.15, Math.cos(angle) * reach],
+      [size * 1.15, size * 0.6, size * 1.15],
+      i % 3 ? '#e9e3d7' : '#d6cdbd',
+      190 + i,
+    );
+  }));
+}
+
+const SPIRE_SHARDS = [
+  [[1.3, 1.6, 0.3], [0.1, 0.5, -0.4], [0.5, 1.9, 0.5], '#a56bff'],
+  [[-1.2, 1.4, -0.5], [-0.15, 0.2, 0.42], [0.45, 1.7, 0.45], '#58e0f2'],
+  [[0.2, 1.2, 1.3], [0.45, 0.9, 0.05], [0.4, 1.4, 0.4], '#c9a8ff'],
+  [[-0.3, 1.1, -1.35], [-0.45, 0.3, -0.05], [0.42, 1.5, 0.42], '#35d6ee'],
+];
+
+function crownSpire() {
+  return merge([
+    blob([0, 0.3, 0], [2, 0.7, 1.9], '#6d7691', 180),
+    prism(0.85, 1.25, 5.6, 6, glow('#7fe6f7', 1.1), [0, 2.8, 0], HEX_TURN),
+    { geo: new THREE.ConeGeometry(0.85, 3.4, 6), color: glow('#d9fbff', 1.25), matrix: xf([0, 7.3, 0], HEX_TURN) },
+    ...spikes(SPIRE_SHARDS),
+  ]);
+}
+
+function ship() {
+  return merge([
+    prism(0.9, 0.7, 0.2, 12, '#4a5260', [0, 0.62, 0]),
+    prism(2.5, 1.2, 0.5, 16, '#f6ecd4', [0, 0.95, 0]),
+    prism(2.54, 2.54, 0.12, 16, '#e8483f', [0, 1.2, 0]),
+    prism(1.5, 2.5, 0.45, 16, '#fbf4e2', [0, 1.425, 0]),
+    prism(1.2, 1.28, 0.14, 16, '#e8483f', [0, 1.68, 0]),
+    ball(1, '#9fe8ff', [0, 1.62, 0], [1.1, 0.96, 1.1]),
+    ...around(10, (a) => ball(0.17, glow('#ffe27a', 1.6), [Math.sin(a) * 2.05, 1.41, Math.cos(a) * 2.05])),
+    ...around(3, (a) => [
+      prism(0.07, 0.07, 1.05, 6, '#4a5260', [Math.sin(a) * 1.62, 0.42, Math.cos(a) * 1.62], [-0.62, a, 0, 'YXZ']),
+      prism(0.2, 0.26, 0.08, 8, '#e8483f', [Math.sin(a) * 1.93, 0.04, Math.cos(a) * 1.93]),
+    ]).flat(),
+  ]);
+}
+
+export function buildPlaceGeometries() {
+  return {
+    portal: portal(),
+    geyser: geyser(),
+    springRocks: springRocks(),
+    crownSpire: crownSpire(),
+    ship: ship(),
   };
 }
 
@@ -375,68 +596,286 @@ shadowMap.minFilter = THREE.LinearFilter;
 shadowMap.magFilter = THREE.LinearFilter;
 shadowMap.needsUpdate = true;
 
-const PARTS = {
-  torso: new THREE.CapsuleGeometry(0.34, 0.24, 8, 20),
-  pack: new THREE.BoxGeometry(0.44, 0.5, 0.24),
-  head: new THREE.SphereGeometry(0.36, 24, 18),
-  hair: new THREE.SphereGeometry(0.378, 24, 10, 0, Math.PI * 2, 0, Math.PI * 0.52),
-  eye: new THREE.SphereGeometry(0.05, 12, 10),
-  arm: new THREE.CapsuleGeometry(0.115, 0.32, 6, 14).translate(0, -0.22, 0),
-  hand: new THREE.SphereGeometry(0.125, 14, 12).translate(0, -0.5, 0),
-  leg: new THREE.CapsuleGeometry(0.15, 0.38, 6, 14).translate(0, -0.31, 0),
-  shoe: new THREE.SphereGeometry(0.17, 14, 12).scale(1.05, 0.62, 1.45).translate(0, -0.6, 0.07),
-  blasterBody: new THREE.CapsuleGeometry(0.12, 0.26, 6, 14).rotateX(Math.PI / 2).translate(0, 0, 0.14),
-  blasterBarrel: new THREE.CylinderGeometry(0.095, 0.095, 0.24, 14).rotateX(Math.PI / 2).translate(0, 0, 0.44),
-  blasterRing: new THREE.TorusGeometry(0.1, 0.04, 8, 18).translate(0, 0, 0.56),
-  blasterDrum: new THREE.CylinderGeometry(0.14, 0.14, 0.2, 16).rotateZ(Math.PI / 2).translate(0, 0.13, 0.12),
-  blasterGrip: new THREE.CapsuleGeometry(0.05, 0.1, 4, 8).rotateX(0.3).translate(0, -0.16, 0.02),
-  crownRing: new THREE.TorusGeometry(0.2, 0.035, 8, 24).rotateX(Math.PI / 2),
+const HALF = Math.PI / 2;
+
+const SHAPES = {
+  ball: new THREE.SphereGeometry(1, 20, 14),
+  tube: new THREE.CylinderGeometry(1, 1, 1, 14).rotateX(HALF),
+  flare: new THREE.CylinderGeometry(1, 0.45, 1, 14).rotateX(HALF),
+  cone: new THREE.ConeGeometry(1, 1, 12).rotateX(HALF).translate(0, 0, 0.5),
+  rod: new THREE.CylinderGeometry(1, 1, 1, 8).translate(0, 0.5, 0),
+  ring: new THREE.TorusGeometry(1, 0.3, 8, 20),
+  box: new THREE.BoxGeometry(1, 1, 1),
+  visor: new THREE.SphereGeometry(0.495, 24, 12, 0, Math.PI * 2, 0, 1.05).rotateX(HALF),
+  crownRing: new THREE.TorusGeometry(0.2, 0.035, 8, 24).rotateX(HALF),
   crownPoint: new THREE.ConeGeometry(0.05, 0.15, 8).translate(0, 0.085, 0),
-  shadow: new THREE.CircleGeometry(0.62, 24).rotateX(-Math.PI / 2),
+  shadow: new THREE.CircleGeometry(0.62, 24).rotateX(-HALF),
   bubble: new THREE.SphereGeometry(1.25, 24, 16),
 };
 
-const HAIR = ['#5b3a26', '#2e2a2f', '#c98b3d', '#8f4a2c', '#ecc66b'];
-const HIP = 0.705;
-const ARM_LENGTH = 0.5;
-const BLASTER_ACCENT = '#ff8a2e';
-const GRIP_R = new THREE.Vector3(-0.15, -0.06, 0.02);
-const GRIP_L = new THREE.Vector3(0.15, -0.06, 0.06);
+function put(parent, shape, material, position, scale, rotation = [0, 0, 0]) {
+  const mesh = new THREE.Mesh(SHAPES[shape], material);
+  mesh.position.set(...position);
+  mesh.scale.set(...scale);
+  mesh.rotation.set(...rotation);
+  parent.add(mesh);
+  return mesh;
+}
+
+const GRIP = new THREE.Vector3(0, -0.02, 0);
+const SHOULDER_GRIP = new THREE.Vector3(0.1, -0.14, 0);
+const STAFF_GRIP = new THREE.Vector3(0, 0.16, 0);
+
+const RIFLE = [
+  ['held', 'box', 'wood', [0, -0.02, -0.14], [0.07, 0.11, 0.2]],
+  ['held', 'tube', 'shell', [0, 0, 0.12], [0.055, 0.055, 0.4]],
+  ['held', 'tube', 'metal', [0, 0, 0.66], [0.026, 0.026, 0.7]],
+  ['held', 'ring', 'accent', [0, 0, 1], [0.045, 0.045, 0.045]],
+  ['held', 'tube', 'metal', [0, 0.1, 0.16], [0.042, 0.042, 0.24]],
+  ['held', 'ring', 'accent', [0, 0.1, 0.29], [0.04, 0.04, 0.04]],
+];
+const FISTS = ['armR', 'armL'].flatMap((arm) => [
+  [arm, 'ball', 'red', [0, -0.29, 0], [0.17, 0.17, 0.17]],
+  [arm, 'tube', 'shell', [0, -0.16, 0], [0.095, 0.095, 0.05], [HALF, 0, 0]],
+]);
+const STAFF = [['held', 'rod', 'wood', [0, -0.36, 0], [0.025, 1.3, 0.025]]];
+const QUILLS = around(8, (a) => a + Math.PI / 8).flatMap((a) => [
+  ['body', 'tube', 'metal', [Math.sin(a) * 0.38, 0.1, Math.cos(a) * 0.38], [0.045, 0.045, 0.2], [0, a, 0]],
+  ['body', 'ring', 'accent', [Math.sin(a) * 0.48, 0.1, Math.cos(a) * 0.48], [0.045, 0.045, 0.045], [0, a, 0]],
+]);
+const BARRELS = around(6, (a) => ['spin', 'tube', 'metal', [Math.sin(a) * 0.07, Math.cos(a) * 0.07, 0.32], [0.026, 0.026, 0.5]]);
+const ROCKETS = [1, -1].flatMap((side) => [
+  ['body', 'tube', 'shell', [side * 0.2, 0.24, -0.34], [0.08, 0.08, 0.34], [HALF, 0, 0]],
+  ['body', 'cone', 'red', [side * 0.2, 0.41, -0.34], [0.08, 0.08, 0.13], [-HALF, 0, 0]],
+  ['body', 'flare', 'metal', [side * 0.2, 0.04, -0.34], [0.095, 0.095, 0.08], [HALF, 0, 0]],
+  ['body', 'cone', 'fire', [side * 0.2, 0.02, -0.34], [0.065, 0.065, 0.16], [HALF, 0, 0]],
+]);
+const SPRING = [
+  ...[0.09, 0.19, 0.29, 0.39].map((y) => ['spring', 'ring', 'metal', [0, y, 0], [0.14, 0.14, 0.12], [HALF, 0, 0]]),
+  ['spring', 'rod', 'dark', [0, 0, 0], [0.03, 0.46, 0.03]],
+  ['spring', 'ball', 'dark', [0, 0.03, 0], [0.09, 0.045, 0.09]],
+  ['spring', 'tube', 'red', [0, 0.46, 0], [0.26, 0.26, 0.05], [HALF, 0, 0]],
+  ['held', 'rod', 'metal', [0, -0.56, -0.06], [0.028, 0.58, 0.028], [0.1, 0, 0]],
+  ['held', 'tube', 'metal', [0, 0, 0], [0.028, 0.028, 0.5], [0, HALF, 0]],
+  ['held', 'ball', 'red', [0.25, 0, 0], [0.06, 0.06, 0.06]],
+  ['held', 'ball', 'red', [-0.25, 0, 0], [0.06, 0.06, 0.06]],
+  ['head', 'cone', 'red', [0, 0.33, 0.33], [0.1, 0.1, 0.32], [-0.75, 0, 0]],
+  ['head', 'ring', 'metal', [0, 0.33, 0.33], [0.1, 0.1, 0.08], [-0.75, 0, 0]],
+];
+
+const gear = (spec) => ({
+  held: [0, 0, 0],
+  tilt: 0,
+  lift: 0,
+  bounce: 0,
+  flies: 0,
+  spin: [0, 0],
+  gripR: null,
+  gripL: null,
+  ...spec,
+});
+
+const GEAR = {
+  sprout: gear({
+    held: [-0.4, 0.14, 0.14],
+    gripR: GRIP,
+    parts: [
+      ['held', 'tube', 'shell', [0, 0, 0.08], [0.075, 0.075, 0.26]],
+      ['held', 'tube', 'metal', [0, 0, 0.27], [0.045, 0.045, 0.14]],
+      ['held', 'ring', 'accent', [0, 0, 0.34], [0.055, 0.055, 0.055]],
+      ['held', 'ball', 'accent', [0, 0.09, 0.04], [0.07, 0.07, 0.07]],
+    ],
+  }),
+  longshot: gear({ held: [-0.42, 0.14, 0.1], gripR: GRIP, parts: RIFLE }),
+  ghost: gear({
+    held: [-0.5, 0.14, 0.1],
+    gripR: GRIP,
+    parts: [
+      ...RIFLE,
+      ['body', 'cone', 'cloak', [0, -0.26, -0.02], [0.47, 0.47, 0.8], [-HALF, 0, 0]],
+      ['head', 'ball', 'cloak', [0, 0.05, -0.16], [0.57, 0.57, 0.57]],
+      ['head', 'cone', 'cloak', [0, 0.38, -0.42], [0.2, 0.2, 0.42], [-2.2, 0, 0]],
+    ],
+  }),
+  orbiter: gear({
+    held: [-0.42, 0.14, 0.1],
+    gripR: GRIP,
+    spin: [2.5, 14],
+    parts: [
+      ...RIFLE,
+      ['spin', 'ring', 'accent', [0, 0, 0.72], [0.17, 0.17, 0.1]],
+      ['spin', 'ball', 'shell', [0.17, 0, 0.72], [0.08, 0.08, 0.035]],
+      ['spin', 'ball', 'lamp', [-0.17, 0, 0.72], [0.04, 0.04, 0.04]],
+    ],
+  }),
+  sprayer: gear({
+    held: [-0.42, 0.14, 0.14],
+    gripR: GRIP,
+    parts: [
+      ['held', 'tube', 'shell', [0, 0, 0.06], [0.09, 0.09, 0.24]],
+      ['held', 'flare', 'metal', [0, 0, 0.27], [0.15, 0.15, 0.2]],
+      ['held', 'ring', 'accent', [0, 0, 0.37], [0.14, 0.14, 0.1]],
+      ['held', 'ball', 'accent', [0, 0.19, 0.04], [0.13, 0.15, 0.13]],
+      ['held', 'rod', 'metal', [0, 0.04, 0.04], [0.04, 0.08, 0.04]],
+    ],
+  }),
+  hedgehog: gear({
+    parts: [['body', 'ring', 'dark', [0, 0.1, 0], [0.29, 0.29, 0.22], [HALF, 0, 0]], ...QUILLS],
+  }),
+  gatling: gear({
+    held: [-0.42, 0.1, 0.14],
+    gripR: GRIP,
+    spin: [0, 34],
+    parts: [
+      ['held', 'tube', 'shell', [0, 0, 0.02], [0.13, 0.13, 0.2]],
+      ['held', 'ball', 'accent', [0, -0.16, 0.02], [0.11, 0.11, 0.08]],
+      ...BARRELS,
+      ['spin', 'tube', 'dark', [0, 0, 0.2], [0.105, 0.105, 0.04]],
+      ['spin', 'tube', 'accent', [0, 0, 0.5], [0.11, 0.11, 0.04]],
+    ],
+  }),
+  bruiser: gear({
+    parts: [
+      ...FISTS,
+      ...[1, -1].flatMap((side) => [
+        ['body', 'ball', 'metal', [side * 0.4, 0.37, 0], [0.18, 0.11, 0.18]],
+        ['body', 'cone', 'accent', [side * 0.42, 0.44, 0], [0.05, 0.05, 0.12], [-HALF, 0, 0]],
+      ]),
+    ],
+  }),
+  comet: gear({ parts: [...FISTS, ...ROCKETS] }),
+  pogo: gear({
+    held: [0, 0.24, 0.3],
+    gripR: new THREE.Vector3(-0.2, 0, 0),
+    gripL: new THREE.Vector3(0.2, 0, 0),
+    lift: 0.48,
+    bounce: 0.34,
+    parts: SPRING,
+  }),
+  keeper: gear({
+    held: [-0.55, 0.1, 0.08],
+    gripR: STAFF_GRIP,
+    flies: 2,
+    parts: [
+      ...STAFF,
+      ['held', 'tube', 'metal', [0, 0.93, 0], [0.08, 0.08, 0.03], [HALF, 0, 0]],
+      ['held', 'ball', 'lamp', [0, 1.03, 0], [0.09, 0.1, 0.09]],
+      ['held', 'cone', 'metal', [0, 1.12, 0], [0.12, 0.12, 0.11], [-HALF, 0, 0]],
+    ],
+  }),
+  shepherd: gear({
+    held: [-0.55, 0.1, 0.08],
+    gripR: STAFF_GRIP,
+    flies: 2,
+    parts: [
+      ...STAFF,
+      ['held', 'ring', 'wood', [0, 0.98, 0.13], [0.13, 0.13, 0.09], [0, HALF, 0]],
+      ['held', 'ball', 'accent', [0, 0.84, 0.26], [0.055, 0.055, 0.055]],
+    ],
+  }),
+  gardener: gear({
+    held: [-0.44, 0.1, 0.2],
+    gripR: new THREE.Vector3(0, 0.02, -0.18),
+    flies: 3,
+    parts: [
+      ['held', 'tube', 'accent', [0, 0, 0], [0.13, 0.13, 0.2], [HALF, 0, 0]],
+      ['held', 'tube', 'accent', [0, 0.05, 0.24], [0.03, 0.03, 0.3], [-0.6, 0, 0]],
+      ['held', 'flare', 'shell', [0, 0.15, 0.38], [0.075, 0.075, 0.06], [-0.6, 0, 0]],
+      ['held', 'ring', 'metal', [0, 0.02, -0.15], [0.09, 0.09, 0.07], [0, HALF, 0]],
+    ],
+  }),
+  lobber: gear({
+    held: [-0.62, 0.42, 0],
+    tilt: -0.6,
+    gripR: SHOULDER_GRIP,
+    parts: [
+      ['held', 'tube', 'metal', [0, 0, 0.05], [0.11, 0.11, 0.44]],
+      ['held', 'ring', 'accent', [0, 0, 0.27], [0.11, 0.11, 0.11]],
+      ['held', 'ball', 'dark', [0, 0, -0.17], [0.11, 0.11, 0.07]],
+    ],
+  }),
+  mortar: gear({
+    held: [-0.66, 0.42, -0.05],
+    tilt: -0.85,
+    gripR: SHOULDER_GRIP,
+    parts: [
+      ['held', 'tube', 'metal', [0, 0, 0.15], [0.15, 0.15, 0.8]],
+      ['held', 'ring', 'accent', [0, 0, 0.55], [0.15, 0.15, 0.15]],
+      ['held', 'tube', 'dark', [0, 0, -0.27], [0.21, 0.21, 0.05]],
+      ['held', 'rod', 'dark', [0, -0.04, 0.34], [0.02, 0.55, 0.02], [-2.59, 0, 0.32]],
+      ['held', 'rod', 'dark', [0, -0.04, 0.34], [0.02, 0.55, 0.02], [-2.59, 0, -0.32]],
+    ],
+  }),
+  bertha: gear({
+    held: [-0.72, 0.4, -0.1],
+    tilt: -0.4,
+    gripR: new THREE.Vector3(0.2, -0.16, 0),
+    parts: [
+      ['held', 'tube', 'metal', [0, 0, 0.2], [0.22, 0.22, 1.1]],
+      ['held', 'ring', 'accent', [0, 0, 0.75], [0.23, 0.23, 0.2]],
+      ['held', 'tube', 'dark', [0, 0, 0.1], [0.235, 0.235, 0.08]],
+      ['held', 'tube', 'dark', [0, 0, 0.45], [0.235, 0.235, 0.06]],
+      ['held', 'ball', 'dark', [0, 0, -0.35], [0.24, 0.24, 0.2]],
+    ],
+  }),
+};
+
+const HIP = 0.3;
+const WAIST = 0.45;
+const ARM_LENGTH = 0.27;
+const ACCENT = '#ff8a2e';
 const DOWN = new THREE.Vector3(0, -1, 0);
 const TAG_WIDTH = 512;
 const TAG_HEIGHT = 128;
 const TAG_SIZE = 3;
+const { lerp, smoothstep } = THREE.MathUtils;
 
 const reach = new THREE.Vector3();
 
-function hold(arm, blaster, grip) {
-  reach.copy(grip).applyEuler(blaster.rotation).add(blaster.position).sub(arm.position);
+function hold(arm, held, grip) {
+  reach.copy(grip).applyEuler(held.rotation).add(held.position).sub(arm.position);
   const length = reach.length();
   arm.quaternion.setFromUnitVectors(DOWN, reach.divideScalar(length));
   arm.scale.y = length / ARM_LENGTH;
 }
 
+function swing(arm, x, z) {
+  arm.rotation.set(x, 0, z);
+  arm.scale.y = 1;
+}
+
 export class Avatar {
   constructor({ hue, name }) {
     this.group = new THREE.Group();
+    this.figure = new THREE.Group();
+    this.group.add(this.figure);
     this.toon = [];
+    this.flat = [];
+    this.gear = [];
+    this.flames = [];
     this.name = name;
     this.hp = 1;
+    this.hidden = 0;
     this.time = 0;
     this.phase = 0;
     this.walk = 0;
+    this.air = 0;
+    this.rush = 0;
+    this.wet = 0;
+    this.deep = 0;
     this.hurt = 0;
+    this.blink = 0;
+    this.blinkIn = 2;
 
-    const mat = (color) => {
+    const toon = (color) => {
       const material = toonMaterial({ color });
       this.toon.push(material);
       return material;
     };
-    const mesh = (parent, geometry, material, x = 0, y = 0, z = 0) => {
-      const m = new THREE.Mesh(geometry, material);
-      m.position.set(x, y, z);
-      parent.add(m);
-      return m;
+    const flat = (color) => {
+      const material = new THREE.MeshBasicMaterial({ color });
+      this.flat.push(material);
+      return material;
     };
     const pivot = (parent, x, y, z) => {
       const g = new THREE.Group();
@@ -445,72 +884,92 @@ export class Avatar {
       return g;
     };
 
-    const shirt = mat(`hsl(${hue}, 65%, 55%)`);
-    const skin = mat('#ffcc9c');
-    const pants = mat('#3b4568');
-    const boots = mat('#6b4630');
-    const dark = mat('#1d1b26');
-    const crownGold = mat('#ffd23f');
-    const metal = mat('#4a5573');
-    this.accent = mat(BLASTER_ACCENT);
+    const m = {
+      suit: toon(`hsl(${hue}, 70%, 58%)`),
+      trim: toon(`hsl(${hue}, 55%, 36%)`),
+      shell: toon('#f6f7fb'),
+      visor: toon('#1c2547'),
+      metal: toon('#5b6685'),
+      dark: toon('#2a2f45'),
+      wood: toon('#a8713d'),
+      cloak: toon('#4b3f6b'),
+      red: toon('#ff5a4f'),
+      gold: toon('#ffd23f'),
+      accent: toon(ACCENT),
+      eye: flat('#c9f8ff'),
+      shine: flat('#ffffff'),
+      lamp: flat('#ffe27a'),
+      fire: flat('#ff9a2e'),
+      beacon: flat(ACCENT),
+    };
+    this.materials = m;
 
-    this.shadow = mesh(
-      this.group,
-      PARTS.shadow,
+    this.shadow = new THREE.Mesh(
+      SHAPES.shadow,
       new THREE.MeshBasicMaterial({ map: shadowMap, transparent: true, opacity: 0.5, depthWrite: false }),
-      0,
-      0.03,
-      0,
     );
+    this.shadow.position.y = 0.03;
+    this.figure.add(this.shadow);
 
-    this.legL = pivot(this.group, 0.17, HIP, 0);
-    this.legR = pivot(this.group, -0.17, HIP, 0);
+    this.spring = pivot(this.figure, 0, 0, 0);
+    this.rise = pivot(this.figure, 0, 0, 0);
+
+    this.legL = pivot(this.rise, 0.13, HIP, 0);
+    this.legR = pivot(this.rise, -0.13, HIP, 0);
     for (const leg of [this.legL, this.legR]) {
-      mesh(leg, PARTS.leg, pants);
-      mesh(leg, PARTS.shoe, boots);
+      put(leg, 'ball', m.trim, [0, -0.12, 0], [0.1, 0.15, 0.1]);
+      put(leg, 'ball', m.shell, [0, -0.23, 0.04], [0.12, 0.07, 0.17]);
     }
 
-    this.body = pivot(this.group, 0, HIP, 0);
-    mesh(this.body, PARTS.torso, shirt, 0, 0.295, 0).scale.z = 0.88;
-    mesh(this.body, PARTS.pack, mat('#9a6a3e'), 0, 0.31, -0.36);
+    this.body = pivot(this.rise, 0, HIP, 0);
+    put(this.body, 'ball', m.suit, [0, 0.2, 0], [0.29, 0.3, 0.26]);
+    put(this.body, 'ball', m.trim, [0, 0.22, -0.24], [0.2, 0.2, 0.13]);
+    put(this.body, 'ball', m.beacon, [0, 0.3, -0.36], [0.045, 0.045, 0.03]);
 
-    this.head = pivot(this.body, 0, 0.815, 0);
-    mesh(this.head, PARTS.head, skin);
-    mesh(this.head, PARTS.hair, mat(HAIR[hue % HAIR.length])).rotation.x = -0.4;
-    for (const x of [0.125, -0.125]) mesh(this.head, PARTS.eye, dark, x, -0.02, 0.33).scale.set(1, 1.3, 0.6);
+    this.head = pivot(this.body, 0, 0.82, 0);
+    put(this.head, 'ball', m.shell, [0, 0, 0], [0.48, 0.48, 0.48]);
+    put(this.head, 'ball', m.suit, [0, 0, -0.01], [0.09, 0.492, 0.492]);
+    for (const side of [1, -1]) put(this.head, 'tube', m.suit, [side * 0.47, 0, 0], [0.12, 0.12, 0.1], [0, HALF, 0]);
 
-    this.crown = pivot(this.head, 0, 0.33, 0);
-    this.crown.rotation.set(-0.12, 0, 0.1);
+    const face = pivot(this.head, 0, 0, 0);
+    face.rotation.x = 0.1;
+    put(face, 'visor', m.visor, [0, 0, 0], [1, 0.78, 1.04]);
+    this.eyes = [1, -1].map((side) => put(face, 'ball', m.eye, [side * 0.16, -0.01, 0.48], [0.085, 0.125, 0.035]));
+    put(face, 'ball', m.shine, [0.27, 0.12, 0.405], [0.06, 0.025, 0.02], [0, 0, 0.5]);
+
+    this.antenna = pivot(this.head, 0, 0.46, -0.06);
+    put(this.antenna, 'rod', m.metal, [0, 0, 0], [0.018, 0.26, 0.018]);
+    put(this.antenna, 'ball', m.beacon, [0, 0.3, 0], [0.07, 0.07, 0.07]);
+
+    this.crown = pivot(this.head, 0, 0.4, 0);
+    this.crown.scale.setScalar(1.3);
+    this.crown.rotation.set(-0.08, 0, 0.06);
     this.crown.visible = false;
-    mesh(this.crown, PARTS.crownRing, crownGold);
+    put(this.crown, 'crownRing', m.gold, [0, 0, 0], [1, 1, 1]);
     for (let i = 0; i < 5; i++) {
       const a = (i * Math.PI * 2) / 5;
-      mesh(this.crown, PARTS.crownPoint, crownGold, Math.sin(a) * 0.2, 0, Math.cos(a) * 0.2);
+      put(this.crown, 'crownPoint', m.gold, [Math.sin(a) * 0.2, 0, Math.cos(a) * 0.2], [1, 1, 1]);
     }
 
-    this.armL = pivot(this.body, 0.42, 0.565, 0);
-    this.armR = pivot(this.body, -0.42, 0.565, 0);
+    this.armL = pivot(this.body, 0.27, 0.32, 0);
+    this.armR = pivot(this.body, -0.27, 0.32, 0);
     for (const arm of [this.armL, this.armR]) {
-      mesh(arm, PARTS.arm, shirt);
-      mesh(arm, PARTS.hand, skin);
+      put(arm, 'ball', m.suit, [0, -0.12, 0], [0.075, 0.14, 0.075]);
+      put(arm, 'ball', m.shell, [0, -0.27, 0], [0.1, 0.1, 0.1]);
     }
 
-    this.blaster = pivot(this.body, 0, 0.4, 0.42);
-    mesh(this.blaster, PARTS.blasterBody, mat('#eef1f7'));
-    mesh(this.blaster, PARTS.blasterBarrel, metal);
-    mesh(this.blaster, PARTS.blasterGrip, metal);
-    mesh(this.blaster, PARTS.blasterRing, this.accent);
-    mesh(this.blaster, PARTS.blasterDrum, this.accent);
+    this.held = pivot(this.body, 0, 0, 0);
+    this.spin = pivot(this.held, 0, 0, 0);
+    this.flies = pivot(this.body, 0, 0, 0);
+    this.flyMeshes = [0, 1, 2].map(() => put(this.flies, 'ball', m.lamp, [0, 0, 0], [0.055, 0.055, 0.055]));
 
-    this.bubble = mesh(
-      this.group,
-      PARTS.bubble,
+    this.bubble = new THREE.Mesh(
+      SHAPES.bubble,
       new THREE.MeshBasicMaterial({ color: '#d6f4ff', transparent: true, opacity: 0.12, depthWrite: false }),
-      0,
-      0.95,
-      0,
     );
+    this.bubble.position.y = 0.95;
     this.bubble.visible = false;
+    this.figure.add(this.bubble);
 
     const canvas = document.createElement('canvas');
     canvas.width = TAG_WIDTH;
@@ -521,13 +980,15 @@ export class Avatar {
     this.tag = new THREE.Sprite(
       new THREE.SpriteMaterial({ map: this.tagTexture, transparent: true, depthWrite: false }),
     );
-    this.group.add(this.tag);
+    this.figure.add(this.tag);
     this.drawTag();
-    this.update(0, { moving: false, recoil: 0 });
+    this.setClass('sprout');
   }
 
   drawTag() {
     const ctx = this.tagContext;
+    const width = 220;
+    const x = (TAG_WIDTH - width) / 2;
     ctx.clearRect(0, 0, TAG_WIDTH, TAG_HEIGHT);
     ctx.font = '800 56px ui-rounded, "Arial Rounded MT Bold", "Trebuchet MS", sans-serif';
     ctx.textAlign = 'center';
@@ -538,23 +999,59 @@ export class Avatar {
     ctx.strokeText(this.name, TAG_WIDTH / 2, 50, TAG_WIDTH - 32);
     ctx.fillStyle = '#ffffff';
     ctx.fillText(this.name, TAG_WIDTH / 2, 50, TAG_WIDTH - 32);
-    if (this.hp < 1) {
-      const width = 220;
-      const x = (TAG_WIDTH - width) / 2;
-      ctx.fillStyle = '#1b2233';
-      ctx.beginPath();
-      ctx.roundRect(x - 5, 89, width + 10, 30, 15);
-      ctx.fill();
-      ctx.fillStyle = this.hp > 0.5 ? '#5fe36a' : this.hp > 0.25 ? '#ffc93c' : '#ff5a5a';
-      ctx.beginPath();
-      ctx.roundRect(x, 94, width * this.hp, 20, 10);
-      ctx.fill();
-    }
+    ctx.fillStyle = '#1b2233';
+    ctx.beginPath();
+    ctx.roundRect(x - 5, 89, width + 10, 30, 15);
+    ctx.fill();
+    ctx.fillStyle = this.hp > 0.5 ? '#5fe36a' : this.hp > 0.25 ? '#ffc93c' : '#ff5a5a';
+    ctx.beginPath();
+    ctx.roundRect(x, 94, width * this.hp, 20, 10);
+    ctx.fill();
     this.tagTexture.needsUpdate = true;
   }
 
+  setClass(classId) {
+    for (const mesh of this.gear) mesh.removeFromParent();
+    const spec = GEAR[classId];
+    const anchors = {
+      held: this.held,
+      spin: this.spin,
+      body: this.body,
+      head: this.head,
+      armR: this.armR,
+      armL: this.armL,
+      spring: this.spring,
+    };
+    this.spec = spec;
+    this.gear = spec.parts.map(([anchor, shape, material, position, scale, rotation]) =>
+      put(anchors[anchor], shape, this.materials[material], position, scale, rotation));
+    this.flames = this.gear.filter((mesh) => mesh.material === this.materials.fire).map((mesh) => [mesh, mesh.scale.z]);
+    this.flyMeshes.forEach((fly, i) => {
+      const a = (i / spec.flies) * Math.PI * 2;
+      fly.visible = i < spec.flies;
+      if (fly.visible) fly.position.set(Math.sin(a) * 0.74, 0, Math.cos(a) * 0.74);
+    });
+    this.spin.rotation.z = 0;
+    this.update(0, { moving: false, recoil: 0, airborne: false, dash: false, swim: false, dive: false });
+  }
+
+  setHidden(mode) {
+    if (mode === this.hidden) return;
+    this.hidden = mode;
+    this.figure.visible = mode !== 1;
+    const ghostly = mode === 2;
+    for (const material of [...this.toon, ...this.flat]) {
+      material.transparent = ghostly;
+      material.opacity = ghostly ? 0.35 : 1;
+      material.depthWrite = !ghostly;
+      material.needsUpdate = true;
+    }
+  }
+
   setTint(color) {
-    this.accent.color.set(color === null ? BLASTER_ACCENT : color);
+    const tint = color === null ? ACCENT : color;
+    this.materials.accent.color.set(tint);
+    this.materials.beacon.color.set(tint);
   }
 
   setName(name) {
@@ -585,31 +1082,87 @@ export class Avatar {
     this.hurt = 1;
   }
 
-  update(dt, { moving, recoil }) {
-    this.time += dt;
-    if (moving) this.phase += dt * 10;
-    this.walk += ((moving ? 1 : 0) - this.walk) * (1 - Math.exp(-dt * 12));
+  update(dt, { moving, recoil, airborne, dash, swim, dive }) {
+    const spec = this.spec;
+    const t = (this.time += dt);
+    const ease = 1 - Math.exp(-dt * 12);
+    if (moving) this.phase += dt * 13;
+    this.walk += ((moving ? 1 : 0) - this.walk) * ease;
+    this.air += ((airborne ? 1 : 0) - this.air) * ease;
+    this.rush += ((dash ? 1 : 0) - this.rush) * ease;
+    this.wet += ((swim ? 1 : 0) - this.wet) * ease;
+    this.deep += ((dive ? 1 : 0) - this.deep) * ease;
 
-    const stride = Math.sin(this.phase) * this.walk;
-    const breath = Math.sin(this.time * 2.2) * (1 - this.walk);
+    const grounded = (1 - this.air) * (1 - this.wet) * (1 - this.deep);
+    const stride = Math.sin(this.phase) * this.walk * grounded;
+    const step = Math.abs(Math.sin(this.phase)) * this.walk * grounded;
+    const breath = Math.sin(t * 2.2) * (1 - this.walk);
 
-    this.legL.rotation.x = stride * 0.8;
-    this.legR.rotation.x = -stride * 0.8;
-    this.body.position.y = HIP + Math.abs(Math.sin(this.phase)) * 0.06 * this.walk + breath * 0.012;
-    this.body.rotation.x = this.walk * 0.06 - recoil * 0.1;
-    this.body.scale.y = 1 + breath * 0.012;
-    this.head.rotation.x = recoil * 0.08 + breath * 0.02;
+    const beat = (t * (1.9 + 0.7 * this.walk)) % 1;
+    const hop = 4 * beat * (1 - beat) * spec.bounce * (0.45 + 0.55 * this.walk) * grounded;
+    const squash = Math.max(0, 1 - 5 * Math.min(beat, 1 - beat)) * grounded;
+    const coil = 1 - 0.5 * squash + 0.12 * this.air + hop * 0.4;
+    this.spring.position.y = hop;
+    this.spring.scale.set(1 + 0.25 * squash, coil, 1 + 0.25 * squash);
 
-    this.blaster.position.set(stride * 0.03, 0.4 + breath * 0.008 + recoil * 0.05, 0.42 - recoil * 0.11);
-    this.blaster.rotation.set(-recoil * 0.38, stride * 0.08, 0);
-    hold(this.armR, this.blaster, GRIP_R);
-    hold(this.armL, this.blaster, GRIP_L);
+    const lean = Math.max(this.rush * 0.75, this.wet * 0.9, this.deep * 1.45);
+    this.rise.position.set(0, hop + spec.lift * coil + WAIST * (1 - Math.cos(lean)), -WAIST * Math.sin(lean));
+    this.rise.rotation.set(lean, 0, stride * 0.1);
+
+    const kick = lerp(lerp(stride * 0.9 - this.air * 1.1, 0.25 + 0.5 * Math.sin(t * 11), this.wet), 0.25 * Math.sin(t * 14), this.deep);
+    this.legL.rotation.x = kick;
+    this.legR.rotation.x = lerp(-stride * 0.9 - this.air * 1.1, 0.5 - kick, Math.max(this.wet, this.deep));
+
+    const stretch = this.air * 0.1 - squash * spec.bounce * 0.3;
+    this.body.position.y = HIP + step * 0.05 + breath * 0.01 + this.air * 0.04;
+    this.body.rotation.x = this.walk * 0.05 - recoil * 0.1;
+    this.body.scale.set(1 - stretch * 0.6, 1 + breath * 0.015 + stretch, 1 - stretch * 0.6);
+    this.head.rotation.set(recoil * 0.08 + breath * 0.02 - lean * 0.65, 0, -stride * 0.06);
+    this.antenna.rotation.set(
+      -0.2 + stride * 0.25 + 0.08 * Math.sin(t * 3) - recoil * 0.4 + this.air * 0.5 - hop + lean * 0.4,
+      0,
+      0.1 * Math.sin(t * 2.1 + 1),
+    );
+
+    if (this.blink > 0) {
+      this.blink = Math.max(0, this.blink - dt / 0.16);
+    } else {
+      this.blinkIn -= dt;
+      if (this.blinkIn < 0) {
+        this.blink = 1;
+        this.blinkIn = 1.5 + Math.random() * 3.5;
+      }
+    }
+    const lids = (1 - 0.9 * Math.sin(Math.PI * this.blink)) * (1 - 0.55 * this.hurt) * (1 + 0.15 * this.air - 0.3 * this.rush);
+    for (const eye of this.eyes) eye.scale.y = 0.125 * lids;
+
+    this.held.position.set(spec.held[0], spec.held[1] + recoil * 0.03, spec.held[2] - recoil * 0.1);
+    this.held.rotation.x = spec.tilt - recoil * 0.25;
+    this.spin.rotation.z += dt * (spec.spin[0] + spec.spin[1] * recoil);
+
+    const afloat = Math.max(this.wet, this.deep);
+    const splay = lerp(lerp(0.3 + this.air * 0.8, 0.5, this.wet), 0.12, this.deep);
+    const paddle = (side) => lerp(
+      lerp(side * stride * 0.9 - recoil * 1.2 - this.air * 0.6, -1.9 + 0.9 * Math.sin(t * 6 + side * HALF), this.wet),
+      -2.9,
+      this.deep,
+    );
+    if (spec.gripR && afloat < 0.5) hold(this.armR, this.held, spec.gripR);
+    else swing(this.armR, paddle(1), -splay);
+    if (spec.gripL && afloat < 0.5) hold(this.armL, this.held, spec.gripL);
+    else swing(this.armL, paddle(-1), splay);
+
+    for (const [flame, length] of this.flames) flame.scale.z = length * (0.6 + 0.25 * Math.sin(t * 40) + this.rush * 2.4);
+    this.flies.rotation.y = t * 1.7;
+    this.flyMeshes.forEach((fly, i) => {
+      fly.position.y = 0.5 + 0.12 * Math.sin(t * 3 + i * 2);
+    });
 
     const level = this.group.scale.y;
     this.tag.scale.set(TAG_SIZE / level, (TAG_SIZE * TAG_HEIGHT) / TAG_WIDTH / level, 1);
-    this.tag.position.y = 2.1 + 0.45 / level;
+    this.tag.position.y = 2 + spec.lift + 0.45 / level;
 
-    if (this.bubble.visible) this.bubble.scale.setScalar(1 + Math.sin(this.time * 3) * 0.03);
+    if (this.bubble.visible) this.bubble.scale.setScalar(1 + Math.sin(t * 3) * 0.03);
 
     if (this.hurt > 0) {
       this.hurt = Math.max(0, this.hurt - dt * 4);
@@ -619,7 +1172,7 @@ export class Avatar {
 
   dispose() {
     this.group.removeFromParent();
-    for (const material of this.toon) material.dispose();
+    for (const material of [...this.toon, ...this.flat]) material.dispose();
     this.shadow.material.dispose();
     this.bubble.material.dispose();
     this.tag.material.dispose();
@@ -710,8 +1263,6 @@ const faceted = (geometry) => {
   return geometry;
 };
 
-const { lerp, smoothstep } = THREE.MathUtils;
-
 export class MoonBoss {
   constructor() {
     this.group = new THREE.Group();
@@ -721,6 +1272,7 @@ export class MoonBoss {
     this.awake = 0;
     this.time = 0;
     this.hit = 0;
+    this.rage = 0;
     this.blink = 0;
     this.blinkIn = 3;
 
@@ -803,12 +1355,12 @@ export class MoonBoss {
 
     this.brows.forEach((brow, i) => {
       const side = i ? -1 : 1;
-      const elevation = lerp(0.66, 0.57, a);
+      const elevation = lerp(0.66, 0.57, a) - 0.05 * this.rage;
       brow.position
         .set(Math.sin(side * 0.29) * Math.cos(elevation), Math.sin(elevation), Math.cos(side * 0.29) * Math.cos(elevation));
       brow.quaternion
         .setFromUnitVectors(FORWARD, brow.position)
-        .multiply(tilt.setFromAxisAngle(FORWARD, side * (0.3 + 0.3 * a)));
+        .multiply(tilt.setFromAxisAngle(FORWARD, side * (0.3 + 0.3 * a + 0.35 * this.rage)));
       brow.position.multiplyScalar(lerp(4.1, MOON_RADIUS + 0.12, rise));
     });
 
@@ -823,11 +1375,13 @@ export class MoonBoss {
 
   flash() {
     this.hit = 1;
+    this.rage = 1;
   }
 
   update(dt) {
     this.time += dt;
     this.hit = Math.max(0, this.hit - dt * 3);
+    this.rage = Math.max(0, this.rage - dt * 0.4);
     if (this.blink > 0) {
       this.blink = Math.max(0, this.blink - dt / 0.24);
     } else if (this.awake > 0.5) {
