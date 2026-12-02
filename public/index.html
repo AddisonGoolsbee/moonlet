@@ -18,15 +18,18 @@
   <div id="hud" class="hud">
     <i class="aim"></i>
 
-    <section id="boss" class="boss">
-      <i id="boss-face" class="moonface"></i>
-      <b id="boss-name" class="boss__name"></b>
-      <div class="boss__track">
-        <div id="boss-ghost" class="boss__ghost"></div>
-        <div id="boss-fill" class="boss__fill"></div>
-        <span id="boss-text" class="boss__text"></span>
-      </div>
-    </section>
+    <div class="top">
+      <section id="boss" class="boss">
+        <i id="boss-face" class="moonface"></i>
+        <b id="boss-name" class="boss__name"></b>
+        <div class="boss__track">
+          <div id="boss-ghost" class="boss__ghost"></div>
+          <div id="boss-fill" class="boss__fill"></div>
+          <span id="boss-text" class="boss__text"></span>
+        </div>
+      </section>
+      <p id="event" class="event"><span id="event-label"></span><b id="event-time"></b></p>
+    </div>
 
     <aside class="side">
       <section class="board panel" aria-label="Leaderboard">
@@ -38,19 +41,28 @@
 
     <div class="corner">
       <div id="build" class="build" aria-label="Your cards"></div>
-      <section id="vitals" class="vitals panel">
-        <i id="heart" class="heart"></i>
-        <div class="health__track">
-          <div id="health-ghost" class="health__ghost"></div>
-          <div id="health-fill" class="health__fill"></div>
-          <span id="health-text" class="health__text"></span>
+      <b id="tag" class="tag"></b>
+      <div class="corner__row">
+        <section id="vitals" class="vitals panel">
+          <i id="heart" class="heart"></i>
+          <div class="health__track">
+            <div id="health-ghost" class="health__ghost"></div>
+            <div id="health-fill" class="health__fill"></div>
+            <span id="health-text" class="health__text"></span>
+          </div>
+        </section>
+        <div id="ability" class="ability">
+          <div id="ability-dial" class="ability__dial"><kbd>Shift</kbd></div>
+          <span id="ability-label" class="ability__label"></span>
         </div>
-      </section>
+      </div>
     </div>
   </div>
 
   <i id="pointer-crown" class="pointer pointer--crown"><b><i class="crown"></i></b></i>
   <i id="pointer-boss" class="pointer pointer--boss"><b><i class="moonface"></i></b></i>
+  <i id="pointer-swarm" class="pointer pointer--swarm"><b><i class="critter"></i></b></i>
+  <i id="pointer-ship" class="pointer pointer--ship"><b><i class="ship"></i></b></i>
 
   <div id="floaters" class="floaters"></div>
   <div id="hurt" class="hurt"></div>
@@ -58,14 +70,23 @@
   <div class="dock">
     <div id="toasts" class="toasts" role="status"></div>
 
+    <div id="evolve" class="evolve">
+      <h2 class="evolve__title" aria-label="Evolve">
+        <i class="star"></i><span>E</span><span>v</span><span>o</span><span>l</span><span>v</span><span>e</span><i class="star"></i>
+      </h2>
+      <p id="evolve-hint" class="choose"></p>
+      <div id="classes" class="classes"></div>
+    </div>
+
     <div id="offer" class="offer">
-      <p class="offer__label">Level up! Pick a card</p>
+      <p class="choose">Level up! Press <kbd>1</kbd> <kbd>2</kbd> or <kbd>3</kbd></p>
       <div id="picks" class="picks"></div>
     </div>
 
     <section class="xp">
       <div id="xp-fx" class="xp__fx"></div>
       <div id="level" class="level"><b id="level-n"></b></div>
+      <b id="class-name" class="xp__class"></b>
       <div class="xp__track">
         <div id="xp-fill" class="xp__fill"></div>
         <span id="xp-text" class="xp__text"></span>
@@ -82,6 +103,7 @@
         <span>Back on your feet in</span>
         <b id="death-count" class="death__count"></b>
       </div>
+      <button id="respawn" class="respawn" type="button" tabindex="-1">Jump back in<kbd>Enter</kbd></button>
       <p class="death__note">You come back at <b>level <span id="death-level"></span></b></p>
     </div>
   </div>
@@ -91,7 +113,7 @@
       <h1 class="logo" aria-label="Moonlet">
         <span>M</span><span>o</span><span>o</span><span>n</span><span>l</span><span>e</span><span>t</span>
       </h1>
-      <p class="pitch">One tiny planet. Every shot comes back around.</p>
+      <p class="pitch">One tiny planet. Ten explorers. Evolve or get flattened.</p>
 
       <form id="play-form" class="join panel" novalidate autocomplete="off">
         <label class="join__label" for="name">Explorer name</label>
@@ -109,23 +131,27 @@
         </li>
         <li>
           <span class="keys__caps"><i class="mouse"></i></span>
-          <span class="keys__what">Aim <small>click to capture, Esc to release</small></span>
+          <span class="keys__what">Aim <small>Esc releases, click recaptures</small></span>
         </li>
         <li>
-          <span class="keys__caps"><i class="mouse mouse--left"></i><em>or</em><kbd>F</kbd></span>
+          <span class="keys__caps"><i class="mouse mouse--left"></i><em>or</em><kbd class="wide">Enter</kbd></span>
           <span class="keys__what">Shoot <small>hold it down</small></span>
         </li>
         <li>
+          <span class="keys__caps"><kbd>E</kbd></span>
+          <span class="keys__what">Auto fire <small>on and off</small></span>
+        </li>
+        <li>
           <span class="keys__caps"><kbd class="wide">Space</kbd></span>
-          <span class="keys__what">Jump <small>jumping dodges shots</small></span>
+          <span class="keys__what">Jump <small>dives in water</small></span>
         </li>
         <li>
-          <span class="keys__caps"><kbd>Q</kbd><kbd>E</kbd></span>
-          <span class="keys__what">Turn</span>
+          <span class="keys__caps"><kbd class="wide">Shift</kbd><em>or</em><i class="mouse mouse--right"></i></span>
+          <span class="keys__what">Ability <small>your class power</small></span>
         </li>
-        <li>
-          <span class="keys__caps"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></span>
-          <span class="keys__what">Pick a card</span>
+        <li class="keys__last">
+          <span class="keys__caps"><kbd>1</kbd><em>to</em><kbd>5</kbd></span>
+          <span class="keys__what">Pick <small>an evolution or card</small></span>
         </li>
       </ul>
     </div>

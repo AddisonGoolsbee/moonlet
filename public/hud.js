@@ -2,7 +2,7 @@ import { LEVEL_CAP, RARITY_NAMES } from '/shared/world.js';
 
 const NAME_KEY = 'moonlet.name';
 const SPRING = 'cubic-bezier(.34, 1.56, .64, 1)';
-const BANNER_ICON = { gold: 'star', moon: 'moonface' };
+const BANNER_ICON = { gold: 'star', moon: 'moonface', bounty: 'crown', eclipse: 'eclipse', ship: 'ship' };
 
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => n.toLocaleString('en-US');
@@ -53,6 +53,16 @@ const xpFx = $('xp-fx');
 const board = $('board');
 const feed = $('feed');
 const build = $('build');
+const className = $('class-name');
+const tag = $('tag');
+const ability = $('ability');
+const abilityDial = $('ability-dial');
+const abilityLabel = $('ability-label');
+const eventChip = $('event');
+const eventLabel = $('event-label');
+const eventTime = $('event-time');
+const classes = $('classes');
+const evolveHint = $('evolve-hint');
 const offer = $('offer');
 const picks = $('picks');
 const boss = $('boss');
@@ -66,17 +76,18 @@ const death = $('death');
 const deathBy = $('death-by');
 const deathCount = $('death-count');
 const deathLevel = $('death-level');
+const respawnButton = $('respawn');
 const toasts = $('toasts');
 const floaters = $('floaters');
 const hurt = $('hurt');
 
 const pointers = {};
-for (const kind of ['crown', 'boss']) {
+for (const kind of ['crown', 'boss', 'swarm', 'ship']) {
   const node = $(`pointer-${kind}`);
   pointers[kind] = { node, icon: node.firstElementChild };
 }
 
-const listeners = { play() {}, pick() {} };
+const listeners = { play() {}, pick() {}, evolve() {}, respawn() {} };
 const owned = new Map();
 
 let lastHp = 0;
@@ -86,6 +97,8 @@ let lastBossHp = 0;
 let boardKey = '';
 let offerKey = '';
 let buildKey = '';
+let evolveKey = '';
+let abilityReady = false;
 let deathTimer = 0;
 
 nameInput.value = localStorage.getItem(NAME_KEY);
@@ -100,6 +113,21 @@ $('play-form').addEventListener('submit', (e) => {
   }
   localStorage.setItem(NAME_KEY, name);
   listeners.play(name);
+});
+
+function respawn() {
+  pop(respawnButton, 1.08);
+  listeners.respawn();
+}
+
+respawnButton.addEventListener('mousedown', (e) => e.preventDefault());
+respawnButton.addEventListener('click', respawn);
+
+window.addEventListener('keydown', (e) => {
+  if (!death.classList.contains('is-ready') || e.repeat) return;
+  if (e.code !== 'Enter' && e.code !== 'NumpadEnter' && e.code !== 'Space') return;
+  e.preventDefault();
+  respawn();
 });
 
 function levelBurst() {
@@ -136,6 +164,14 @@ export const hud = {
 
   onPick(cb) {
     listeners.pick = cb;
+  },
+
+  onEvolve(cb) {
+    listeners.evolve = cb;
+  },
+
+  onRespawn(cb) {
+    listeners.respawn = cb;
   },
 
   showStart() {
@@ -177,7 +213,7 @@ export const hud = {
   },
 
   setLeaderboard(rows, myId) {
-    const top = rows.slice(0, 8);
+    const top = rows.slice(0, 10);
     const key = JSON.stringify([top, myId]);
     if (key === boardKey) return;
     boardKey = key;
@@ -189,9 +225,11 @@ export const hud = {
       const rank = el('span', 'row__rank');
       if (i === 0) rank.append(el('i', 'crown'));
       else rank.textContent = i + 1;
+      const who = el('span', 'row__who');
+      who.append(el('span', 'row__name', row.name), el('small', 'row__cls', row.cls));
       li.append(
         rank,
-        el('span', 'row__name', row.name),
+        who,
         el('span', 'row__level', row.level),
         el('span', 'row__score', fmt(row.score)),
       );
@@ -236,6 +274,71 @@ export const hud = {
     offer.classList.remove('is-open');
   },
 
+  showEvolve(options) {
+    const key = options.map((option) => option.id).join();
+    if (key === evolveKey) return;
+    evolveKey = key;
+    classes.style.setProperty('--n', options.length);
+    evolveHint.replaceChildren('Pick your class. Press ', el('kbd', '', 1), ' to ', el('kbd', '', options.length));
+    classes.replaceChildren(...options.map((option, i) => {
+      const btn = el('button', 'class');
+      btn.type = 'button';
+      btn.style.setProperty('--i', i);
+      btn.append(
+        el('kbd', 'class__key', i + 1),
+        el('span', 'class__name', option.name),
+        el('span', 'class__desc', option.desc),
+      );
+      btn.addEventListener('mousedown', (e) => e.preventDefault());
+      btn.addEventListener('click', () => {
+        pop(btn, 1.1);
+        listeners.evolve(option.id);
+      });
+      return btn;
+    }));
+    while (toasts.children.length > 1) toasts.firstChild.remove();
+    document.body.classList.add('is-evolving');
+  },
+
+  hideEvolve() {
+    evolveKey = '';
+    document.body.classList.remove('is-evolving');
+  },
+
+  setClass(name) {
+    setText(className, name);
+  },
+
+  setAbility(label, ready) {
+    ability.classList.toggle('is-on', label !== null);
+    if (label === null) {
+      abilityReady = false;
+      return;
+    }
+    const isReady = ready >= 1;
+    setText(abilityLabel, label);
+    abilityDial.style.setProperty('--ready', ready);
+    abilityDial.classList.toggle('is-ready', isReady);
+    if (isReady && !abilityReady) pop(abilityDial, 1.35);
+    abilityReady = isReady;
+  },
+
+  setEvent(label, secondsLeft) {
+    const left = Math.max(0, Math.ceil(secondsLeft));
+    setText(eventLabel, label);
+    setText(eventTime, `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`);
+    eventChip.classList.toggle('is-ending', left <= 5);
+    eventChip.classList.add('is-open');
+  },
+
+  clearEvent() {
+    eventChip.classList.remove('is-open');
+  },
+
+  setTag(text) {
+    tag.textContent = text;
+  },
+
   setBuild(cards) {
     const key = cards.map((card) => `${card.id}${card.count}`).join();
     if (key === buildKey) return;
@@ -263,24 +366,28 @@ export const hud = {
       shown = left;
       deathCount.textContent = left;
       pop(deathCount, 1.4);
+      if (left > 0) return;
+      clearInterval(deathTimer);
+      death.classList.add('is-ready');
     };
     deathBy.textContent = byName;
     deathLevel.textContent = levelNow;
-    tick();
+    death.classList.remove('is-ready');
     deathTimer = setInterval(tick, 100);
+    tick();
     death.classList.add('is-open');
   },
 
   hideDeath() {
     clearInterval(deathTimer);
-    death.classList.remove('is-open');
+    death.classList.remove('is-open', 'is-ready');
   },
 
   toast(text) {
     for (const old of [...toasts.children]) {
       if (old.textContent === text) old.remove();
     }
-    const room = offer.classList.contains('is-open') ? 0 : 2;
+    const room = offer.classList.contains('is-open') || evolveKey ? 0 : 2;
     while (toasts.children.length > room) toasts.firstChild.remove();
     const node = el('div', 'toast', text);
     node.addEventListener('animationend', () => node.remove());
