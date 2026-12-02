@@ -1,0 +1,23 @@
+#!/bin/bash
+# Laptop-side wrapper: runs a headless browser session on the dev desktop and copies each screenshot back.
+set -euo pipefail
+HOST=$(cat "$(dirname "$0")/host")
+sess=${1:?usage: bplay SESSION start | bplay SESSION COMMAND [ARGS]}
+shift
+[[ "$sess" =~ ^[a-z0-9-]+$ ]] || { echo "SESSION must be lowercase letters, digits and dashes" >&2; exit 2; }
+remote=/tmp/moonlet-bplay/$sess
+local_dir=/tmp/moonlet-bplay/$sess
+mkdir -p "$local_dir"
+if [ "${1:-}" = start ]; then
+  ssh "$HOST" "mkdir -p $remote && cd ~/packages/moonlet && (nohup node tools/browser-play.js start --dir $remote > $remote/log 2>&1 &) && sleep 5 && cat $remote/log"
+  exit
+fi
+out=$(ssh "$HOST" "cd ~/packages/moonlet && node tools/browser-play.js do --dir $remote $(printf '%q ' "$@")") || { echo "$out"; exit 2; }
+shot=$(printf '%s' "$out" | sed -n 's/.*"shot": *"\([^"]*\)".*/\1/p')
+if [ -n "$shot" ]; then
+  scp -q "$HOST:$shot" "$local_dir/"
+  printf '%s' "$out" | grep -v '"shot"\|^[{}]\|"ok"' || true
+  echo "screenshot: $local_dir/$(basename "$shot")"
+else
+  echo "$out"
+fi
