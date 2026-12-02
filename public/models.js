@@ -291,6 +291,27 @@ function obsidian() {
   ]);
 }
 
+const BOOM = [[0, 0.46, 0], [0.46, 0.44, 0.46]];
+const BOOM_SPOTS = [[0.3, 0.2], [1.5, 0.45], [2.7, 0.1], [3.9, 0.5], [5.1, 0.15], [0.9, 0.95], [3.3, 1.0], [5.6, 0.8], [2.1, -0.35], [4.6, -0.3]];
+const BOOM_LEAVES = [
+  [[0.42, 0.05, 0.16], [0, 0.4, -1.35], [0.11, 0.24, 0.05], '#4fae4c'],
+  [[-0.38, 0.05, 0.25], [0, -0.6, 1.35], [0.11, 0.24, 0.05], '#66c659'],
+  [[0.08, 0.05, -0.45], [-1.35, 0, 0], [0.11, 0.24, 0.05], '#4fae4c'],
+  [[0.07, 1.01, 0], [0, 0, -0.7], [0.05, 0.12, 0.025], '#66c659'],
+  [[-0.07, 1.01, 0.02], [0, 0, 0.7], [0.05, 0.12, 0.025], '#4fae4c'],
+  [[0, 1.08, 0], [0, 0.5, 0], [0.035, 0.07, 0.035], glow('#fff3a6', 1.8)],
+];
+
+function boom() {
+  return merge([
+    blob([0, 0, 0], [0.45, 0.08, 0.45], '#3f8f3f', 86),
+    ball(1, '#ff4a26', BOOM[0], BOOM[1]),
+    ...BOOM_SPOTS.map(([azimuth, elevation]) => ball(0.11, '#ffd91f', onBlob(...BOOM, azimuth, elevation, 0.95))),
+    prism(0.05, 0.08, 0.16, 6, '#4fae4c', [0, 0.95, 0]),
+    ...spikes(BOOM_LEAVES),
+  ]);
+}
+
 function stump() {
   return merge([
     trunk(0.19, 0.23, 0.38, '#7a5030'),
@@ -313,26 +334,46 @@ export function buildNodeGeometries() {
     shard: shard(),
     mega: mega(),
     obsidian: obsidian(),
+    boom: boom(),
   };
 }
 
+const quill = (center, radii, azimuth, elevation, size, color) => ({
+  geo: new THREE.OctahedronGeometry(1, 0),
+  color,
+  matrix: xf(onBlob(center, radii, azimuth, elevation, 1), [Math.PI / 2 - elevation, azimuth, 0, 'YXZ'], size),
+});
+
+const angryEye = (x, y, z, size) => [
+  ball(size, '#ffffff', [x, y, z]),
+  ball(size * 0.52, '#1d1b26', [x * 0.9, y + size * 0.05, z + size * 0.82], [1, 1, 0.6]),
+  {
+    geo: new THREE.BoxGeometry(size * 1.7, size * 0.5, size * 1.3),
+    color: '#3a0a3f',
+    matrix: xf([x, y + size * 0.9, z + size * 0.4], [-0.3, 0, Math.sign(x) * 0.5]),
+  },
+];
+
 const JELLY = [[0, 0, 0], [0.7, 1.06, 0.68]];
+const JELLY_QUILLS = [
+  [Math.PI, 0.2], [Math.PI, 0.75], [Math.PI, 1.25], [2.2, 0.5], [-2.2, 0.5], [1.5, 0.25],
+  [-1.5, 0.25], [1.3, 0.95], [-1.3, 0.95], [0.75, 0.12], [-0.75, 0.12], [0, 1.5],
+];
+const JELLY_TEETH = [[-0.21, 0.37, Math.PI], [-0.07, 0.37, Math.PI], [0.07, 0.37, Math.PI], [0.21, 0.37, Math.PI], [-0.14, 0.26, 0], [0, 0.26, 0], [0.14, 0.26, 0]];
 
 function jelly() {
   return merge([
-    blob(...JELLY, '#2fc7b4', 70),
-    blob([0, 0, 0], [0.78, 0.34, 0.76], '#1fa594', 71),
-    { geo: new THREE.BoxGeometry(0.36, 0.08, 0.16), color: '#0e3f3a', matrix: xf(onBlob(...JELLY, 0, 0.2, 1.06)) },
-    ...[1, -1].flatMap((side) => [
-      ball(0.2, '#ffffff', onBlob(...JELLY, side * 0.42, 0.58, 0.9)),
-      ball(0.1, '#1d1b26', [side * 0.19, 0.49, 0.64], [1, 1, 0.6]),
-      {
-        geo: new THREE.BoxGeometry(0.42, 0.11, 0.22),
-        color: '#127267',
-        matrix: xf([side * 0.25, 0.7, 0.55], [-0.35, 0, side * 0.45]),
-      },
-      { geo: new THREE.ConeGeometry(0.045, 0.13, 4), color: '#ffffff', matrix: xf([side * 0.1, 0.27, 0.77]) },
-    ]),
+    blob(...JELLY, '#e01fb4', 70),
+    blob([0, 0, 0], [0.78, 0.34, 0.76], '#9c14a8', 71),
+    { geo: new THREE.BoxGeometry(0.62, 0.22, 0.16), color: '#3a0a3f', matrix: xf(onBlob(...JELLY, 0, 0.3, 1.04)) },
+    ...JELLY_TEETH.map(([x, y, flip]) => ({
+      geo: new THREE.ConeGeometry(0.05, 0.11, 4),
+      color: '#ffffff',
+      matrix: xf([x, y, 0.77], [flip, 0, 0]),
+    })),
+    ...angryEye(0.3, 0.92, 0.3, 0.25),
+    ...angryEye(-0.3, 0.92, 0.3, 0.25),
+    ...JELLY_QUILLS.map(([azimuth, elevation]) => quill(...JELLY, azimuth, elevation, [0.08, 0.24, 0.08], '#ff8ae2')),
   ]);
 }
 
@@ -395,28 +436,28 @@ function golem() {
   ]);
 }
 
-const SPITTER_SPINES = [
-  [[0, 1.3, 0.02], [0.1, 0, 0], [0.03, 0.09, 0.03], '#f4ffd6'],
-  [[0.22, 1.24, -0.12], [-0.3, 0, -0.5], [0.03, 0.09, 0.03], '#f4ffd6'],
-  [[-0.24, 1.22, -0.1], [-0.3, 0, 0.5], [0.03, 0.09, 0.03], '#f4ffd6'],
-  [[0.6, 0.93, -0.02], [0, 0, -0.2], [0.03, 0.08, 0.03], '#f4ffd6'],
-  [[-0.6, 0.93, -0.02], [0, 0, 0.2], [0.03, 0.08, 0.03], '#f4ffd6'],
-];
+const SPITTER_BODY = [[0, 0.5, 0], [0.55, 0.6, 0.5]];
+const SPITTER_HEAD = [[0, 0.86, 0.06], [0.46, 0.42, 0.44]];
+const SPITTER_BODY_QUILLS = [[0.9, 0.2], [1.8, 0.2], [2.7, 0.2], [-0.9, 0.2], [-1.8, 0.2], [-2.7, 0.2], [Math.PI, 0.55]];
+const SPITTER_HEAD_QUILLS = [[Math.PI, 0.6], [2.2, 0.9], [-2.2, 0.9], [1.6, 0.3], [-1.6, 0.3], [0, 1.45], [Math.PI, 1.2]];
+const SPINE = '#7a2fd1';
 
 function spitter() {
   return merge([
-    blob([0, 0, 0], [0.72, 0.13, 0.68], '#2f7d43', 120),
-    blob([0, 0.5, 0], [0.55, 0.6, 0.5], '#49a857', 121),
-    blob([0, 0.86, 0.06], [0.46, 0.42, 0.44], '#5cc063', 122),
-    { geo: new THREE.TorusGeometry(0.25, 0.09, 5, 9), color: '#ff7fb0', matrix: xf([0, 0.84, 0.54]) },
-    prism(0.24, 0.24, 0.06, 9, '#8f1f52', [0, 0.84, 0.53], [Math.PI / 2, 0, 0]),
+    blob([0, 0, 0], [0.72, 0.13, 0.68], '#7fae12', 120),
+    blob(...SPITTER_BODY, '#b4e31c', 121),
+    blob(...SPITTER_HEAD, '#d2f52e', 122),
+    { geo: new THREE.TorusGeometry(0.25, 0.09, 5, 9), color: '#ff2d3d', matrix: xf([0, 0.84, 0.54]) },
+    prism(0.24, 0.24, 0.06, 9, '#5a0a12', [0, 0.84, 0.53], [Math.PI / 2, 0, 0]),
+    ...spikes(around(6, (a) => [[Math.sin(a) * 0.17, 0.84 + Math.cos(a) * 0.17, 0.58], [0, 0, -a], [0.035, 0.08, 0.035], '#ffffff'])),
     ...[1, -1].flatMap((side) => [
-      blob([side * 0.6, 0.6, -0.02], [0.17, 0.3, 0.17], '#49a857', 123),
-      blob([side * 0.46, 0.42, -0.02], [0.2, 0.13, 0.14], '#3f9a4e', 124),
-      ball(0.09, '#ffffff', [side * 0.2, 1.17, 0.3]),
-      ball(0.045, '#1d1b26', [side * 0.2, 1.18, 0.37]),
+      blob([side * 0.6, 0.6, -0.02], [0.17, 0.3, 0.17], '#b4e31c', 123),
+      blob([side * 0.46, 0.42, -0.02], [0.2, 0.13, 0.14], '#9ccc16', 124),
+      ...spikes([[[side * 0.6, 0.95, -0.02], [0, 0, -side * 0.2], [0.05, 0.16, 0.05], SPINE]]),
+      ...angryEye(side * 0.26, 1.3, 0.14, 0.17),
     ]),
-    ...spikes(SPITTER_SPINES),
+    ...SPITTER_BODY_QUILLS.map(([azimuth, elevation]) => quill(...SPITTER_BODY, azimuth, elevation, [0.06, 0.22, 0.06], SPINE)),
+    ...SPITTER_HEAD_QUILLS.map(([azimuth, elevation]) => quill(...SPITTER_HEAD, azimuth, elevation, [0.06, 0.22, 0.06], SPINE)),
   ]);
 }
 
@@ -828,9 +869,18 @@ const DOWN = new THREE.Vector3(0, -1, 0);
 const TAG_WIDTH = 512;
 const TAG_HEIGHT = 128;
 const TAG_SIZE = 3;
-const { lerp, smoothstep } = THREE.MathUtils;
+const { lerp, smoothstep, clamp } = THREE.MathUtils;
 
 const reach = new THREE.Vector3();
+const ahead = new THREE.Vector3();
+const above = new THREE.Vector3();
+const veer = new THREE.Vector3();
+
+const settle = (s, target, stiffness, damping, h) => {
+  s.v += ((target - s.x) * stiffness - s.v * damping) * h;
+  s.x += s.v * h;
+};
+const SPRINGS = ['squash', 'kick', 'punch', 'pitch', 'whip', 'sway', 'pack', 'sag', 'yaw', 'look', 'nod', 'wobble'];
 
 function hold(arm, held, grip) {
   reach.copy(grip).applyEuler(held.rotation).add(held.position).sub(arm.position);
@@ -866,6 +916,19 @@ export class Avatar {
     this.hurt = 0;
     this.blink = 0;
     this.blinkIn = 2;
+    this.s = Object.fromEntries(SPRINGS.map((key) => [key, { x: 0, v: 0 }]));
+    this.gait = 0;
+    this.wind = 0;
+    this.squint = 0;
+    this.joy = -1;
+    this.side = 1;
+    this.airTime = 0;
+    this.lastRecoil = 0;
+    this.wasAir = false;
+    this.wasMoving = false;
+    this.lookIn = 4;
+    this.lookDir = 0;
+    this.heading = new THREE.Vector3(0, 0, 1);
 
     const toon = (color) => {
       const material = toonMaterial({ color });
@@ -923,8 +986,9 @@ export class Avatar {
 
     this.body = pivot(this.rise, 0, HIP, 0);
     put(this.body, 'ball', m.suit, [0, 0.2, 0], [0.29, 0.3, 0.26]);
-    put(this.body, 'ball', m.trim, [0, 0.22, -0.24], [0.2, 0.2, 0.13]);
-    put(this.body, 'ball', m.beacon, [0, 0.3, -0.36], [0.045, 0.045, 0.03]);
+    this.pack = pivot(this.body, 0, 0.36, -0.2);
+    put(this.pack, 'ball', m.trim, [0, -0.14, -0.04], [0.2, 0.2, 0.13]);
+    put(this.pack, 'ball', m.beacon, [0, -0.06, -0.16], [0.045, 0.045, 0.03]);
 
     this.head = pivot(this.body, 0, 0.82, 0);
     put(this.head, 'ball', m.shell, [0, 0, 0], [0.48, 0.48, 0.48]);
@@ -939,7 +1003,7 @@ export class Avatar {
 
     this.antenna = pivot(this.head, 0, 0.46, -0.06);
     put(this.antenna, 'rod', m.metal, [0, 0, 0], [0.018, 0.26, 0.018]);
-    put(this.antenna, 'ball', m.beacon, [0, 0.3, 0], [0.07, 0.07, 0.07]);
+    this.beacon = put(this.antenna, 'ball', m.beacon, [0, 0.3, 0], [0.07, 0.07, 0.07]);
 
     this.crown = pivot(this.head, 0, 0.4, 0);
     this.crown.scale.setScalar(1.3);
@@ -1014,6 +1078,7 @@ export class Avatar {
   setClass(classId) {
     for (const mesh of this.gear) mesh.removeFromParent();
     const spec = GEAR[classId];
+    if (this.spec) this.joy = 0;
     const anchors = {
       held: this.held,
       spin: this.spin,
@@ -1085,49 +1150,148 @@ export class Avatar {
 
   flash() {
     this.hurt = 1;
+    this.s.wobble.v += 8;
+    this.s.sway.v -= 9;
+    this.s.whip.v -= 9;
+    this.s.squash.v -= 4.5;
   }
 
-  update(dt, { moving, recoil, airborne, dash, swim, dive }) {
+  update(dt, { moving, recoil, airborne, dash, swim, dive, jump, speed = 1 }) {
     const spec = this.spec;
+    const s = this.s;
+    const h = Math.min(dt, 0.05);
     const t = (this.time += dt);
     const ease = 1 - Math.exp(-dt * 12);
-    if (moving) this.phase += dt * 13;
+    const pace = moving ? speed : 0;
+    this.phase += dt * 13 * pace;
     this.walk += ((moving ? 1 : 0) - this.walk) * ease;
+    this.gait += (pace - this.gait) * ease;
     this.air += ((airborne ? 1 : 0) - this.air) * ease;
     this.rush += ((dash ? 1 : 0) - this.rush) * ease;
     this.wet += ((swim ? 1 : 0) - this.wet) * ease;
     this.deep += ((dive ? 1 : 0) - this.deep) * ease;
 
+    if (recoil > this.lastRecoil + 0.25) this.wind = 0.045;
+    this.lastRecoil = recoil;
+    const winding = this.wind > 0;
+    if (winding) {
+      this.wind -= dt;
+      if (this.wind <= 0) {
+        s.kick.v += 36 * Math.max(0, 1 - s.kick.x);
+        s.squash.v -= 4 * Math.max(0, 1 + 3 * s.squash.x);
+        s.punch.v += 34;
+        s.whip.v += 16;
+        s.nod.v += 8;
+        s.pack.v += 9;
+        this.squint = 1;
+        this.side = -this.side;
+      }
+    }
+    if (airborne !== this.wasAir) {
+      this.wasAir = airborne;
+      this.airTime = 0;
+      if (airborne) {
+        s.squash.v += 7;
+      } else {
+        s.squash.v -= 11;
+        s.whip.v += 14;
+        s.nod.v += 9;
+        s.pack.v -= 10;
+        s.sag.v -= 17;
+      }
+    }
+    if (moving !== this.wasMoving) {
+      this.wasMoving = moving;
+      s.sag.v += moving ? -6 : 8;
+      s.pack.v += moving ? -6 : 8;
+    }
+    this.airTime += dt;
+
+    let leap = 0;
+    if (this.joy >= 0) {
+      this.joy += dt;
+      const u = (this.joy - 0.14) / 0.42;
+      if (u >= 1) {
+        this.joy = -1;
+        s.squash.v -= 9;
+        s.whip.v += 14;
+        s.pack.v -= 10;
+      } else if (u > 0) {
+        leap = 4 * u * (1 - u);
+      }
+    }
+    const happy = this.joy >= 0;
+
+    this.lookIn -= dt;
+    if (this.lookIn < 0) {
+      this.lookDir = this.lookDir ? 0 : (Math.random() < 0.5 ? -1 : 1) * (0.35 + Math.random() * 0.3);
+      this.lookIn = this.lookDir ? 0.8 + Math.random() : 3 + Math.random() * 5;
+    }
+    const glance = this.lookDir * (1 - this.walk);
+
+    ahead.set(0, 0, 1).applyQuaternion(this.group.quaternion);
+    above.set(0, 1, 0).applyQuaternion(this.group.quaternion);
+    const turned = clamp(Math.atan2(veer.crossVectors(this.heading, ahead).dot(above), this.heading.dot(ahead)), -0.4, 0.4);
+    this.heading.copy(ahead);
+    s.yaw.x = clamp(s.yaw.x - turned, -0.7, 0.7);
+
     const grounded = (1 - this.air) * (1 - this.wet) * (1 - this.deep);
     const stride = Math.sin(this.phase) * this.walk * grounded;
-    const step = Math.abs(Math.sin(this.phase)) * this.walk * grounded;
+    const step = (1 - Math.abs(Math.sin(this.phase))) * this.walk * grounded;
     const breath = Math.sin(t * 2.2) * (1 - this.walk);
+    const lean = Math.max(this.rush * 0.75, this.wet * 0.9, this.deep * 1.45);
+
+    const crouch = jump || (happy && leap === 0) ? -0.32 : 0;
+    const soar = airborne ? 0.22 * Math.exp(-this.airTime * 4) : 0;
+    settle(s.squash, crouch + soar + leap * 0.2 - (winding ? 0.06 : 0), 300, 14, h);
+    settle(s.kick, winding ? -0.2 : 0, 220, 16, h);
+    settle(s.punch, winding ? -0.35 : 0, 420, 16, h);
+    settle(s.pitch, this.gait * 0.14 * grounded, 140, 10, h);
+    settle(s.whip, -0.2 - this.gait * 0.4 + lean * 0.4 + this.air * 0.4, 90, 5, h);
+    settle(s.sway, -s.yaw.x * 0.8, 90, 5, h);
+    settle(s.pack, -s.pitch.x * 1.5, 150, 7, h);
+    settle(s.sag, 0, 110, 9, h);
+    settle(s.yaw, 0, 120, 12, h);
+    settle(s.look, glance, 70, 12, h);
+    settle(s.nod, 0, 160, 9, h);
+    settle(s.wobble, 0, 260, 9, h);
 
     const beat = (t * (1.9 + 0.7 * this.walk)) % 1;
     const hop = 4 * beat * (1 - beat) * spec.bounce * (0.45 + 0.55 * this.walk) * grounded;
-    const squash = Math.max(0, 1 - 5 * Math.min(beat, 1 - beat)) * grounded;
-    const coil = 1 - 0.5 * squash + 0.12 * this.air + hop * 0.4;
+    const press = Math.max(0, 1 - 5 * Math.min(beat, 1 - beat)) * grounded;
+    const coil = 1 - 0.5 * press + 0.12 * this.air + hop * 0.4;
     this.spring.position.y = hop;
-    this.spring.scale.set(1 + 0.25 * squash, coil, 1 + 0.25 * squash);
+    this.spring.scale.set(1 + 0.25 * press, coil, 1 + 0.25 * press);
 
-    const lean = Math.max(this.rush * 0.75, this.wet * 0.9, this.deep * 1.45);
-    this.rise.position.set(0, hop + spec.lift * coil + WAIST * (1 - Math.cos(lean)), -WAIST * Math.sin(lean));
-    this.rise.rotation.set(lean, 0, stride * 0.1);
-
-    const kick = lerp(lerp(stride * 0.9 - this.air * 1.1, 0.25 + 0.5 * Math.sin(t * 11), this.wet), 0.25 * Math.sin(t * 14), this.deep);
-    this.legL.rotation.x = kick;
-    this.legR.rotation.x = lerp(-stride * 0.9 - this.air * 1.1, 0.5 - kick, Math.max(this.wet, this.deep));
-
-    const stretch = this.air * 0.1 - squash * spec.bounce * 0.3;
-    this.body.position.y = HIP + step * 0.05 + breath * 0.01 + this.air * 0.04;
-    this.body.rotation.x = this.walk * 0.05 - recoil * 0.1;
-    this.body.scale.set(1 - stretch * 0.6, 1 + breath * 0.015 + stretch, 1 - stretch * 0.6);
-    this.head.rotation.set(recoil * 0.08 + breath * 0.02 - lean * 0.65, 0, -stride * 0.06);
-    this.antenna.rotation.set(
-      -0.2 + stride * 0.25 + 0.08 * Math.sin(t * 3) - recoil * 0.4 + this.air * 0.5 - hop + lean * 0.4,
+    const footfall = (0.2 * step - 0.11 * this.walk * grounded) * Math.min(this.gait, 1.3);
+    const q = clamp(s.squash.x + footfall + breath * 0.02 + (hop * 0.3 - press * 0.5) * spec.bounce, -0.5, 0.6);
+    const wide = 1 / Math.sqrt(1 + q);
+    this.rise.scale.set(wide, 1 + q, wide);
+    this.rise.position.set(
       0,
-      0.1 * Math.sin(t * 2.1 + 1),
+      hop + leap * 0.5 + spec.lift * coil + WAIST * (1 - Math.cos(lean)),
+      -WAIST * Math.sin(lean) - s.kick.x * 0.22,
     );
+    this.rise.rotation.set(lean + s.pitch.x - s.kick.x * 0.35, s.yaw.x, stride * 0.14 + s.wobble.x);
+
+    const kick = lerp(lerp(stride - this.air * 1.1, 0.25 + 0.5 * Math.sin(t * 11), this.wet), 0.25 * Math.sin(t * 14), this.deep);
+    this.legL.rotation.x = kick;
+    this.legR.rotation.x = lerp(-stride - this.air * 1.1, 0.5 - kick, Math.max(this.wet, this.deep));
+
+    this.body.position.y = HIP + step * 0.09 + breath * 0.012 + this.air * 0.04;
+    this.body.scale.set(1 - breath * 0.015, 1 + breath * 0.03, 1 - breath * 0.015);
+    this.head.position.y = 0.82 - s.nod.x * 0.04;
+    this.head.rotation.set(
+      -lean * 0.65 - s.pitch.x * 0.6 + s.kick.x * 0.2 + s.nod.x * 0.35 + breath * 0.025,
+      s.look.x - s.yaw.x * 1.3,
+      -stride * 0.08 - s.wobble.x * 0.6,
+    );
+    this.antenna.rotation.set(
+      s.whip.x + Math.sin(this.phase * 2 - 0.8) * this.walk * grounded * 0.18 - hop,
+      0,
+      s.sway.x + Math.sin(this.phase - 0.8) * this.walk * grounded * 0.2,
+    );
+    this.pack.rotation.set(s.pack.x * 0.5, 0, Math.sin(this.phase - 0.9) * this.walk * grounded * 0.16 - s.wobble.x);
 
     if (this.blink > 0) {
       this.blink = Math.max(0, this.blink - dt / 0.16);
@@ -1138,17 +1302,37 @@ export class Avatar {
         this.blinkIn = 1.5 + Math.random() * 3.5;
       }
     }
-    const lids = (1 - 0.9 * Math.sin(Math.PI * this.blink)) * (1 - 0.55 * this.hurt) * (1 + 0.15 * this.air - 0.3 * this.rush);
-    for (const eye of this.eyes) eye.scale.y = 0.125 * lids;
+    this.squint = Math.max(0, this.squint - dt * 3.2);
+    const narrow = Math.max(this.squint, 0.7 * this.hurt, happy ? 0.5 : 0);
+    const lids = (1 - 0.9 * Math.sin(Math.PI * this.blink)) * (1 - 0.8 * narrow) * (1 + 0.15 * this.air - 0.3 * this.rush);
+    this.eyes.forEach((eye, i) => {
+      eye.scale.set(0.085 * (1 + 0.3 * narrow), 0.125 * lids, 0.035);
+      eye.position.x = (i ? -0.16 : 0.16) + glance * 0.05;
+    });
+    this.beacon.scale.setScalar(0.07 * (1 + 1.3 * this.squint));
 
-    this.held.position.set(spec.held[0], spec.held[1] + recoil * 0.03, spec.held[2] - recoil * 0.1);
-    this.held.rotation.x = spec.tilt - recoil * 0.25;
+    const thrust = s.punch.x * 0.3;
+    this.held.position.set(
+      spec.held[0],
+      spec.held[1] + s.sag.x * 0.06 - Math.sin(spec.tilt) * thrust,
+      spec.held[2] + Math.cos(spec.tilt) * thrust,
+    );
+    this.held.rotation.set(
+      spec.tilt + s.sag.x * 0.25 - Math.max(0, -s.punch.x) * 0.6,
+      0,
+      Math.sin(this.phase - 1.1) * this.walk * grounded * 0.1,
+    );
     this.spin.rotation.z += dt * (spec.spin[0] + spec.spin[1] * recoil);
 
     const afloat = Math.max(this.wet, this.deep);
-    const splay = lerp(lerp(0.3 + this.air * 0.8, 0.5, this.wet), 0.12, this.deep);
+    const jab = clamp(s.punch.x, -0.4, 1.2);
+    const splay = lerp(lerp(0.3 + this.air * 0.8 + Math.max(0, -q) * 1.4 + leap * 1.3, 0.5, this.wet), 0.12, this.deep);
     const paddle = (side) => lerp(
-      lerp(side * stride * 0.9 - recoil * 1.2 - this.air * 0.6, -1.9 + 0.9 * Math.sin(t * 6 + side * HALF), this.wet),
+      lerp(
+        side * stride - jab * (side === this.side ? 1.5 : 0.35) - this.air * 0.6 - leap * 1.2,
+        -1.9 + 0.9 * Math.sin(t * 6 + side * HALF),
+        this.wet,
+      ),
       -2.9,
       this.deep,
     );
