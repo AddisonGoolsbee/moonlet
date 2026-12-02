@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import {
   R, makeWorld, NODE_TYPES, CRITTER_KEYS, EVENTS, SHOT_KIND, BASE_STATS, CARD_BY_ID, CLASSES, PLACES, ABILITY, GRAVITY, SHOT_ALT,
-  DEATH_LEVEL_KEEP, SWIM, CRITTERS, sizeOf, shotRange, shotAltitude, sunDirection,
+  DEATH_LEVEL_KEEP, SWIM, CRITTERS, LUCKY, sizeOf, shotRange, shotAltitude, sunDirection,
 } from '/shared/world.js';
 import { toonMaterial, buildNodeGeometries, buildCritterGeometries, buildPlaceGeometries, Avatar, MoonBoss } from './models.js';
 import { hud } from './hud.js';
 
-const NODE_COLOR = { pine: '#3f9d4f', oak: '#6cc24a', palm: '#58b85a', bush: '#ff4d6d', rock: '#9aa3ad', iron: '#d98b5f', gold: '#ffcf3f', crystal: '#6fe9ff', mega: '#8ff3ff', obsidian: '#6a4a8c' };
+const NODE_COLOR = { pine: '#3f9d4f', oak: '#6cc24a', palm: '#58b85a', bush: '#ff4d6d', rock: '#9aa3ad', iron: '#d98b5f', gold: '#ffcf3f', crystal: '#6fe9ff', mega: '#8ff3ff', obsidian: '#6a4a8c', boom: '#ff5a2e' };
+const CONFETTI = ['#ff4d6d', '#ffd84a', '#5ff2d6', '#a26bff', '#6cc24a', '#ffffff'];
 const CRITTER_COLOR = { blob: '#35c7b0', hopper: '#ff8ad1', spitter: '#6fc04f', golem: '#8d939c', sentinel: '#bff6ff', golden: '#ffd23f', shard: '#fff3a6', turret: '#7ad155' };
 const BIOME_COLOR = { sand: '#f3e2a4', meadow: '#93d65c', forest: '#5cb04a', high: '#a59f93', snow: '#f6fbff', ash: '#4d4753' };
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
@@ -88,16 +89,20 @@ const sky = new THREE.Mesh(
     side: THREE.BackSide,
     depthWrite: false,
     depthTest: false,
-    uniforms: { uUp: { value: new THREE.Vector3(0, 1, 0) }, uSun: { value: sunDir }, uDay: { value: 1 } },
+    uniforms: { uUp: { value: new THREE.Vector3(0, 1, 0) }, uSun: { value: sunDir }, uDay: { value: 1 }, uTime: { value: 0 } },
     vertexShader: `varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `
-      uniform vec3 uUp; uniform vec3 uSun; uniform float uDay; varying vec3 vDir;
+      uniform vec3 uUp; uniform vec3 uSun; uniform float uDay; uniform float uTime; varying vec3 vDir;
       void main() {
         vec3 d = normalize(vDir);
         float k = smoothstep(-0.15, 0.75, dot(d, uUp));
         vec3 day = mix(vec3(0.50, 0.78, 1.0), vec3(0.07, 0.33, 0.85), k);
         vec3 night = mix(vec3(0.03, 0.05, 0.16), vec3(0.006, 0.009, 0.04), k);
         vec3 dusk = mix(vec3(0.85, 0.32, 0.16), vec3(0.08, 0.07, 0.25), k);
+        float cloud = sin(d.x * 3.1 + 1.0 + uTime * 0.02) * sin(d.y * 4.3 + 2.0) * sin(d.z * 3.7 - uTime * 0.015);
+        vec3 nebula = mix(vec3(0.30, 0.05, 0.42), vec3(0.03, 0.34, 0.40), 0.5 + 0.5 * sin(d.x * 5.0 + d.z * 3.0));
+        night += nebula * smoothstep(0.08, 0.6, cloud) * 0.5;
+        day += vec3(0.25, 0.2, 0.1) * smoothstep(0.2, 0.7, cloud) * 0.25;
         vec3 col = mix(mix(night, day, uDay), dusk, (1.0 - abs(uDay * 2.0 - 1.0)) * 0.45);
         float s = max(dot(d, uSun), 0.0);
         col += vec3(1.0, 0.85, 0.6) * (pow(s, 700.0) * 4.0 + pow(s, 24.0) * 0.22);
@@ -119,6 +124,64 @@ starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
 const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: '#ffffff', size: 2.2, sizeAttenuation: false, transparent: true, depthWrite: false }));
 stars.frustumCulled = false;
 skyGroup.add(stars);
+
+const giant = new THREE.Mesh(new THREE.IcosahedronGeometry(70, 2), toonMaterial({ color: '#f2a65a' }));
+giant.geometry.computeVertexNormals();
+const giantRing = new THREE.Mesh(new THREE.RingGeometry(95, 140, 64), new THREE.MeshBasicMaterial({ color: '#ffe2b0', transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false }));
+giantRing.rotation.x = 1.25;
+giant.add(giantRing);
+giant.position.set(-520, 260, -380);
+skyGroup.add(giant);
+
+const meteorStreak = new THREE.Mesh(new THREE.BoxGeometry(26, 0.5, 0.5), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, depthWrite: false }));
+meteorStreak.visible = false;
+skyGroup.add(meteorStreak);
+const streak = { t: 1, from: new THREE.Vector3(), dir: new THREE.Vector3(), next: 0 };
+
+const CLOUDS = 34, PUFFS = 4;
+const cloudMesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), toonMaterial({ color: '#ffffff' }), CLOUDS * PUFFS);
+cloudMesh.geometry.computeVertexNormals();
+cloudMesh.frustumCulled = false;
+scene.add(cloudMesh);
+const clouds = [];
+for (let i = 0; i < CLOUDS; i++) {
+  const y = Math.random() * 1.6 - 0.8, a = Math.random() * Math.PI * 2, r = Math.sqrt(1 - y * y);
+  clouds.push({
+    dir: new THREE.Vector3(r * Math.cos(a), y, r * Math.sin(a)), alt: 15 + Math.random() * 10, speed: 0.008 + Math.random() * 0.012,
+    puffs: Array.from({ length: PUFFS }, (_, j) => ({ x: (j - 1.5) * 2.2 + Math.random(), z: Math.random() * 2 - 1, s: 1.8 + Math.random() * 1.6 })),
+  });
+}
+
+function updateClouds(dt, now) {
+  let n = 0;
+  for (const c of clouds) {
+    c.dir.applyAxisAngle(Y_AXIS, c.speed * dt);
+    anyTangent(c.dir, tmpB);
+    tmpD.crossVectors(c.dir, tmpB);
+    tmpQ.setFromRotationMatrix(tmpM.makeBasis(tmpB, c.dir, tmpD));
+    for (const puff of c.puffs) {
+      tmpC.copy(c.dir).multiplyScalar(R + c.alt).addScaledVector(tmpB, puff.x).addScaledVector(tmpD, puff.z);
+      const breathe = 1 + Math.sin(now / 1400 + puff.x) * 0.06;
+      cloudMesh.setMatrixAt(n++, tmpM.compose(tmpC, tmpQ, tmpS.set(puff.s * breathe, puff.s * 0.55, puff.s * 0.8 * breathe)));
+    }
+  }
+  cloudMesh.instanceMatrix.needsUpdate = true;
+  if (streak.t >= 1) {
+    meteorStreak.visible = false;
+    if (now > streak.next && stars.material.opacity > 0.5) {
+      streak.t = 0;
+      streak.next = now + 2500 + Math.random() * 5000;
+      streak.from.set(Math.random() - 0.5, Math.random() * 0.5 + 0.2, Math.random() - 0.5).normalize().multiplyScalar(600);
+      streak.dir.set(Math.random() - 0.5, -0.3, Math.random() - 0.5).normalize();
+    }
+    return;
+  }
+  streak.t += dt * 1.8;
+  meteorStreak.visible = true;
+  meteorStreak.position.copy(streak.from).addScaledVector(streak.dir, streak.t * 320);
+  meteorStreak.quaternion.setFromUnitVectors(tmpA.set(1, 0, 0), streak.dir);
+  meteorStreak.material.opacity = Math.sin(Math.PI * Math.min(1, streak.t));
+}
 
 const moon = new MoonBoss();
 scene.add(moon.group);
@@ -211,32 +274,86 @@ function buildNodes() {
       grow: 1,
       growTo: 1,
       wob: 0,
+      lucky: false,
+      mineUntil: 0,
     };
     nodeViews.push(view);
+    view.mesh.setColorAt(view.index, WHITE);
     writeNode(view);
     if (view.tree) stumps.setMatrixAt(stumpIndex++, tmpM.compose(view.pos, view.quat, tmpS.setScalar(n.scale)));
   }
 }
 
+const STONY = new Set(['rock', 'iron', 'gold', 'obsidian']);
+const WHITE = new THREE.Color(1, 1, 1), GOLD = new THREE.Color(2.1, 1.6, 0.45);
+const luckyNodes = new Set();
+
 function writeNode(v) {
-  const g = v.grow, back = 1 + 2.2 * Math.pow(g - 1, 3) + 1.2 * Math.pow(g - 1, 2);
-  const s = Math.max(0.0001, v.scale * (v.growTo === 1 ? back : g) * (1 + 0.1 * v.wob * Math.sin(v.wob * 20)));
-  tmpQ2.setFromAxisAngle(tmpA.set(1, 0, 0), 0.14 * v.wob * Math.sin(v.wob * 26));
-  v.mesh.setMatrixAt(v.index, tmpM.compose(v.pos, tmpQ.copy(v.quat).multiply(tmpQ2), tmpS.setScalar(s)));
+  const g = v.grow, squash = 0.2 * v.wob * Math.sin(v.wob * 20);
+  let wide = 1, tall = 1, tilt = 0.32 * v.wob * Math.sin(v.wob * 24);
+  if (v.growTo === 1) {
+    wide = tall = 1 + 3.4 * Math.pow(g - 1, 3) + 2.4 * Math.pow(g - 1, 2);
+  } else if (v.tree) {
+    tilt += (1 - g) * (1 - g) * 1.5;
+    wide = tall = Math.min(1, g / 0.15);
+  } else if (STONY.has(v.node.type)) {
+    tall = g;
+    wide = (1 + (1 - g) * 0.7) * Math.min(1, g / 0.12);
+  } else {
+    wide = tall = g * (1 + (1 - g) * 1.4);
+  }
+  tmpS.set(Math.max(0.0001, v.scale * wide * (1 + squash)), Math.max(0.0001, v.scale * tall * (1 - squash)), Math.max(0.0001, v.scale * wide * (1 + squash)));
+  tmpQ2.setFromAxisAngle(tmpA.set(1, 0, 0), tilt);
+  v.mesh.setMatrixAt(v.index, tmpM.compose(v.pos, tmpQ.copy(v.quat).multiply(tmpQ2), tmpS));
   v.mesh.instanceMatrix.needsUpdate = true;
 }
 
-function setNodeHp(v, hp) {
+function setLucky(v, lucky) {
+  v.lucky = lucky;
+  if (lucky) luckyNodes.add(v);
+  else luckyNodes.delete(v);
+  v.mesh.setColorAt(v.index, lucky ? GOLD : WHITE);
+  v.mesh.instanceColor.needsUpdate = true;
+}
+
+function breakNode(v) {
+  const at = tmpA.copy(v.pos).addScaledVector(v.dir, 1.2), near = nearness(v.dir), type = v.node.type;
+  if (v.tree) {
+    burst(at, v.dir, NODE_COLOR[type], 18, 6);
+    burst(at, v.dir, '#8a5a3b', 8, 4, 1.4);
+  } else if (STONY.has(type)) {
+    burst(at, v.dir, '#8d939c', 14, 6, 1.8);
+    burst(at, v.dir, NODE_COLOR[type], 10, 7);
+  } else if (type === 'crystal' || type === 'mega') {
+    burst(at, v.dir, NODE_COLOR[type], type === 'mega' ? 50 : 26, 9, 1.2);
+    burst(at, v.dir, '#ffffff', 12, 6);
+    ringEffect(v.dir, R + v.node.h + 0.3, 0.5, type === 'mega' ? 6 : 3, 0.35, '#bff6ff', false);
+  } else {
+    burst(at, v.dir, type === 'boom' ? '#ff5a2e' : '#4fae4a', 14, 5);
+    burst(at, v.dir, '#ff4d6d', 7, 6, 0.8);
+  }
+  if (v.lucky) {
+    for (const color of CONFETTI) burst(at, v.dir, color, 7, 9, 1.1);
+    ringEffect(v.dir, R + v.node.h + 0.3, 0.5, 5, 0.5, '#ffd84a', false);
+    sfx.chime();
+    setLucky(v, false);
+  }
+  sfx.crack(near);
+  if (near > 0.5) me.shake = Math.max(me.shake, 0.5);
+}
+
+function setNodeHp(v, hp, by, lucky) {
   const was = v.hp;
   v.hp = hp;
   if (hp <= 0 && was > 0) {
     v.growTo = 0;
-    burst(tmpA.copy(v.pos).addScaledVector(v.dir, 1.2), v.dir, NODE_COLOR[v.node.type], 16, 6);
-    sfx.crack(nearness(v.dir));
+    breakNode(v);
   } else if (hp > 0 && was <= 0) {
     v.growTo = 1;
+    setLucky(v, lucky === 1);
   } else {
     v.wob = 1;
+    if (by === me.id) v.mineUntil = performance.now() + 4000;
     hurtNodes.add(v);
   }
   liveNodes.add(v);
@@ -244,9 +361,9 @@ function setNodeHp(v, hp) {
 
 function updateNodes(dt) {
   for (const v of liveNodes) {
-    v.wob = Math.max(0, v.wob - dt * 2.8);
-    if (v.grow < v.growTo) v.grow = Math.min(v.growTo, v.grow + dt * 1.6);
-    else if (v.grow > v.growTo) v.grow = Math.max(v.growTo, v.grow - dt * 7);
+    v.wob = Math.max(0, v.wob - dt * 2.4);
+    if (v.grow < v.growTo) v.grow = Math.min(v.growTo, v.grow + dt * 1.5);
+    else if (v.grow > v.growTo) v.grow = Math.max(v.growTo, v.grow - dt * (v.tree ? 1.6 : 4.5));
     writeNode(v);
     if (v.wob === 0 && v.grow === v.growTo) liveNodes.delete(v);
   }
@@ -349,6 +466,9 @@ function updatePlaces(now) {
   }
   if (now < places.steamAt) return;
   places.steamAt = now + 220;
+  for (const v of luckyNodes) {
+    if (Math.random() < 0.25 && me.p.distanceTo(v.dir) * R < 55) burst(tmpB.copy(v.pos).addScaledVector(v.dir, 1 + Math.random() * 2), v.dir, '#ffe066', 1, 1.8, 0.8);
+  }
   const g = places.geysers[Math.floor(Math.random() * places.geysers.length)];
   burst(tmpA.copy(g).multiplyScalar(R + world.height(g.x, g.y, g.z) + 0.8), g, '#ffffff', 3, 5);
   tmpA.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(0.16).add(places.springs).normalize();
@@ -401,6 +521,11 @@ function updateParticles(dt) {
 }
 
 let audio = null;
+document.addEventListener('visibilitychange', () => {
+  if (!audio) return;
+  if (document.hidden) audio.suspend();
+  else audio.resume();
+});
 function tone(freq, dur, type, vol, slide) {
   if (!audio || vol <= 0.004) return;
   const t = audio.currentTime, osc = audio.createOscillator(), gain = audio.createGain();
@@ -473,6 +598,10 @@ const me = {
   warpAt: 0,
   geyserAt: 0,
   auto: false,
+  wet: false,
+  base: 0,
+  pace: 1,
+  jumpUntil: 0,
   warp: 0,
   warpT: 0,
   warpTo: null,
@@ -619,6 +748,9 @@ function addShot(r) {
     a.recoil = 1;
     if (nearness(a.p) > 0) burst(tmpA.copy(a.av.group.position).addScaledVector(a.p, 1.1 * a.size).addScaledVector(s.d, 1.2 * a.size), s.d, s.color, 4, 3.2, 0.9);
   }
+  if (s.kind === SHOT_KIND.critter) {
+    for (const c of critters.values()) if (c.key === 'spitter' && c.p.distanceTo(s.p0) * R < 3) c.spit = 1;
+  }
   if (s.owner !== me.id) {
     const v = nearness(s.p0);
     if (s.kind === SHOT_KIND.boss) sfx.thud(v * 0.5);
@@ -709,7 +841,7 @@ function applyCritters(rows) {
     seen.add(r[0]);
     let c = critters.get(r[0]);
     if (!c) {
-      c = { id: r[0], key: CRITTER_KEYS[r[1]], p: new THREE.Vector3(r[2], r[3], r[4]), f: new THREE.Vector3(r[5], r[6], r[7]), tp: new THREE.Vector3(), tf: new THREE.Vector3(), hp: r[8], owner: r[9], flash: 0, t: Math.random() * 10, grow: 0 };
+      c = { id: r[0], key: CRITTER_KEYS[r[1]], p: new THREE.Vector3(r[2], r[3], r[4]), f: new THREE.Vector3(r[5], r[6], r[7]), tp: new THREE.Vector3(), tf: new THREE.Vector3(), hp: r[8], owner: r[9], flash: 0, t: Math.random() * 10, grow: 0, dying: 0, spit: 0 };
       critters.set(c.id, c);
     }
     c.tp.set(r[2], r[3], r[4]);
@@ -717,7 +849,7 @@ function applyCritters(rows) {
     if (r[8] < c.hp) c.flash = 1;
     c.hp = r[8];
   }
-  for (const id of [...critters.keys()]) if (!seen.has(id)) critters.delete(id);
+  for (const [id, c] of critters) if (!seen.has(id) && !c.dying) critters.delete(id);
 }
 
 function updateCritters(dt) {
@@ -727,24 +859,46 @@ function updateCritters(dt) {
   sunDirection(Date.now(), sunNow);
   const eclipse = eventOn('eclipse');
   for (const c of critters.values()) {
-    const moved = c.p.distanceTo(c.tp) * R;
-    c.p.lerp(c.tp, k).normalize();
-    c.f.lerp(c.tf, k);
-    tangentize(c.f, c.p);
+    const moved = c.dying ? 0 : c.p.distanceTo(c.tp) * R;
+    if (c.dying) {
+      c.dying += dt * 5;
+      if (c.dying >= 1) {
+        critters.delete(c.id);
+        continue;
+      }
+    } else {
+      c.p.lerp(c.tp, k).normalize();
+      c.f.lerp(c.tf, k);
+      tangentize(c.f, c.p);
+    }
+    c.spit = Math.max(0, c.spit - dt * 4);
     c.t += dt * (1 + Math.min(moved, 1) * 6);
     c.flash = Math.max(0, c.flash - dt * 6);
     c.grow = Math.min(1, c.grow + dt * 3);
     const i = counts[c.key];
     if (i >= CRITTER_MAX) continue;
     let hop = 0, sy = 1;
-    if (c.key === 'blob') sy = 1 + Math.sin(c.t * 5) * 0.1;
-    else if (c.key === 'hopper' || c.key === 'golden') hop = Math.abs(Math.sin(c.t * 4)) * 0.6;
-    else if (c.key === 'golem' || c.key === 'spitter' || c.key === 'turret') sy = 1 + Math.sin(c.t * 2) * 0.04;
-    else hop = (c.key === 'sentinel' ? 0.9 : 0.15) + Math.sin(c.t * 2) * 0.12;
+    const beat = Math.sin(c.t * 4), air = Math.abs(beat);
+    if (c.key === 'blob') {
+      hop = air * 0.35;
+      sy = 0.78 + air * 0.5;
+    } else if (c.key === 'hopper' || c.key === 'golden') {
+      hop = air * 0.9;
+      sy = 0.7 + air * 0.65;
+    } else if (c.key === 'golem' || c.key === 'warden') {
+      hop = Math.abs(Math.sin(c.t * 2)) * 0.3;
+      sy = 0.9 + Math.abs(Math.sin(c.t * 2)) * 0.18;
+    } else if (c.key === 'spitter' || c.key === 'turret') {
+      sy = 1 + Math.sin(c.t * 2.5) * 0.08 - c.spit * 0.35;
+    } else {
+      hop = (c.key === 'sentinel' ? 0.9 : 0.15) + Math.sin(c.t * 2) * 0.15;
+    }
+    if (c.dying) sy *= 1 - c.dying * 0.8;
     tmpC.copy(c.p).multiplyScalar(R + ground(c.p) + hop);
     tmpD.crossVectors(c.p, c.f);
     tmpQ.setFromRotationMatrix(tmpM.makeBasis(tmpD, c.p, c.f));
-    const g = c.grow * (1 + c.flash * 0.18);
+    const pop = c.grow < 1 ? 1 + 3.4 * Math.pow(c.grow - 1, 3) + 2.4 * Math.pow(c.grow - 1, 2) : 1;
+    const g = pop * (1 + c.flash * 0.25) * (1 + c.dying * 0.7);
     tmpS.set(g * (2 - sy), g * sy, g * (2 - sy));
     const mesh = critterMeshes[c.key];
     mesh.setMatrixAt(i, tmpM.compose(tmpC, tmpQ, tmpS));
@@ -893,6 +1047,7 @@ for (const mesh of [barBack, barFill]) {
   mesh.renderOrder = 6;
   scene.add(mesh);
 }
+barFill.renderOrder = 7;
 barFill.setColorAt(0, tmpColor.set('#ffffff'));
 const hurtNodes = new Set();
 const camRight = new THREE.Vector3();
@@ -901,9 +1056,9 @@ let barCount = 0;
 function drawBar(dir, altitude, frac, width, color) {
   if (barCount >= BAR_MAX || me.p.distanceTo(dir) * R > 48) return;
   tmpC.copy(dir).multiplyScalar(altitude);
-  barBack.setMatrixAt(barCount, tmpM.compose(tmpC, camera.quaternion, tmpS.set(width + 0.12, 0.3, 1)));
+  barBack.setMatrixAt(barCount, tmpM.compose(tmpC, camera.quaternion, tmpS.set(width + 0.1, 0.24, 1)));
   tmpC.addScaledVector(camRight, -(1 - frac) * width * 0.5).addScaledVector(dir, 0.001);
-  barFill.setMatrixAt(barCount, tmpM.compose(tmpC, camera.quaternion, tmpS.set(Math.max(0.02, width * frac), 0.18, 1)));
+  barFill.setMatrixAt(barCount, tmpM.compose(tmpC, camera.quaternion, tmpS.set(Math.max(0.02, width * frac), 0.14, 1)));
   barFill.setColorAt(barCount, tmpColor.set(color));
   barCount++;
 }
@@ -911,18 +1066,20 @@ function drawBar(dir, altitude, frac, width, color) {
 function updateBars() {
   barCount = 0;
   camRight.set(1, 0, 0).applyQuaternion(camera.quaternion);
+  const now = performance.now();
   for (const c of critters.values()) {
-    const max = CRITTERS[c.key].hp;
-    if (c.hp >= max || c.key === 'shard') continue;
-    const tall = CRITTERS[c.key].radius * 2.2 + 0.9;
-    drawBar(c.p, R + ground(c.p) + tall, clamp(c.hp / max, 0, 1), 1.2 + CRITTERS[c.key].radius, c.owner === me.id ? '#5fe08a' : '#ff4d6d');
+    const def = CRITTERS[c.key], max = def.hp, away = me.p.distanceTo(c.p) * R;
+    if (c.key === 'shard' || c.key === 'golden' || c.dying || away > 34) continue;
+    const hostile = !c.owner && (def.touch > 0 || def.shoot);
+    if (c.hp >= max && !(hostile && away < 22)) continue;
+    drawBar(c.p, R + ground(c.p) + def.height + 0.9, clamp(c.hp / max, 0, 1), 0.9 + def.radius, c.owner === me.id ? '#5fe08a' : c.owner ? '#ffd84a' : '#ff4d6d');
   }
   for (const v of hurtNodes) {
     if (v.hp <= 0 || v.hp >= v.type.hp) {
       hurtNodes.delete(v);
       continue;
     }
-    drawBar(v.dir, R + v.node.h + (v.tree ? 4.2 : 2.2) * v.scale, v.hp / v.type.hp, 1.6, '#ffd84a');
+    if (now < v.mineUntil) drawBar(v.dir, R + v.node.h + v.type.height * v.scale + 0.6, v.hp / v.type.hp, 1.1, '#ffd84a');
   }
   barBack.count = barFill.count = barCount;
   barBack.instanceMatrix.needsUpdate = barFill.instanceMatrix.needsUpdate = true;
@@ -1027,7 +1184,41 @@ function pointAt(kind, dir, show) {
   tmpB.crossVectors(me.c, me.p);
   const angle = Math.atan2(tmpA.dot(tmpB), tmpA.dot(me.c));
   const w = window.innerWidth, h = window.innerHeight;
-  hud.setPointer(kind, w / 2 + Math.sin(angle) * w * 0.3, h / 2 - Math.cos(angle) * h * 0.34, (angle * 180) / Math.PI, true);
+  hud.setPointer(kind, w / 2 + Math.sin(angle) * w * 0.22, h / 2 - Math.cos(angle) * h * 0.3, (angle * 180) / Math.PI, true);
+}
+
+const hitFrom = { dir: new THREE.Vector3(), until: 0 };
+
+function markAttacker(by) {
+  const attacker = by > 0 ? avatars.get(by) : null;
+  if (attacker) {
+    hitFrom.dir.copy(attacker.p);
+  } else if (by === -1) {
+    let best = Infinity;
+    for (const c of critters.values()) {
+      const d = me.p.distanceToSquared(c.p);
+      if (!c.owner && d < best) {
+        best = d;
+        hitFrom.dir.copy(c.p);
+      }
+    }
+    if (best === Infinity) return;
+  } else {
+    return;
+  }
+  hitFrom.until = performance.now() + 1300;
+}
+
+function updateHitMarker(now) {
+  if (now > hitFrom.until || !me.playing) {
+    hud.setPointer('swarm', 0, 0, 0, false);
+    return;
+  }
+  tmpA.copy(hitFrom.dir).sub(me.p);
+  tangentize(tmpA, me.p);
+  tmpB.crossVectors(me.c, me.p);
+  const angle = Math.atan2(tmpA.dot(tmpB), tmpA.dot(me.c));
+  hud.setPointer('swarm', window.innerWidth / 2 + Math.sin(angle) * 120, window.innerHeight / 2 - Math.cos(angle) * 120, (angle * 180) / Math.PI, true);
 }
 
 function applyMe(m) {
@@ -1053,10 +1244,10 @@ function applyMe(m) {
 function pick(i) {
   if (!me.playing) return;
   if (me.evo) {
-    if (i < me.evo.length) evolve(me.evo[i]);
+    if (i < me.evo.length && hud.evolveReady()) evolve(me.evo[i]);
     return;
   }
-  if (!me.offer || i > 2) return;
+  if (!me.offer || i > 2 || !hud.cardsReady()) return;
   send({ t: 'pick', i });
   sfx.card();
 }
@@ -1078,9 +1269,10 @@ const handlers = {
     buildPlanet();
     buildNodes();
     buildCritters();
-    for (const [id, hp] of m.nodes) {
+    for (const [id, hp, lucky] of m.nodes) {
       const v = nodeViews[id];
       v.hp = hp;
+      if (lucky) setLucky(v, true);
       if (hp <= 0) {
         v.grow = v.growTo = 0;
         writeNode(v);
@@ -1125,7 +1317,7 @@ const handlers = {
     if (s) shotImpact(s, m.dist, false);
   },
   n(m) {
-    setNodeHp(nodeViews[m.id], m.hp);
+    setNodeHp(nodeViews[m.id], m.hp, m.by, m.l);
   },
   hurt(m) {
     const a = avatars.get(m.id);
@@ -1134,6 +1326,7 @@ const handlers = {
       hud.flashHurt();
       sfx.hurt();
       me.shake = Math.max(me.shake, 1);
+      if (m.by !== me.id) markAttacker(m.by);
     } else if (m.by === me.id && a) {
       const [x, y] = screenPoint(tmpA.copy(a.av.group.position).addScaledVector(a.p, 2.6 * a.size));
       hud.floater(String(m.n), x + (Math.random() - 0.5) * 24, y, m.c ? 'crit' : 'hit');
@@ -1183,11 +1376,24 @@ const handlers = {
     if (m.by) {
       burst(tmpA.copy(c.p).multiplyScalar(R + ground(c.p) + 0.8), c.p, CRITTER_COLOR[c.key], c.key === 'golem' ? 26 : 12, 6, c.key === 'golem' ? 1.6 : 1);
       sfx.crack(nearness(c.p) * 0.8);
+      c.dying = 0.01;
+      return;
     }
     critters.delete(m.id);
   },
   met: addMeteor,
   zone: addZone,
+  boom(m) {
+    tmpB.set(m.p[0], m.p[1], m.p[2]).normalize();
+    tmpA.copy(tmpB).multiplyScalar(R + ground(tmpB) + 0.8);
+    burst(tmpA, tmpB, '#ff7a2e', 44, 12, 2);
+    burst(tmpA, tmpB, '#ffe066', 24, 8, 1.4);
+    burst(tmpA, tmpB, '#57505c', 14, 6, 1.8);
+    ringEffect(tmpB, R + ground(tmpB) + 0.35, 0.8, m.r, 0.4, '#ff7a2e', false);
+    const v = nearness(tmpB);
+    sfx.boom(v * 0.9);
+    me.shake = Math.max(me.shake, v * 2.6);
+  },
   stomp(m) {
     tmpB.set(m.p[0], m.p[1], m.p[2]).normalize();
     ringEffect(tmpB, R + ground(tmpB) + 0.35, 0.6, m.r, 0.4, '#fff2a8', false);
@@ -1421,11 +1627,22 @@ function updateMe(dt, now) {
     const dashing = now < me.dashUntil, firing = mouseFire || keys.has('Enter') || keys.has('KeyF') || me.auto;
     me.swimming = !me.pilot && world.height(me.p.x, me.p.y, me.p.z) < SWIM.depth;
     const wasDiving = me.diving;
+    const wasSwimming = me.wet;
+    me.wet = me.swimming;
+    if (me.swimming && !wasSwimming) {
+      burst(tmpA.copy(me.p).multiplyScalar(R + 0.2), me.p, '#dff4ff', 16, 6);
+      ringEffect(me.p, R + 0.12, 0.4, 2.6, 0.45, '#ffffff', false);
+      sfx.splat();
+    }
     if (me.swimming && keys.has('Space') && !me.diving && now >= me.diveAt) {
       me.diving = true;
+      burst(tmpA.copy(me.p).multiplyScalar(R + 0.2), me.p, '#dff4ff', 12, 5);
+      sfx.splat();
       me.diveUntil = now + SWIM.diveTime * 1000;
     }
-    if (me.diving && (!me.swimming || !keys.has('Space') || now >= me.diveUntil)) me.diving = false;
+    if (me.diving && (!me.swimming || now >= me.diveUntil)) me.diving = false;
+    if (me.swimming && !me.diving && now >= me.diveAt) hud.setPrompt('Space', 'Dive');
+    else hud.clearPrompt();
     if (wasDiving && !me.diving) me.diveAt = now + SWIM.diveCooldown * 1000;
     if (me.diving) me.y = SWIM.diveDepth;
     else if (me.y < 0) me.y = 0;
@@ -1436,6 +1653,7 @@ function updateMe(dt, now) {
       moveDir.copy(me.c).multiplyScalar(iz).addScaledVector(rightDir, ix).normalize();
       const pace = me.pilot ? EVENTS.ship.speed : dashing ? ABILITY.dash.speed
         : (me.diving ? SWIM.diveSpeed : me.swimming ? SWIM.speed : 1) * (firing ? me.stats.fireSlow : 1);
+      me.pace = pace;
       stepTo(moveDir, (me.stats.moveSpeed * pace * dt) / R);
       me.moving = true;
     }
@@ -1443,7 +1661,10 @@ function updateMe(dt, now) {
     me.f.lerp(me.c, 1 - Math.exp(-18 * dt));
     tangentize(me.f, me.p);
 
-    if (keys.has('Space') && me.y === 0 && !me.swimming && !me.pilot) me.vy = me.stats.jump;
+    if (keys.has('Space') && me.y === 0 && !me.swimming && !me.pilot) {
+      me.vy = me.stats.jump;
+      me.jumpUntil = now + 140;
+    }
     if (me.y === 0 && !me.pilot && now > me.geyserAt && places.geysers.some((g) => inPlace(g, PLACES.geyser.radius))) {
       me.geyserAt = now + 1500;
       me.vy = PLACES.geyser.launch;
@@ -1463,7 +1684,7 @@ function updateMe(dt, now) {
       sfx.warp();
     }
     const soaking = inPlace(places.springs, PLACES.springs.radius);
-    hud.setTag(me.pilot ? 'Piloting: fire calls strikes' : soaking ? 'Hot springs: healing, no shooting' : me.diving ? 'Diving: nothing can hit you' : me.swimming ? 'Swimming: hold Space to dive' : me.hidden ? 'Hidden' : eventOn('gravity') ? 'Low gravity' : me.auto ? 'Auto fire' : null);
+    hud.setTag(me.pilot ? 'Piloting: fire calls strikes' : soaking ? 'Hot springs: healing, no shooting' : me.diving ? 'Diving: nothing can hit you' : me.swimming ? 'Swimming: no shooting' : me.hidden ? 'Hidden' : eventOn('gravity') ? 'Low gravity' : me.auto ? 'Auto fire' : null);
     if (firing && now - me.lastFire < 500) me.heat = Math.min(1, me.heat + dt / ABILITY.ramp.time);
     else if (now - me.lastFire > 600) me.heat = 0;
     const rate = (me.pilot ? EVENTS.ship.strikeRate : me.stats.fireRate * (me.stats.ramp ? 1 + (me.stats.ramp - 1) * me.heat : 1)) * 0.97;
@@ -1497,15 +1718,18 @@ function updateAvatars(dt) {
       a.y += (a.ty - a.y) * k;
     }
     a.recoil = Math.max(0, a.recoil - dt * 7);
-    a.av.setTagZoom(clamp(camera.position.distanceTo(a.av.group.position) / 16, 1, 3.2));
-    a.av.group.position.copy(a.p).multiplyScalar(R + Math.max(world.height(a.p.x, a.p.y, a.p.z), SWIM_DEPTH) + a.y);
+    a.av.setTagZoom(clamp(camera.position.distanceTo(a.av.group.position) / 16, 0.7, 3.2));
+    const high = world.height(a.p.x, a.p.y, a.p.z), wet = high < SWIM.depth, floor = wet ? SWIM_DEPTH : high;
+    a.base = a.base === undefined ? floor : a.base + (floor - a.base) * Math.min(1, dt * 9);
+    if (mine) me.base = a.base;
+    if (wet && a.y > -0.5 && Math.random() < dt * 5) burst(tmpA.copy(a.p).multiplyScalar(R + 0.15), a.p, '#dff4ff', 1, 2.2, 0.8);
+    a.av.group.position.copy(a.p).multiplyScalar(R + a.base + a.y);
     orient(a.av.group, a.p, a.f);
     a.shown += (a.size - a.shown) * Math.min(1, dt * 4);
     const q = a.recoil * a.recoil;
     if (mine && me.warp) a.av.group.scale.setScalar(a.size * Math.max(0.03, me.warp === 1 ? 1 - me.warpT / 0.65 : me.warpT / 0.5));
     else a.av.group.scale.set(a.shown * (1 + 0.22 * q), a.shown * (1 - 0.28 * q), a.shown * (1 + 0.34 * q));
-    const wet = world.height(a.p.x, a.p.y, a.p.z) < SWIM.depth;
-    a.av.update(dt, { moving: mine ? me.moving : a.mv === 1, recoil: a.recoil, airborne: a.y > 0.4, dash: mine && performance.now() < me.dashUntil, swim: wet && a.y > -0.5, dive: wet && a.y <= -0.5 });
+    a.av.update(dt, { moving: mine ? me.moving : a.mv === 1, recoil: a.recoil, airborne: a.y > 0.4, dash: mine && performance.now() < me.dashUntil, swim: wet && a.y > -0.5, dive: wet && a.y <= -0.5, jump: mine && performance.now() < me.jumpUntil, speed: mine ? me.pace : 1 });
     if (a.id === leaderId && !a.dead && !mine) {
       beam.visible = true;
       beam.position.copy(a.p).multiplyScalar(R + ground(a.p) + 36);
@@ -1515,6 +1739,7 @@ function updateAvatars(dt) {
   const leader = avatars.get(leaderId);
   pointAt('crown', leader ? leader.p : me.p, Boolean(leader) && leaderId !== me.id && !leader.dead);
   pointAt('boss', boss.dir, boss.state === 1 || boss.state === 2);
+  updateHitMarker(performance.now());
 }
 
 const focus = new THREE.Vector3(), camPos = new THREE.Vector3();
@@ -1544,7 +1769,7 @@ function updateCamera(dt) {
   }
   const up = me.p;
   me.camDist += (clearDistance() - me.camDist) * Math.min(1, dt * 8);
-  focus.copy(up).multiplyScalar(R + Math.max(world.height(up.x, up.y, up.z), SWIM_DEPTH) + Math.max(me.y, 0) * 0.5 + 3.3 + (me.pilot ? ship.alt * 0.6 : 0));
+  focus.copy(up).multiplyScalar(R + me.base + Math.max(me.y, 0) * 0.5 + 3.3 + (me.pilot ? ship.alt * 0.6 : 0));
   camPos.copy(focus).addScaledVector(me.c, -Math.cos(me.pitch) * me.camDist).addScaledVector(up, Math.sin(me.pitch) * me.camDist);
   tmpA.copy(camPos).normalize();
   const floor = R + ground(tmpA) + 0.8;
@@ -1571,6 +1796,8 @@ function updateSky() {
   const day = dark ? 0 : smooth(-0.3, 0.3, (me.playing ? me.p : tmpA).dot(sunDir));
   sky.material.uniforms.uUp.value.copy(me.playing ? me.p : tmpA);
   sky.material.uniforms.uDay.value += (day - sky.material.uniforms.uDay.value) * 0.08;
+  sky.material.uniforms.uTime.value = t;
+  giant.rotation.y = t * 0.01;
   stars.material.opacity = 1 - day;
   skyGroup.position.copy(camera.position);
 }
@@ -1611,6 +1838,7 @@ function tick(now) {
   updateShots();
   updateMeteors();
   updatePlaces(now);
+  updateClouds(dt, now);
   updateRings(dt);
   updateShip(dt, now);
   updateHud(now);
