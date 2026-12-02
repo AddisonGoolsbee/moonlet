@@ -138,17 +138,19 @@ meteorStreak.visible = false;
 skyGroup.add(meteorStreak);
 const streak = { t: 1, from: new THREE.Vector3(), dir: new THREE.Vector3(), next: 0 };
 
-const CLOUDS = 34, PUFFS = 4;
-const cloudMesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), toonMaterial({ color: '#ffffff', emissive: '#8f9bc4', emissiveIntensity: 0.55 }), CLOUDS * PUFFS);
-cloudMesh.geometry.computeVertexNormals();
+const CLOUDS = 26, PUFFS = 6;
+const cloudMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 14, 10), toonMaterial({ color: '#ffffff', emissive: '#aab4d8', emissiveIntensity: 0.6 }), CLOUDS * PUFFS);
 cloudMesh.frustumCulled = false;
 scene.add(cloudMesh);
 const clouds = [];
 for (let i = 0; i < CLOUDS; i++) {
-  const y = Math.random() * 1.6 - 0.8, a = Math.random() * Math.PI * 2, r = Math.sqrt(1 - y * y);
+  const y = Math.random() * 1.6 - 0.8, a = Math.random() * Math.PI * 2, r = Math.sqrt(1 - y * y), size = 0.8 + Math.random() * 0.7;
   clouds.push({
-    dir: new THREE.Vector3(r * Math.cos(a), y, r * Math.sin(a)), alt: 15 + Math.random() * 10, speed: 0.008 + Math.random() * 0.012,
-    puffs: Array.from({ length: PUFFS }, (_, j) => ({ x: (j - 1.5) * 2.2 + Math.random(), z: Math.random() * 2 - 1, s: 1.8 + Math.random() * 1.6 })),
+    dir: new THREE.Vector3(r * Math.cos(a), y, r * Math.sin(a)), alt: 22 + Math.random() * 12, speed: 0.006 + Math.random() * 0.01,
+    puffs: Array.from({ length: PUFFS }, (_, j) => {
+      const along = (j - (PUFFS - 1) / 2) / ((PUFFS - 1) / 2), s = size * (2.9 - 1.5 * along * along + Math.random() * 0.5);
+      return { x: along * 4.4 * size, z: (Math.random() - 0.5) * 1.6 * size, up: s * 0.35, s };
+    }),
   });
 }
 
@@ -160,9 +162,9 @@ function updateClouds(dt, now) {
     tmpD.crossVectors(c.dir, tmpB);
     tmpQ.setFromRotationMatrix(tmpM.makeBasis(tmpB, c.dir, tmpD));
     for (const puff of c.puffs) {
-      tmpC.copy(c.dir).multiplyScalar(R + c.alt).addScaledVector(tmpB, puff.x).addScaledVector(tmpD, puff.z);
-      const breathe = 1 + Math.sin(now / 1400 + puff.x) * 0.06;
-      cloudMesh.setMatrixAt(n++, tmpM.compose(tmpC, tmpQ, tmpS.set(puff.s * breathe, puff.s * 0.55, puff.s * 0.8 * breathe)));
+      tmpC.copy(c.dir).multiplyScalar(R + c.alt + puff.up).addScaledVector(tmpB, puff.x).addScaledVector(tmpD, puff.z);
+      const breathe = 1 + Math.sin(now / 1400 + puff.x) * 0.04;
+      cloudMesh.setMatrixAt(n++, tmpM.compose(tmpC, tmpQ, tmpS.set(puff.s * breathe, puff.s * 0.72, puff.s * breathe)));
     }
   }
   cloudMesh.instanceMatrix.needsUpdate = true;
@@ -335,7 +337,7 @@ function breakNode(v) {
   if (v.lucky) {
     for (const color of CONFETTI) burst(at, v.dir, color, 7, 9, 1.1);
     ringEffect(v.dir, R + v.node.h + 0.3, 0.5, 5, 0.5, '#ffd84a', false);
-    sfx.chime();
+    if (near > 0.4) sfx.chime();
     setLucky(v, false);
   }
   sfx.crack(near);
@@ -558,7 +560,13 @@ const sfx = {
   hitmark: () => tone(1250, 0.05, 'square', 0.05, 300),
   splat: (v = 1) => { noise(0.07, 0.22 * v, 700); tone(210, 0.06, 'sine', 0.08 * v, -120); },
   warp: () => { tone(900, 0.7, 'sine', 0.16, -820); noise(0.6, 0.12, 900); },
-  xp: () => tone(880, 0.07, 'sine', 0.07, 420),
+  xp: () => {
+    const now = performance.now();
+    if (now - sfx.xpAt < 450) return;
+    sfx.xpAt = now;
+    tone(520, 0.06, 'triangle', 0.035, 140);
+  },
+  xpAt: 0,
   hurt: () => { tone(220, 0.18, 'sawtooth', 0.14, -130); noise(0.08, 0.25, 1200); },
   level: () => [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => tone(f, 0.16, 'triangle', 0.14, 0), i * 75)),
   card: () => { tone(700, 0.08, 'triangle', 0.12, 300); setTimeout(() => tone(1050, 0.14, 'triangle', 0.12, 0), 80); },
