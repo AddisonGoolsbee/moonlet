@@ -55,6 +55,8 @@ const feed = $('feed');
 const build = $('build');
 const className = $('class-name');
 const tag = $('tag');
+const regenRing = $('regen-ring');
+const regenText = $('regen-text');
 const ability = $('ability');
 const abilityDial = $('ability-dial');
 const abilityLabel = $('ability-label');
@@ -104,6 +106,9 @@ let buildKey = '';
 let evolveKey = '';
 let promptShown = '';
 let dead = false;
+let regenKey = '';
+let regenState = null;
+let regenTotal = 0;
 
 const choosers = {
   evolve: { node: evolve, lock: 700, liveAt: 0, timer: 0, shown: '' },
@@ -398,6 +403,24 @@ export const hud = {
 
   setTag(text) {
     tag.textContent = text;
+  },
+
+  setRegen(state, seconds) {
+    const shown = state === 'wait' ? seconds.toFixed(1) : '';
+    const key = `${state}${shown}`;
+    if (key === regenKey) return;
+    regenKey = key;
+    if (state !== regenState) {
+      regenState = state;
+      regenTotal = 0;
+      vitals.classList.toggle('is-waiting', state === 'wait');
+      vitals.classList.toggle('is-healing', state === 'heal');
+      if (state === 'heal') regenText.textContent = 'Healing';
+    }
+    if (state !== 'wait') return;
+    regenTotal = Math.max(regenTotal, seconds);
+    regenText.textContent = `Healing in ${shown}s`;
+    regenRing.style.setProperty('--left', (seconds / regenTotal).toFixed(3));
   },
 
   setBuild(cards) {

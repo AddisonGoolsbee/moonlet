@@ -528,7 +528,74 @@ body {
   display: flex;
   align-items: center;
   width: clamp(190px, 17vw, 232px);
-  padding: 9px 12px 9px 9px;
+  min-height: 51px;
+  padding: 5px 12px 5px 9px;
+}
+
+.vitals__bars {
+  flex: 1;
+  min-width: 0;
+}
+
+.regen {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 0;
+  margin: 0;
+  padding-left: 13px;
+  overflow: hidden;
+  font-size: 9.5px;
+  font-weight: 900;
+  line-height: 12px;
+  white-space: nowrap;
+  opacity: 0;
+  transition: height .15s, margin .15s, opacity .15s;
+}
+
+.vitals.is-waiting .regen,
+.vitals.is-healing .regen {
+  height: 12px;
+  margin-top: 2px;
+  opacity: 1;
+}
+
+.regen__ring {
+  --left: 1;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  background: conic-gradient(var(--gold) calc(var(--left) * 1turn), var(--white) 0);
+  border: 1.5px solid var(--ink);
+  border-radius: 50%;
+}
+
+.vitals.is-healing .regen__ring {
+  background: var(--go);
+  animation: beat .6s ease-in-out infinite;
+}
+
+.regen__plus {
+  position: absolute;
+  left: var(--x);
+  bottom: 62%;
+  display: none;
+  color: var(--go);
+  font: 700 21px/1 var(--display);
+  -webkit-text-stroke: 3px var(--ink);
+  paint-order: stroke fill;
+}
+
+.regen__plus:nth-of-type(1) { --x: 30%; }
+.regen__plus:nth-of-type(2) { --x: 54%; animation-delay: -.37s; }
+.regen__plus:nth-of-type(3) { --x: 78%; animation-delay: -.73s; }
+
+.vitals.is-healing .regen__plus {
+  display: block;
+  animation-name: plus-rise;
+  animation-duration: 1.1s;
+  animation-timing-function: ease-out;
+  animation-iteration-count: infinite;
 }
 
 .tag {
@@ -641,6 +708,26 @@ body {
 
 .vitals.is-low .health__fill {
   animation: alarm .5s steps(2, jump-none) infinite;
+}
+
+.health__fill::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(#c9f8cb 0 40%, var(--go) 40%);
+  opacity: 0;
+}
+
+.vitals.is-healing .health__fill {
+  animation: none;
+}
+
+.vitals.is-healing .health__fill::after {
+  animation: heal-fill .6s ease-in-out infinite;
+}
+
+.vitals.is-healing .health__track {
+  animation: heal-glow .6s ease-in-out infinite;
 }
 
 .build {
@@ -1970,6 +2057,20 @@ body:not(.is-playing) .pointer {
   background: var(--berry);
 }
 
+@keyframes plus-rise {
+  0% { opacity: 0; transform: translateY(8px) scale(.5); }
+  25% { opacity: 1; transform: translateY(-4px) scale(1.15); }
+  100% { opacity: 0; transform: translateY(-28px) scale(.8); }
+}
+
+@keyframes heal-fill {
+  50% { opacity: .95; }
+}
+
+@keyframes heal-glow {
+  50% { box-shadow: 0 0 0 3px var(--go); }
+}
+
 @keyframes press {
   0%, 55%, 100% { translate: 0 0; box-shadow: 0 4px 0 var(--ink); }
   28% { translate: 0 3px; box-shadow: 0 1px 0 var(--ink); }
@@ -2116,6 +2217,9 @@ body:not(.is-playing) .pointer {
   .pick__star,
   .death.is-ready .respawn,
   .prompt kbd,
+  .vitals.is-healing .regen__plus,
+  .vitals.is-healing .regen__ring,
+  .vitals.is-healing .health__track,
   .class,
   .evolve__title span,
   .evolve__title .star,
