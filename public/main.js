@@ -600,7 +600,7 @@ function buy(kind) {
 hud.onUpgrade(buy);
 
 const keys = new Set();
-let mouseSwing = false, mouseFight = false, yawDelta = 0;
+let mouseSwing = false, yawDelta = 0;
 const BUY_KEYS = { Digit1: 'tool', Digit2: 'boots', Digit3: 'armor' };
 window.addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT' || !me.playing) return;
@@ -609,7 +609,7 @@ window.addEventListener('keydown', (e) => {
   keys.add(e.code);
 });
 window.addEventListener('keyup', (e) => keys.delete(e.code));
-window.addEventListener('blur', () => { keys.clear(); mouseSwing = mouseFight = false; });
+window.addEventListener('blur', () => { keys.clear(); mouseSwing = false; });
 canvas.addEventListener('mousedown', (e) => {
   if (!me.playing) return;
   if (document.pointerLockElement !== canvas) {
@@ -617,12 +617,8 @@ canvas.addEventListener('mousedown', (e) => {
     if (lock) lock.catch(() => {});
   }
   if (e.button === 0) mouseSwing = true;
-  if (e.button === 2) mouseFight = true;
 });
-window.addEventListener('mouseup', (e) => {
-  if (e.button === 0) mouseSwing = false;
-  if (e.button === 2) mouseFight = false;
-});
+window.addEventListener('mouseup', () => { mouseSwing = false; });
 window.addEventListener('mousemove', (e) => {
   if (document.pointerLockElement !== canvas) return;
   yawDelta -= e.movementX * 0.0026;
@@ -633,19 +629,8 @@ canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
 const chordUnits = (a, b) => a.distanceTo(b) * R;
 
-function findTarget(fight) {
+function findTarget() {
   let best = null, bestD = Infinity;
-  if (fight) {
-    for (const a of avatars.values()) {
-      if (a.id === me.id || a.dead || a.prot) continue;
-      const d = chordUnits(me.p, a.p);
-      if (d < PVP_REACH && d < bestD) {
-        best = { avatar: a, dir: a.p };
-        bestD = d;
-      }
-    }
-    return best;
-  }
   for (const v of nodeViews) {
     if (v.hp <= 0) continue;
     const d = chordUnits(me.p, v.dir) - v.type.radius;
@@ -654,13 +639,22 @@ function findTarget(fight) {
       bestD = d;
     }
   }
+  if (best) return best;
+  for (const a of avatars.values()) {
+    if (a.id === me.id || a.dead || a.prot) continue;
+    const d = chordUnits(me.p, a.p);
+    if (d < PVP_REACH && d < bestD && tmpA.copy(a.p).sub(me.p).dot(me.f) > 0) {
+      best = { avatar: a, dir: a.p };
+      bestD = d;
+    }
+  }
   return best;
 }
 
-function startSwing(fight) {
+function startSwing() {
   me.swingT = 0;
   me.impact = false;
-  me.swingTarget = findTarget(fight);
+  me.swingTarget = findTarget();
   send({ t: 'sw' });
   if (me.swingTarget) {
     tmpA.copy(me.swingTarget.dir).sub(me.p);
@@ -748,8 +742,7 @@ function updateMe(dt, now) {
     tangentize(me.f, me.p);
 
     if (keys.has('Space') && me.y === 0) me.vy = 7.5;
-    const fight = mouseFight || keys.has('KeyR');
-    if ((fight || mouseSwing || keys.has('KeyF')) && me.swingT < 0) startSwing(fight);
+    if ((mouseSwing || keys.has('KeyF')) && me.swingT < 0) startSwing();
   }
   if (me.y > 0 || me.vy > 0) {
     me.vy -= 22 * dt;
