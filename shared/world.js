@@ -28,7 +28,8 @@ export const xpTotal = (level) => {
   for (let i = 1; i < level; i++) sum += xpNeed(i);
   return sum;
 };
-export const bounty = (level, multiplier) => Math.round(40 * level * multiplier);
+export const BOUNTY_SHARE = 0.4;
+export const bounty = (score, multiplier) => Math.round(20 + score * Math.min(1, BOUNTY_SHARE * multiplier));
 export const maxHpAt = (stats, level) => Math.round(stats.maxHp * (1 + 0.03 * (level - 1)));
 export const sizeOf = (level) => 1 + 0.02 * (level - 1);
 
@@ -99,7 +100,7 @@ export const EVENTS = {
   gravity: { duration: 30, scale: 0.35 },
   moon: { duration: 110, descend: 6, radius: 5, baseHp: 2500, hpPerHuman: 500, ringEvery: 3, ringShots: 16, shotSpeed: 15, shotRange: 70, shotDamage: 18, shotRadius: 0.75, spawnEvery: 9, speed: 1.6, xp: 1500 },
   eclipse: { duration: 40, xp: 2 },
-  bounty: { duration: 45, multiplier: 3 },
+  bounty: { duration: 45, multiplier: 2 },
   ship: { wait: 90, board: 3, fuel: 35, strikeRate: 2.5, strikeRange: 16, strikeDelay: 1.1, strikeSplash: 3.5, strikeDamage: 32, crashRadius: 9, crashDamage: 90, altitude: 16, speed: 1.8 },
 };
 

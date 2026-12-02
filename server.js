@@ -760,7 +760,7 @@ function evolve(pl, cls) {
 
 function gainXp(pl, base, kind) {
   if (pl.dead || pl.level >= LEVEL_CAP) return;
-  const n = Math.round(base * XP_SCALE * pl.stats.xpGain * (eclipsed() ? EVENTS.eclipse.xp : 1));
+  const n = Math.round(kind === 'kill' ? base : base * XP_SCALE * pl.stats.xpGain * (eclipsed() ? EVENTS.eclipse.xp : 1));
   if (n <= 0) return;
   const was = pl.level;
   pl.xp += n;
@@ -855,7 +855,7 @@ function hurtPlayer(pl, damage, source, now, powered) {
 function kill(victim, source, now) {
   victim.dead = true;
   const marked = timed !== null && timed.k === 'bounty' && timed.target === victim.id;
-  const pot = bounty(victim.level, (leader() === victim ? 1.5 : 1) * (marked ? EVENTS.bounty.multiplier : 1));
+  const pot = bounty(victim.score, (leader() === victim ? 1.5 : 1) * (marked ? EVENTS.bounty.multiplier : 1));
   const shares = new Map();
   let total = 0;
   for (const { by, n, at } of victim.hits) {

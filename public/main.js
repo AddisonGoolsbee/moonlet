@@ -1433,7 +1433,7 @@ const handlers = {
       sfx.roar();
     } else if (m.k === 'bounty') {
       setTimed('bounty', m.name, until);
-      hud.banner(`Bounty on ${m.name}`, 'Triple reward for knocking them out', 'bounty');
+      hud.banner(`Bounty on ${m.name}`, 'Double reward for knocking them out', 'bounty');
       sfx.alarm();
     } else if (m.k === 'ship') {
       hud.banner('A spaceship has landed', 'Beat its warden, then climb in', 'ship');
