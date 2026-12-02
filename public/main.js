@@ -1106,6 +1106,7 @@ const handlers = {
     me.dead = false;
     hud.hideStart();
     hud.setPlaying(true);
+    capturePointer();
     const info = roster.get(me.id);
     if (info && !avatars.has(me.id)) addAvatar(info);
   },
@@ -1172,6 +1173,7 @@ const handlers = {
       tangentize(me.c, me.p);
       me.dead = false;
       hud.hideDeath();
+      capturePointer();
       return;
     }
     const a = avatars.get(m.id);
@@ -1282,31 +1284,30 @@ ws.onmessage = (e) => {
 };
 ws.onclose = () => {
   me.playing = false;
+  document.exitPointerLock();
   hud.setPlaying(false);
   hud.hideDeath();
   hud.hideCards();
+  hud.hideEvolve();
   hud.showStart();
-  hud.setStatus('Disconnected. Reload to rejoin.');
+  hud.setStatus('Lost the server. Reconnecting…');
+  setInterval(() => fetch('/', { cache: 'no-store' }).then((r) => { if (r.ok) location.reload(); }, () => {}), 2000);
 };
 
 hud.setPlaying(false);
 hud.showStart();
 function capturePointer() {
-  if (document.pointerLockElement === canvas) return;
+  if (!me.playing || me.dead || document.pointerLockElement === canvas) return;
   const lock = canvas.requestPointerLock();
   if (lock) lock.catch(() => {});
 }
 
 hud.onPlay((name) => {
   audio = audio || new AudioContext();
-  capturePointer();
   if (!me.playing) send({ t: 'join', name });
 });
 hud.onPick(pick);
-hud.onRespawn(() => {
-  send({ t: 'respawn' });
-  capturePointer();
-});
+hud.onRespawn(() => send({ t: 'respawn' }));
 hud.onEvolve(evolve);
 
 const keys = new Set();
