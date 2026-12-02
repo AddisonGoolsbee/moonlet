@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   R, makeWorld, NODE_TYPES, CRITTER_KEYS, EVENTS, SHOT_KIND, BASE_STATS, CARD_BY_ID, CLASSES, PLACES, ABILITY, GRAVITY, SHOT_ALT,
-  DEATH_LEVEL_KEEP, SWIM, CRITTERS, LUCKY, sizeOf, shotRange, shotAltitude, sunDirection,
+  DEATH_LEVEL_KEEP, SWIM, CRITTERS, LAUNCH_FADE, sizeOf, shotRange, shotAltitude, sunDirection,
 } from '/shared/world.js';
 import { toonMaterial, buildNodeGeometries, buildCritterGeometries, buildPlaceGeometries, Avatar, MoonBoss } from './models.js';
 import { hud } from './hud.js';
@@ -606,6 +606,7 @@ const me = {
   warpAt: 0,
   geyserAt: 0,
   auto: false,
+  hurtAt: 0,
   wet: false,
   base: 0,
   pace: 1,
@@ -694,6 +695,7 @@ function applySnapshot(m) {
     const info = roster.get(id);
     const hp = r[9], dead = (r[10] & 1) === 1, prot = (r[10] & 2) === 2, hidden = (r[10] & 4) === 4;
     a.pilot = (r[10] & 16) === 16;
+    a.healing = (r[10] & 32) === 32;
     if (id === me.id) me.pilot = a.pilot;
     if (hidden !== a.hidden) {
       a.hidden = hidden;
@@ -747,6 +749,7 @@ function addShot(r) {
     sp: r[8], rg: r[9], r: r[10] * (r[13] & 1 ? 1.4 : 1), t0: r[11], kind: r[12], end: Infinity, hit: false, color: new THREE.Color(),
     strike: r[12] === SHOT_KIND.shell && (r[13] & 1) === 1 && ship.state === 3 && ship.pilot === r[1],
     lift: r[14] || 0,
+    h0: r[15] || 0,
   };
   if (s.kind === SHOT_KIND.shell) shellWarning(s);
   shotColor(s.owner, s.kind, r[13], s.color);
@@ -810,7 +813,7 @@ function updateShots() {
     tmpA.copy(s.p0).multiplyScalar(Math.cos(a)).addScaledVector(s.d, Math.sin(a));
     tmpB.copy(s.p0).multiplyScalar(-Math.sin(a)).addScaledVector(s.d, Math.cos(a));
     const arc = s.strike ? (1 - dist / s.rg) * EVENTS.ship.altitude : shell ? Math.sin((Math.PI * dist) / s.rg) * s.rg * ABILITY.lob.arc : 0;
-    const alt = shell ? SHOT_ALT + arc : Math.max(shotAltitude(dist, s.rg, s.lift), round ? s.r : 0.15);
+    const alt = shell ? SHOT_ALT + arc : Math.max(shotAltitude(dist, s.rg, s.lift), round ? s.r : 0.15) + s.h0 * Math.max(0, 1 - dist / LAUNCH_FADE);
     tmpC.copy(tmpA).multiplyScalar(R + ground(tmpA) + alt);
     tmpD.crossVectors(tmpA, tmpB);
     tmpQ.setFromRotationMatrix(tmpM.makeBasis(tmpD, tmpA, tmpB));
@@ -1334,6 +1337,7 @@ const handlers = {
       hud.flashHurt();
       sfx.hurt();
       me.shake = Math.max(me.shake, 1);
+      me.hurtAt = performance.now();
       if (m.by !== me.id) markAttacker(m.by);
     } else if (m.by === me.id && a) {
       const [x, y] = screenPoint(tmpA.copy(a.av.group.position).addScaledVector(a.p, 2.6 * a.size));
@@ -1674,7 +1678,7 @@ function updateMe(dt, now) {
       me.jumpUntil = now + 140;
     }
     if (me.y === 0 && !me.pilot && now > me.geyserAt && places.geysers.some((g) => inPlace(g, PLACES.geyser.radius))) {
-      me.geyserAt = now + 1500;
+      me.geyserAt = now + PLACES.geyser.cooldown * 1000;
       me.vy = PLACES.geyser.launch;
       burst(tmpA.copy(me.p).multiplyScalar(R + ground(me.p) + 0.5), me.p, '#ffffff', 26, 9);
       sfx.thud();
@@ -1696,7 +1700,7 @@ function updateMe(dt, now) {
     if (firing && now - me.lastFire < 500) me.heat = Math.min(1, me.heat + dt / ABILITY.ramp.time);
     else if (now - me.lastFire > 600) me.heat = 0;
     const rate = (me.pilot ? EVENTS.ship.strikeRate : me.stats.fireRate * (me.stats.ramp ? 1 + (me.stats.ramp - 1) * me.heat : 1)) * 0.97;
-    if (firing && !soaking && !me.swimming && now - me.lastFire >= 1000 / rate) {
+    if (firing && !soaking && !me.swimming && me.y < 4 && now - me.lastFire >= 1000 / rate) {
       me.lastFire = now;
       send({ t: 'fire', d: [me.c.x, me.c.y, me.c.z].map((v) => Math.round(v * 10000) / 10000), e: 0 });
       sfx.fire();
@@ -1726,6 +1730,7 @@ function updateAvatars(dt) {
       a.y += (a.ty - a.y) * k;
     }
     a.recoil = Math.max(0, a.recoil - dt * 7);
+    if (a.healing && !a.dead && Math.random() < dt * 7) burst(tmpA.copy(a.av.group.position).addScaledVector(a.p, 1.4 * a.size), a.p, '#6dff9a', 1, 2.4, 0.9);
     a.av.setTagZoom(clamp(camera.position.distanceTo(a.av.group.position) / 16, 0.7, 3.2));
     const high = world.height(a.p.x, a.p.y, a.p.z), wet = high < SWIM.depth, floor = wet ? SWIM_DEPTH : high;
     a.base = a.base === undefined ? floor : a.base + (floor - a.base) * Math.min(1, dt * 9);
@@ -1825,6 +1830,8 @@ function updateHud(now) {
   const label = me.stats.dash ? 'Dash' : me.stats.turrets ? 'Plant turret' : null;
   const span = (me.stats.dash ? ABILITY.dash.cooldown : ABILITY.turret.cooldown) * 1000;
   hud.setAbility(me.playing ? label : null, clamp(1 - (me.abilityAt - now) / span, 0, 1));
+  const wait = me.stats.regenDelay - (now - me.hurtAt) / 1000;
+  hud.setRegen(!me.playing || me.dead || me.hp >= me.maxHp ? null : wait > 0 ? 'wait' : 'heal', Math.max(0, wait));
   const left = (timed.until - serverNow()) / 1000;
   if (!timed.k || left <= 0) {
     hud.clearEvent();
