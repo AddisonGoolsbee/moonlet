@@ -4,7 +4,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import {
   R, WADE_LIMIT, SWING_MS, REACH, PVP_REACH, BASE_SPEED, BOOT_SPEED, BASE_HP, ARMOR_HP,
-  PVP_DAMAGE, RESOURCES, RES_VALUE, NODE_TYPES, UPGRADES, makeWorld,
+  PVP_DAMAGE, BOUNTY_SHARE, RESOURCES, RES_VALUE, NODE_TYPES, UPGRADES, makeWorld,
 } from './shared/world.js';
 
 const ROOT = import.meta.dirname;
@@ -421,7 +421,18 @@ function snapshot(now) {
 }
 
 function place(pl, now) {
-  pl.p = spawnPoints[Math.floor(Math.random() * spawnPoints.length)].slice();
+  let best = null, bestGap = -1;
+  for (let i = 0; i < 12; i++) {
+    const p = spawnPoints[Math.floor(Math.random() * spawnPoints.length)];
+    let gap = Infinity;
+    for (const other of players.values()) if (other !== pl && !other.dead) gap = Math.min(gap, dist(p, other.p));
+    if (gap > bestGap) {
+      best = p;
+      bestGap = gap;
+    }
+  }
+  pl.p = best.slice();
+  pl.hits = new Map();
   pl.f = tangent(pl.p, Math.abs(pl.p[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]);
   pl.y = 0;
   pl.mv = 0;
@@ -472,7 +483,10 @@ function attack(attacker, target, now) {
   if (dist(attacker.p, target.p) > PVP_REACH + PVP_SLACK) return false;
   attacker.lastAction = now;
   attacker.protectedUntil = 0;
-  target.hp = Math.max(0, target.hp - PVP_DAMAGE[attacker.tool]);
+  const dealt = Math.min(target.hp, PVP_DAMAGE[attacker.tool]);
+  if (now - target.lastHurt > 15000) target.hits.clear();
+  target.hits.set(attacker.id, (target.hits.get(attacker.id) || 0) + dealt);
+  target.hp -= dealt;
   target.lastHurt = now;
   target.regen = 0;
   if (target.bot) {
@@ -497,13 +511,20 @@ function kill(victim, killer, now) {
     items[r] = n;
     victim.inv[r] -= n;
   }
-  const before = victim.score;
-  victim.score = Math.floor(before / 2);
-  killer.score += Math.floor(before / 4);
+  const bounty = Math.floor(victim.score * BOUNTY_SHARE);
+  victim.score -= bounty;
+  let total = 0;
+  for (const n of victim.hits.values()) total += n;
+  for (const [id, n] of victim.hits) {
+    const hitter = players.get(id);
+    if (!hitter) continue;
+    hitter.score += Math.floor((bounty * n) / total);
+    sendInv(hitter);
+  }
+  victim.hits.clear();
   broadcast({ t: 'dead', id: victim.id, by: killer.id, byName: killer.name });
   if (Object.keys(items).length) dropBag(victim.p, items, now);
   sendInv(victim);
-  sendInv(killer);
   broadcastRoster();
 }
 
@@ -526,10 +547,7 @@ function removeBag(bag, by) {
 
 function pickUp(pl, bag) {
   removeBag(bag, pl.id);
-  for (const [r, n] of Object.entries(bag.items)) {
-    pl.inv[r] += n;
-    pl.score += n * RES_VALUE[r];
-  }
+  for (const [r, n] of Object.entries(bag.items)) pl.inv[r] += n;
   gained(pl, { bag: bag.items });
 }
 

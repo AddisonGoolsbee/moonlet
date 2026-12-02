@@ -8,7 +8,8 @@ export const BASE_SPEED = 7.5;
 export const BOOT_SPEED = 0.12;
 export const BASE_HP = 100;
 export const ARMOR_HP = 40;
-export const PVP_DAMAGE = [8, 12, 17, 23, 30];
+export const PVP_DAMAGE = [5, 7, 9, 12, 15];
+export const BOUNTY_SHARE = 0.15;
 
 export const RESOURCES = ['wood', 'stone', 'berry', 'iron', 'gold', 'crystal'];
 export const RES_VALUE = { wood: 1, stone: 1, berry: 1, iron: 3, gold: 6, crystal: 10 };
@@ -28,26 +29,26 @@ export const UPGRADES = {
   tool: {
     names: ['Wooden pick', 'Stone pick', 'Iron pick', 'Gold pick', 'Crystal pick'],
     costs: [
-      { wood: 20, stone: 15 },
-      { wood: 50, stone: 50, iron: 25 },
-      { stone: 80, iron: 60, gold: 30 },
-      { iron: 100, gold: 70, crystal: 40 },
+      { wood: 30, stone: 20 },
+      { wood: 80, stone: 80, iron: 40 },
+      { stone: 150, iron: 120, gold: 60 },
+      { iron: 200, gold: 150, crystal: 80 },
     ],
   },
   boots: {
     names: ['Bare feet', 'Sandals', 'Trail boots', 'Comet boots'],
     costs: [
-      { wood: 25, berry: 12 },
-      { stone: 40, iron: 30 },
-      { gold: 35, crystal: 15 },
+      { wood: 30, berry: 10 },
+      { stone: 60, iron: 40 },
+      { gold: 60, crystal: 25 },
     ],
   },
   armor: {
     names: ['No armor', 'Padded vest', 'Iron plate', 'Crystal plate'],
     costs: [
-      { wood: 15, stone: 30 },
-      { iron: 40, berry: 20 },
-      { gold: 40, crystal: 20 },
+      { wood: 25, stone: 40 },
+      { iron: 60, berry: 20 },
+      { gold: 70, crystal: 30 },
     ],
   },
 };

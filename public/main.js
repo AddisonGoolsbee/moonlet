@@ -9,13 +9,15 @@ const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
+const params = new URLSearchParams(location.search);
+const lite = params.has('lite');
 const canvas = document.getElementById('game');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setPixelRatio(lite ? 1 : Math.min(window.devicePixelRatio, 2));
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(55, 1, 0.3, 2000);
 
-const target = new THREE.WebGLRenderTarget(1, 1, { samples: 4, type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(1, 1) });
+const target = new THREE.WebGLRenderTarget(1, 1, { samples: lite ? 0 : 4, type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(1, 1) });
 const post = new THREE.ShaderMaterial({
   depthTest: false,
   depthWrite: false,
@@ -138,7 +140,7 @@ function hash(i) {
 }
 
 function buildPlanet() {
-  const geo = new THREE.IcosahedronGeometry(1, 44);
+  const geo = new THREE.IcosahedronGeometry(1, lite ? 28 : 44);
   const pos = geo.attributes.position, n = pos.count;
   const heights = new Float32Array(n), colors = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) {
@@ -500,7 +502,7 @@ const handlers = {
     }
     for (const b of m.bags) addBag(b);
     applyRoster(m.roster);
-    const auto = new URLSearchParams(location.search).get('name');
+    const auto = params.get('name');
     if (auto) send({ t: 'join', name: auto });
   },
   you(m) {
@@ -841,7 +843,7 @@ function sendPosition(now) {
 
 let last = performance.now();
 function tick(now) {
-  const dt = clamp((now - last) / 1000, 0, 0.05);
+  const dt = clamp((now - last) / 1000, 0, 0.1);
   last = now;
   if (world) {
     if (me.playing) updateMe(dt, now);
