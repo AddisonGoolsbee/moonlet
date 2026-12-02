@@ -1,93 +1,176 @@
-export const R = 36;
+export const R = 54;
 export const SEA_FLOOR = -1.6;
-export const WADE_LIMIT = -0.5;
 export const TICK_MS = 50;
 export const SHOT_ALT = 1.0;
 export const JUMP_DODGE = 1.1;
-export const PLAYER_RADIUS = 0.6;
-export const SELF_HIT_AFTER = 1e9;
-export const SELF_HIT_SCALE = 0.5;
-export const LEVEL_CAP = 25;
+export const PLAYER_RADIUS = 0.7;
+export const LEVEL_CAP = 30;
+export const EVOLVE_LEVELS = [10, 20];
+export const POPULATION = 10;
 export const PROTECT_MS = 6000;
 export const RESPAWN_MS = 3500;
 export const DEATH_LEVEL_KEEP = 0.5;
-export const RARITY_WEIGHTS = [0.66, 0.26, 0.08];
+export const RARITY_WEIGHTS = [0.7, 0.24, 0.06];
 export const RARITY_NAMES = ['common', 'uncommon', 'rare'];
+export const DAY_SECONDS = 360;
+export const GRAVITY = 22;
+export const STOMP_RADIUS = 4.5;
+export const MAX_ELEVATION = 1.15;
+export const PLAYER_HEIGHT = 1.9;
+export const CARD_FALLOFF = 0.7;
+export const SWIM = { depth: -0.3, speed: 0.6, diveSpeed: 0.35, diveTime: 2.5, diveCooldown: 3, diveDepth: -1 };
 
-export const xpNeed = (level) => Math.round(25 + 10 * Math.pow(level, 1.6));
+export const xpNeed = (level) => Math.round(40 * Math.pow(1.19, level - 1));
 export const xpTotal = (level) => {
   let sum = 0;
   for (let i = 1; i < level; i++) sum += xpNeed(i);
   return sum;
 };
-export const bounty = (level, crowned) => Math.round((20 + 0.35 * xpTotal(level)) * (crowned ? 1.5 : 1));
-export const sizeOf = (level) => 1 + 0.025 * (level - 1);
+export const bounty = (level, multiplier) => Math.round((20 + 0.25 * xpTotal(level)) * multiplier);
+export const sizeOf = (level) => 1 + 0.02 * (level - 1);
+
+export function sunDirection(ms, out) {
+  const a = (ms / 1000) * ((Math.PI * 2) / DAY_SECONDS), len = Math.sqrt(1.09);
+  out[0] = Math.cos(a) / len;
+  out[1] = 0.3 / len;
+  out[2] = Math.sin(a) / len;
+  return out;
+}
+export const isNight = (p, sun) => p[0] * sun[0] + p[1] * sun[1] + p[2] * sun[2] < -0.1;
 
 export const NODE_TYPES = {
-  pine: { hp: 30, xp: 6, respawn: 25, radius: 0.5 },
-  oak: { hp: 30, xp: 6, respawn: 25, radius: 0.55 },
-  palm: { hp: 24, xp: 6, respawn: 25, radius: 0.4 },
-  bush: { hp: 15, xp: 4, respawn: 20, radius: 0.6, heal: 25 },
-  rock: { hp: 45, xp: 8, respawn: 30, radius: 0.85 },
-  iron: { hp: 70, xp: 14, respawn: 45, radius: 0.85 },
-  gold: { hp: 110, xp: 24, respawn: 60, radius: 0.85 },
-  crystal: { hp: 160, xp: 40, respawn: 80, radius: 0.7 },
+  pine: { hp: 30, xp: 6, respawn: 25, radius: 0.5, height: 3.5 },
+  oak: { hp: 30, xp: 6, respawn: 25, radius: 0.55, height: 3.0 },
+  palm: { hp: 24, xp: 6, respawn: 25, radius: 0.4, height: 2.8 },
+  bush: { hp: 15, xp: 4, respawn: 20, radius: 0.6, height: 0.9, heal: 25 },
+  rock: { hp: 45, xp: 8, respawn: 30, radius: 0.85, height: 0.9 },
+  iron: { hp: 70, xp: 14, respawn: 45, radius: 0.85, height: 1.0 },
+  gold: { hp: 110, xp: 24, respawn: 60, radius: 0.85, height: 0.9 },
+  crystal: { hp: 160, xp: 40, respawn: 80, radius: 0.7, height: 1.7 },
+  mega: { hp: 420, xp: 130, respawn: 120, radius: 1.5, height: 4.0 },
+  obsidian: { hp: 260, xp: 75, respawn: 90, radius: 1.0, height: 1.6 },
 };
 
 export const CRITTERS = {
-  blob: { hp: 45, speed: 4.6, radius: 0.8, touch: 14, xp: 12, sense: 16, count: 18 },
-  hopper: { hp: 20, speed: 6, radius: 0.6, touch: 0, xp: 16, sense: 9, count: 8 },
-  golem: { hp: 500, speed: 3.4, radius: 1.6, touch: 40, xp: 200, sense: 18, count: 4 },
-  golden: { hp: 60, speed: 9.5, radius: 0.6, touch: 0, xp: 300, sense: 16, count: 0 },
-  shard: { hp: 40, speed: 0, radius: 0.9, touch: 0, xp: 80, sense: 0, count: 0 },
+  blob: { hp: 45, speed: 4.6, radius: 0.8, height: 1.0, touch: 9, xp: 12, sense: 16, count: 24 },
+  hopper: { hp: 20, speed: 7, radius: 0.6, height: 1.0, touch: 0, xp: 16, sense: 10, count: 14 },
+  spitter: { hp: 55, speed: 2.6, radius: 0.8, height: 1.4, touch: 0, xp: 24, sense: 20, count: 12, shoot: { every: 1.6, damage: 12, speed: 13, range: 18, radius: 0.45, burst: 1 } },
+  golem: { hp: 520, speed: 3.4, radius: 1.7, height: 2.9, touch: 40, xp: 220, sense: 18, count: 6 },
+  sentinel: { hp: 700, speed: 0, radius: 1.5, height: 3.3, touch: 0, xp: 300, sense: 26, count: 0, respawn: 90, shoot: { every: 1.3, damage: 15, speed: 20, range: 26, radius: 0.5, burst: 3 } },
+  golden: { hp: 80, speed: 10, radius: 0.6, height: 1.1, touch: 0, xp: 400, sense: 18, count: 0 },
+  shard: { hp: 40, speed: 0, radius: 0.9, height: 1.6, touch: 0, xp: 150, sense: 0, count: 0 },
+  warden: { hp: 900, speed: 3, radius: 1.8, height: 3.3, touch: 30, xp: 400, sense: 22, count: 0, shoot: { every: 1.5, damage: 16, speed: 18, range: 22, radius: 0.55, burst: 3 } },
+  turret: { hp: 80, speed: 0, radius: 0.7, height: 1.0, touch: 0, xp: 20, sense: 16, count: 0, shoot: { every: 0.7, damage: 0.5, speed: 26, range: 16, radius: 0.35, burst: 1 } },
 };
 export const CRITTER_KEYS = Object.keys(CRITTERS);
+export const ENRAGE = { speed: 1.35, touch: 1.5, sense: 1.4 };
+
+export const ABILITY = {
+  dash: { time: 0.45, speed: 3.6, ram: 3, cooldown: 3.5 },
+  turret: { cooldown: 6, life: 40 },
+  stealth: { still: 2, reveal: 1.5 },
+  ramp: { time: 3 },
+  minion: { life: 60 },
+  drone: { every: 0.9, range: 15, damage: 0.45 },
+  body: { every: 0.5 },
+  lob: { speed: 0.8, arc: 0.22 },
+  overcharge: { scale: 3 },
+};
+
+export const PLACES = {
+  crown: { radius: 12, megas: 10, megaRing: 8, sentinelRing: 11 },
+  volcano: { radius: 14, crater: 3.2, height: 9, lavaDps: 40, obsidian: 9 },
+  springs: { radius: 5.5, heal: 7 },
+  hole: { radius: 1.4, mound: 6, cooldown: 4 },
+  geyser: { radius: 1.3, launch: 27, count: 6 },
+};
 
 export const EVENTS = {
-  firstDelay: 60,
-  gap: 80,
-  cycle: ['meteor', 'gold', 'moon'],
-  meteor: { duration: 20, every: 0.7, warn: 2.5, radius: 4, damage: 35 },
-  moon: { duration: 100, descend: 6, radius: 5, baseHp: 900, hpPerHuman: 500, ringEvery: 3.5, ringShots: 14, shotSpeed: 14, shotRange: 60, shotDamage: 14, shotRadius: 0.7, spawnEvery: 10, speed: 1.2, xp: 600 },
+  firstDelay: 45,
+  gap: 50,
+  cycle: ['meteor', 'swarm', 'ship', 'gold', 'gravity', 'moon', 'eclipse', 'bounty'],
+  meteor: { duration: 22, every: 0.45, warn: 2.2, radius: 5.5, damage: 55, burn: 10, burnDps: 18, finaleWarn: 6, finaleRadius: 13, finaleDamage: 300, finaleShards: 5 },
+  swarm: { count: 22, duration: 45, near: 28 },
+  gold: { life: 45 },
+  gravity: { duration: 30, scale: 0.35 },
+  moon: { duration: 110, descend: 6, radius: 5, baseHp: 2500, hpPerHuman: 500, ringEvery: 3, ringShots: 16, shotSpeed: 15, shotRange: 70, shotDamage: 18, shotRadius: 0.75, spawnEvery: 9, speed: 1.6, xp: 1500 },
+  eclipse: { duration: 40, xp: 2 },
+  bounty: { duration: 45, multiplier: 3 },
+  ship: { wait: 90, board: 3, fuel: 35, strikeRate: 2.5, strikeRange: 16, strikeDelay: 1.1, strikeSplash: 3.5, strikeDamage: 32, crashRadius: 9, crashDamage: 90, altitude: 16, speed: 1.8 },
 };
 
-export const SHOT_KIND = { normal: 0, mine: 1, boss: 2, pellet: 3 };
+export const SHOT_KIND = { normal: 0, shell: 1, boss: 2, critter: 3, boulder: 4 };
 
 export const BASE_STATS = {
-  damage: 10, fireRate: 2.5, shotSpeed: 30, laps: 1, shotRadius: 0.35, pierce: 0, barrels: 1, rear: 0, scatter: 0, mineEvery: 0, split: 0,
-  maxHp: 100, regen: 1.5, moveSpeed: 7.5, lifesteal: 0, xpGain: 1, jump: 7.5, stomp: 0,
+  damage: 10, fireRate: 2.2, shotSpeed: 28, range: 30, shotRadius: 0.4, pierce: 0,
+  maxHp: 100, regen: 1.5, moveSpeed: 7.5, jump: 7.5, view: 1,
+  body: 0, stomp: 0, lifesteal: 0, xpGain: 1, resist: 0, crit: 0, keep: 0, overcharge: 0,
+  spread: 0, ring: 0, ramp: 0, fireSlow: 1, dash: 0, drones: 0, raise: 0, turrets: 0, lob: 0, splash: 0, lap: 0, stealth: 0, boulder: 0,
 };
+const MULTIPLIED = new Set(['damage', 'fireRate', 'shotSpeed', 'range', 'shotRadius', 'maxHp', 'moveSpeed', 'jump', 'view']);
+
+export const CLASSES = {
+  sprout: { name: 'Sprout', tier: 0, from: null, desc: 'A plain pea shooter.', mods: {} },
+  longshot: { name: 'Longshot', tier: 1, from: 'sprout', desc: 'Slow, heavy shots that fly far. You see farther.', mods: { damage: 2.2, fireRate: 0.45, shotSpeed: 1.7, range: 2.2, view: 1.35 } },
+  ghost: { name: 'Ghost', tier: 2, from: 'longshot', desc: 'Stand still for 2 seconds and you vanish. Shooting gives you away.', mods: { damage: 2.6, fireRate: 0.4, shotSpeed: 1.8, range: 2.4, view: 1.35, stealth: 1 } },
+  orbiter: { name: 'Orbiter', tier: 2, from: 'longshot', desc: 'Your shots fly a full lap of the planet and pass through 2 targets.', mods: { damage: 1.5, fireRate: 0.5, shotSpeed: 2, view: 1.35, lap: 1, pierce: 2 } },
+  sprayer: { name: 'Sprayer', tier: 1, from: 'sprout', desc: 'A fast, loose stream of small shots.', mods: { damage: 0.55, fireRate: 2.4, range: 0.8, spread: 0.12 } },
+  hedgehog: { name: 'Hedgehog', tier: 2, from: 'sprayer', desc: 'Every volley fires in 8 directions at once.', mods: { damage: 0.6, fireRate: 1.3, range: 0.7, ring: 8 } },
+  gatling: { name: 'Gatling', tier: 2, from: 'sprayer', desc: 'Fire rate climbs while you hold the trigger. You walk slower while firing.', mods: { damage: 0.5, fireRate: 2, range: 0.9, spread: 0.16, ramp: 2.5, fireSlow: 0.6 } },
+  bruiser: { name: 'Bruiser', tier: 1, from: 'sprout', desc: 'Tough and fast. Running into things hurts them.', mods: { maxHp: 1.8, moveSpeed: 1.2, damage: 0.6, range: 0.6, body: 18 } },
+  comet: { name: 'Comet', tier: 2, from: 'bruiser', desc: 'Right mouse or Shift: a blazing dash that rams for triple damage.', mods: { maxHp: 2, moveSpeed: 1.3, damage: 0.5, range: 0.5, body: 26, dash: 1 } },
+  pogo: { name: 'Pogo', tier: 2, from: 'bruiser', desc: 'Leap sky-high. Shots pass under you and your landing shakes the ground.', mods: { maxHp: 1.9, moveSpeed: 1.15, damage: 0.6, range: 0.6, jump: 2.4, body: 14, stomp: 55 } },
+  keeper: { name: 'Keeper', tier: 1, from: 'sprout', desc: 'Two fireflies circle you and shoot the nearest enemy on their own.', mods: { damage: 0.7, drones: 2 } },
+  shepherd: { name: 'Shepherd', tier: 2, from: 'keeper', desc: 'Critters you knock out get back up and fight for you, up to 6.', mods: { damage: 0.8, drones: 2, raise: 6 } },
+  gardener: { name: 'Gardener', tier: 2, from: 'keeper', desc: 'Right mouse or Shift: plant a turret sprout, up to 3.', mods: { damage: 0.7, drones: 3, turrets: 3 } },
+  lobber: { name: 'Lobber', tier: 1, from: 'sprout', desc: 'Lobs shells over everything. They burst where they land.', mods: { damage: 1.6, fireRate: 0.5, range: 0.7, lob: 1, splash: 3.2 } },
+  mortar: { name: 'Mortar', tier: 2, from: 'lobber', desc: 'Shells land far over the horizon with a huge blast.', mods: { damage: 2.2, fireRate: 0.35, range: 1.6, view: 1.2, lob: 1, splash: 5 } },
+  bertha: { name: 'Bertha', tier: 2, from: 'lobber', desc: 'One enormous rolling boulder that flattens everything in its path.', mods: { damage: 3, fireRate: 0.3, shotRadius: 4.5, shotSpeed: 0.55, range: 1.2, pierce: 99, boulder: 1 } },
+};
+export const CLASS_KEYS = Object.keys(CLASSES);
+export const evolutionsOf = (classId) => CLASS_KEYS.filter((id) => CLASSES[id].from === classId);
+export function classForLevel(classId, level) {
+  let id = classId;
+  while (CLASSES[id].tier > 0 && level < EVOLVE_LEVELS[CLASSES[id].tier - 1]) id = CLASSES[id].from;
+  return id;
+}
 
 export const CARDS = [
-  { id: 'heavy', name: 'Heavy Rounds', desc: '+25% damage', rarity: 0, max: 6, apply: (s) => { s.damage *= 1.25; } },
-  { id: 'quick', name: 'Quick Hands', desc: '+20% fire rate', rarity: 0, max: 6, apply: (s) => { s.fireRate *= 1.2; } },
-  { id: 'legs', name: 'Long Legs', desc: '+10% run speed', rarity: 0, max: 4, apply: (s) => { s.moveSpeed *= 1.1; } },
-  { id: 'skin', name: 'Thick Skin', desc: '+30 max health', rarity: 0, max: 6, apply: (s) => { s.maxHp += 30; } },
-  { id: 'sling', name: 'Slingshot', desc: '+20% shot speed', rarity: 0, max: 4, apply: (s) => { s.shotSpeed *= 1.2; } },
-  { id: 'wind', name: 'Second Wind', desc: '+2 health per second', rarity: 0, max: 4, apply: (s) => { s.regen += 2; } },
-  { id: 'big', name: 'Big Shot', desc: 'Bigger shots, +10% damage', rarity: 0, max: 3, apply: (s) => { s.shotRadius *= 1.3; s.damage *= 1.1; } },
-  { id: 'twin', name: 'Twin Barrels', desc: '+1 shot per volley, each 20% weaker', rarity: 1, max: 2, apply: (s) => { s.barrels += 1; s.damage *= 0.8; } },
-  { id: 'pierce', name: 'Drill Tip', desc: 'Shots pass through one more target', rarity: 1, max: 3, apply: (s) => { s.pierce += 1; } },
-  { id: 'orbital', name: 'Orbital', desc: 'Shots fly twice as far', rarity: 1, max: 1, apply: (s) => { s.laps += 1; } },
-  { id: 'rear', name: 'Rear Guard', desc: 'Also fire a shot backward', rarity: 1, max: 1, apply: (s) => { s.rear = 1; } },
-  { id: 'vampire', name: 'Leech', desc: 'Heal 12% of the damage you deal', rarity: 1, max: 2, apply: (s) => { s.lifesteal += 0.12; } },
-  { id: 'scholar', name: 'Stargazer', desc: '+30% experience', rarity: 1, max: 2, apply: (s) => { s.xpGain += 0.3; } },
-  { id: 'springs', name: 'Moon Boots', desc: 'Jump higher; landing stomps everything nearby', rarity: 1, max: 2, apply: (s) => { s.jump *= 1.35; s.stomp += 20; } },
-  { id: 'glass', name: 'Glass Cannon', desc: '+50% damage, 40% less max health', rarity: 2, max: 1, apply: (s) => { s.damage *= 1.5; s.maxHp *= 0.6; } },
-  { id: 'scatter', name: 'Scattergun', desc: 'Fire a fan of 5 short-range pellets', rarity: 2, max: 1, apply: (s) => { s.scatter = 1; } },
-  { id: 'mines', name: 'Minelayer', desc: 'Every 4th shot is a mine that waits 20 seconds and hits 3 times as hard', rarity: 2, max: 1, apply: (s) => { s.mineEvery = 4; } },
-  { id: 'splitter', name: 'Splitter', desc: 'Shots burst into 3 on their first hit', rarity: 2, max: 1, apply: (s) => { s.split = 1; } },
+  { id: 'heavy', name: 'Heavy Rounds', desc: '+12% damage', rarity: 0, max: 5, apply: (s, f) => { s.damage *= 1 + 0.12 * f; } },
+  { id: 'quick', name: 'Quick Hands', desc: '+10% fire rate', rarity: 0, max: 5, apply: (s, f) => { s.fireRate *= 1 + 0.1 * f; } },
+  { id: 'legs', name: 'Long Legs', desc: '+6% run speed', rarity: 0, max: 4, apply: (s, f) => { s.moveSpeed *= 1 + 0.06 * f; } },
+  { id: 'skin', name: 'Thick Skin', desc: '+20 max health', rarity: 0, max: 6, apply: (s, f) => { s.maxHp += 20 * f; } },
+  { id: 'sling', name: 'Slingshot', desc: '+12% shot speed', rarity: 0, max: 4, apply: (s, f) => { s.shotSpeed *= 1 + 0.12 * f; } },
+  { id: 'wind', name: 'Second Wind', desc: '+1.5 health per second', rarity: 0, max: 4, apply: (s, f) => { s.regen += 1.5 * f; } },
+  { id: 'reach', name: 'Long Reach', desc: '+12% range', rarity: 0, max: 4, apply: (s, f) => { s.range *= 1 + 0.12 * f; } },
+  { id: 'thorns', name: 'Thorns', desc: 'Bumping into you hurts: +6 contact damage', rarity: 0, max: 4, apply: (s, f) => { s.body += 6 * f; } },
+  { id: 'leech', name: 'Leech', desc: 'Heal 6% of the damage you deal', rarity: 1, max: 2, apply: (s, f) => { s.lifesteal += 0.06 * f; } },
+  { id: 'scholar', name: 'Stargazer', desc: '+20% experience', rarity: 1, max: 2, apply: (s, f) => { s.xpGain += 0.2 * f; } },
+  { id: 'drill', name: 'Drill Tip', desc: 'Shots pass through one more target', rarity: 1, max: 1, apply: (s) => { s.pierce += 1; } },
+  { id: 'boots', name: 'Moon Boots', desc: 'Jump 25% higher; landing stomps for 15', rarity: 1, max: 1, apply: (s) => { s.jump *= 1.25; s.stomp += 15; } },
+  { id: 'hide', name: 'Tough Hide', desc: 'Take 8% less damage', rarity: 1, max: 3, apply: (s, f) => { s.resist += 0.08 * f; } },
+  { id: 'lucky', name: 'Lucky Shot', desc: '12% of your shots deal double damage', rarity: 2, max: 2, apply: (s, f) => { s.crit += 0.12 * f; } },
+  { id: 'phoenix', name: 'Phoenix', desc: 'Keep 3 more levels when you are knocked out', rarity: 2, max: 1, apply: (s) => { s.keep += 3; } },
+  { id: 'overcharge', name: 'Overcharge', desc: 'Every 6th volley hits three times as hard', rarity: 2, max: 1, apply: (s) => { s.overcharge = 6; } },
 ];
 export const CARD_BY_ID = Object.fromEntries(CARDS.map((c) => [c.id, c]));
 
-export function deriveStats(cardIds) {
+export function deriveStats(classId, cardIds) {
   const s = { ...BASE_STATS };
-  for (const id of cardIds) CARD_BY_ID[id].apply(s);
+  for (const [key, value] of Object.entries(CLASSES[classId].mods)) s[key] = MULTIPLIED.has(key) ? s[key] * value : value;
+  const copies = {};
+  for (const id of cardIds) {
+    copies[id] = (copies[id] || 0) + 1;
+    CARD_BY_ID[id].apply(s, Math.pow(CARD_FALLOFF, copies[id] - 1));
+  }
   s.maxHp = Math.round(s.maxHp);
   return s;
 }
 
-export const shotRange = (stats) => 34 * stats.laps * (stats.scatter ? 0.5 : 1);
+export const shotRange = (stats) => (stats.lap ? 2 * Math.PI * R : stats.range);
+
+// Height above the local ground of a shot that has travelled `distance` of its `range`, launched with slope `lift` (tan of the elevation).
+export const shotAltitude = (distance, range, lift) => SHOT_ALT + lift * distance - ((SHOT_ALT + lift * range) / (range * range)) * distance * distance;
 
 export function shotPosition(p0, d, distance, out) {
   const a = distance / R, c = Math.cos(a), s = Math.sin(a);
@@ -149,25 +232,90 @@ const BIOME_NODES = {
   snow: [['crystal', 0.36], ['pine', 0.26], ['gold', 0.18], ['rock', 0.2]],
 };
 
+const ramp = (from, to, x) => {
+  const t = Math.min(1, Math.max(0, (x - from) / (to - from)));
+  return t * t * (3 - 2 * t);
+};
+const units = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) * R;
+
+function ringPoint(center, radius, angle) {
+  const up = Math.abs(center[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+  let u = [center[1] * up[2] - center[2] * up[1], center[2] * up[0] - center[0] * up[2], center[0] * up[1] - center[1] * up[0]];
+  const ul = Math.hypot(u[0], u[1], u[2]);
+  u = [u[0] / ul, u[1] / ul, u[2] / ul];
+  const v = [center[1] * u[2] - center[2] * u[1], center[2] * u[0] - center[0] * u[2], center[0] * u[1] - center[1] * u[0]];
+  const a = radius / R, c = Math.cos(a), s = Math.sin(a), ca = Math.cos(angle), sa = Math.sin(angle);
+  return [0, 1, 2].map((i) => center[i] * c + (u[i] * ca + v[i] * sa) * s);
+}
+
 export function makeWorld(seed) {
-  const height = (x, y, z) => Math.max(SEA_FLOOR, fbm(x * 1.7, y * 1.7, z * 1.7, seed, 4) * 7 + 0.9);
+  const base = (x, y, z) => fbm(x * 2.3, y * 2.3, z * 2.3, seed, 4) * 7 + 0.9;
+
+  const rng = mulberry32(seed * 7919 + 13);
+  const randomUnit = () => {
+    const y = rng() * 2 - 1, phi = rng() * Math.PI * 2, s = Math.sqrt(1 - y * y);
+    return [s * Math.cos(phi), y, s * Math.sin(phi)];
+  };
+  const crown = [0, 1, 0];
+  const placed = [crown];
+  const place = (gap, test) => {
+    for (;;) {
+      const p = randomUnit();
+      if (Math.abs(p[1]) < 0.6 && placed.every((q) => units(p, q) >= gap) && test(p)) {
+        placed.push(p);
+        return p;
+      }
+    }
+  };
+  const volcano = place(55, (p) => base(p[0], p[1], p[2]) > 0.5);
+  const springs = place(45, (p) => base(p[0], p[1], p[2]) > 0.3);
+  const holeA = place(40, (p) => placed.every((q) => units([-p[0], -p[1], -p[2]], q) >= 40));
+  const holeB = [-holeA[0], -holeA[1], -holeA[2]];
+  placed.push(holeB);
+  const geysers = [];
+  for (let i = 0; i < PLACES.geyser.count; i++) geysers.push(place(24, (p) => base(p[0], p[1], p[2]) > 0.4));
+  const sentinels = [0, 1, 2, 3].map((i) => ringPoint(crown, PLACES.crown.sentinelRing, (i * Math.PI) / 2 + Math.PI / 4));
+  const landmarks = { crown, volcano, springs, holes: [holeA, holeB], geysers, sentinels };
+
+  const height = (x, y, z) => {
+    const p = [x, y, z];
+    let h = base(x, y, z);
+    let d = units(p, crown);
+    if (d < 17) h += (2.4 - h) * ramp(17, 12, d);
+    d = units(p, volcano);
+    if (d < PLACES.volcano.radius) {
+      h += (0.6 - h) * ramp(PLACES.volcano.radius, 9, d);
+      h += PLACES.volcano.height * ramp(PLACES.volcano.radius, PLACES.volcano.crater, d) - 3.5 * ramp(PLACES.volcano.crater, 1.2, d);
+    }
+    d = units(p, springs);
+    if (d < 10) h += (-0.28 - h) * ramp(9, 6, d) + 0.8 * Math.exp(-(((d - 7.4) / 0.9) ** 2));
+    for (const hole of landmarks.holes) {
+      d = units(p, hole);
+      if (d < PLACES.hole.mound) h += (1.6 - h) * ramp(PLACES.hole.mound, 3.5, d) - 1.3 * ramp(1.8, 0.4, d);
+    }
+    return Math.max(SEA_FLOOR, h);
+  };
 
   const biome = (x, y, z, h) => {
+    const p = [x, y, z];
+    if (units(p, volcano) < PLACES.volcano.radius - 1) return 'ash';
+    if (landmarks.holes.some((hole) => units(p, hole) < 4)) return 'high';
     if (h < 0.3) return 'sand';
-    const m = fbm(x * 2.3 + 11.3, y * 2.3 - 4.7, z * 2.3 + 7.9, seed + 101, 3);
-    if (Math.abs(y) > 0.84 - m * 0.1 || h > 3.4) return 'snow';
+    const m = fbm(x * 2.9 + 11.3, y * 2.9 - 4.7, z * 2.9 + 7.9, seed + 101, 3);
+    if (Math.abs(y) > 0.86 - m * 0.08 || h > 3.4) return 'snow';
     if (h > 2.3) return 'high';
     return m > 0.04 ? 'forest' : 'meadow';
   };
 
-  const rng = mulberry32(seed * 7919 + 13);
+  const clear = (p) => units(p, crown) > 15 && units(p, volcano) > PLACES.volcano.radius + 1 && units(p, springs) > 9
+    && landmarks.holes.every((hole) => units(p, hole) > 5) && geysers.every((g) => units(p, g) > 3);
   const nodes = [];
   const minChord = 2.6 / R;
-  for (let attempt = 0; attempt < 6000 && nodes.length < 320; attempt++) {
-    const y = rng() * 2 - 1, phi = rng() * Math.PI * 2, pick = rng(), yaw = rng() * Math.PI * 2, scale = 0.85 + rng() * 0.4;
-    const s = Math.sqrt(1 - y * y), x = s * Math.cos(phi), z = s * Math.sin(phi);
+  for (let attempt = 0; attempt < 14000 && nodes.length < 720; attempt++) {
+    const p = randomUnit(), pick = rng(), yaw = rng() * Math.PI * 2, scale = 0.85 + rng() * 0.4;
+    const [x, y, z] = p;
     const h = height(x, y, z);
-    if (h < 0.1) continue;
+    if (h < 0.1 || !clear(p)) continue;
     const b = biome(x, y, z, h);
     if (b === 'sand' && pick > 0.5) continue;
     let crowded = false;
@@ -184,6 +332,14 @@ export function makeWorld(seed) {
     }
     nodes.push({ id: nodes.length, type, snowy: b === 'snow', x, y, z, h, yaw, scale });
   }
+  const special = (type, center, radius, count, wobble) => {
+    for (let i = 0; i < count; i++) {
+      const [x, y, z] = ringPoint(center, radius + wobble * (rng() - 0.5), (i / count) * Math.PI * 2);
+      nodes.push({ id: nodes.length, type, snowy: false, x, y, z, h: height(x, y, z), yaw: rng() * Math.PI * 2, scale: 0.9 + rng() * 0.3 });
+    }
+  };
+  special('mega', crown, PLACES.crown.megaRing, PLACES.crown.megas, 0);
+  special('obsidian', volcano, 8.5, PLACES.volcano.obsidian, 4);
 
-  return { seed, height, biome, nodes };
+  return { seed, height, biome, nodes, landmarks };
 }
