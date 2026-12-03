@@ -1,0 +1,16 @@
+{"check":0,"matches":24,"ratio":1.201,"ratioCI":[1.028,1.403],"winRate":0.708,"winCI":[0.508,0.851],"topRate":0.75,"topCI":[0.551,0.88],"kos":[3.4,2.66],"deaths":[4.68,5.31],"logEdge":0.18330557807783845,"best":true,"secs":24}
+{"gen":0,"secs":35.6,"matches":48,"fitMean":1.235,"fitMax":1.888,"fitMin":0.507,"centerVsBaseline":1.037,"step":0.5288,"norm":6.02,"at":"2026-12-03T04:47:08.988Z"}
+{"gen":1,"secs":34.2,"matches":48,"fitMean":1.092,"fitMax":2.044,"fitMin":0.539,"centerVsBaseline":1.191,"step":0.3831,"norm":6.05,"at":"2026-12-03T04:47:43.222Z"}
+{"gen":2,"secs":40.9,"matches":48,"fitMean":1.174,"fitMax":1.993,"fitMin":0.578,"centerVsBaseline":1.167,"step":0.3187,"norm":6.08,"at":"2026-12-03T04:48:24.126Z"}
+{"gen":3,"secs":45.2,"matches":48,"fitMean":1.142,"fitMax":2.153,"fitMin":0.461,"centerVsBaseline":1.184,"step":0.2728,"norm":6.1,"at":"2026-12-03T04:49:09.309Z"}
+{"gen":4,"secs":44.5,"matches":48,"fitMean":1.165,"fitMax":2.066,"fitMin":0.562,"centerVsBaseline":1.196,"step":0.2429,"norm":6.14,"at":"2026-12-03T04:49:53.836Z"}
+{"check":5,"matches":24,"ratio":1.272,"ratioCI":[1.093,1.479],"winRate":0.75,"winCI":[0.551,0.88],"topRate":0.542,"topCI":[0.351,0.721],"kos":[3.48,2.63],"deaths":[4.45,5.38],"logEdge":0.24031596154208867,"best":true,"secs":23.9}
+{"gen":5,"secs":55.1,"matches":48,"fitMean":1.125,"fitMax":2.012,"fitMin":0.548,"centerVsBaseline":1.244,"step":0.2259,"norm":6.19,"at":"2026-12-03T04:51:12.801Z"}
+{"gen":6,"secs":53.7,"matches":48,"fitMean":1.21,"fitMax":1.83,"fitMin":0.658,"centerVsBaseline":1.298,"step":0.2104,"norm":6.23,"at":"2026-12-03T04:52:06.525Z"}
+{"gen":7,"secs":50.6,"matches":48,"fitMean":1.212,"fitMax":1.973,"fitMin":0.527,"centerVsBaseline":1.286,"step":0.1968,"norm":6.26,"at":"2026-12-03T04:52:57.128Z"}
+{"gen":8,"secs":44.2,"matches":48,"fitMean":1.125,"fitMax":1.884,"fitMin":0.426,"centerVsBaseline":1.219,"step":0.1816,"norm":6.3,"at":"2026-12-03T04:53:41.345Z"}
+{"gen":9,"secs":44.7,"matches":48,"fitMean":1.228,"fitMax":2.068,"fitMin":0.575,"centerVsBaseline":1.146,"step":0.172,"norm":6.33,"at":"2026-12-03T04:54:26.010Z"}
+{"check":10,"matches":24,"ratio":1.119,"ratioCI":[0.997,1.256],"winRate":0.583,"winCI":[0.388,0.755],"topRate":0.583,"topCI":[0.388,0.755],"kos":[3.19,2.88],"deaths":[4.66,5.16],"logEdge":0.11251599217744561,"best":false,"secs":24.2}
+{"gen":10,"secs":53.4,"matches":48,"fitMean":1.173,"fitMax":1.882,"fitMin":0.525,"centerVsBaseline":1.227,"step":0.1652,"norm":6.37,"at":"2026-12-03T04:55:43.628Z"}
+{"gen":11,"secs":58.2,"matches":48,"fitMean":1.206,"fitMax":2.264,"fitMin":0.478,"centerVsBaseline":1.231,"step":0.1631,"norm":6.4,"at":"2026-12-03T04:56:41.785Z"}
+{"gen":12,"secs":58.6,"matches":48,"fitMean":1.209,"fitMax":2.093,"fitMin":0.529,"centerVsBaseline":1.184,"step":0.1553,"norm":6.43,"at":"2026-12-03T04:57:40.377Z"}
