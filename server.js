@@ -3542,7 +3542,7 @@ function gymGrad({ w, epoch, mb, mbs, cfg }) {
   return { g: Float32Array.from(g), stats };
 }
 
-function gymEval({ a, b, kind, games, minutes, sharp, skill = BOT_SKILL }) {
+function gymEval({ a, b, kind, games, minutes, sharp, skills = [BOT_SKILL, BOT_SKILL], seats }) {
   const side = (w) => (w ? { net: makeNet(w), record: false, sharp } : null);
   const sides = [side(a), side(b)];
   gym.kind = null;
@@ -3551,7 +3551,7 @@ function gymEval({ a, b, kind, games, minutes, sharp, skill = BOT_SKILL }) {
     arena.world = false;
     for (let game = 0; game < games; game++) {
       const row = rows[game % rows.length], cls = pickOne(classesAt(row.level)), swap = game % 2;
-      const spec = (k) => ({ cls, level: row.level, brain: sides[k], skill });
+      const spec = (k) => ({ cls, level: row.level, brain: sides[k], skill: skills[k] });
       const { winner, seconds } = playDuel(spec(swap), spec(1 - swap));
       row.seconds += seconds;
       if (winner === null) row.draws++;
@@ -3563,16 +3563,16 @@ function gymEval({ a, b, kind, games, minutes, sharp, skill = BOT_SKILL }) {
   arena.world = true;
   resetArena();
   populateCritters();
-  const seats = shuffled(Array.from({ length: FFA_BOTS }, (_, i) => i % 2));
-  const bots = seats.map((seat) => addBot(clock.ms, sides[seat], skill));
+  const mixed = kind === 'mix';
+  const order = shuffled(mixed ? seats : Array.from({ length: FFA_BOTS }, (_, i) => i % 2));
+  const bots = order.map((seat) => (mixed ? addBot(clock.ms, seat.brain ? sides[0] : null, seat) : addBot(clock.ms, sides[seat], skills[seat])));
   bots.forEach((bot) => Object.assign(bot.bot, { kos: 0, deaths: 0 }));
   for (const start = clock.ms; clock.ms - start < minutes * 60000;) step();
-  const total = (seat, read) => bots.reduce((sum, bot, i) => sum + (seats[i] === seat ? read(bot) : 0), 0) / (FFA_BOTS / 2);
   const top = bots.reduce((best, bot) => (bot.score > best.score ? bot : best));
-  return {
-    kind, top: seats[bots.indexOf(top)],
-    sides: [0, 1].map((seat) => ({ score: total(seat, (bot) => bot.score), level: total(seat, (bot) => bot.level), kos: total(seat, (bot) => bot.bot.kos), deaths: total(seat, (bot) => bot.bot.deaths) })),
-  };
+  const tally = (bot) => ({ n: 1, score: bot.score, level: bot.level, kos: bot.bot.kos, deaths: bot.bot.deaths, top: bot === top ? 1 : 0 });
+  if (mixed) return { kind, rows: bots.map((bot, i) => ({ name: order[i].name, ...tally(bot) })) };
+  const total = (seat, key) => bots.reduce((sum, bot, i) => sum + (order[i] === seat ? tally(bot)[key] : 0), 0) / (FFA_BOTS / 2);
+  return { kind, top: order[bots.indexOf(top)], sides: [0, 1].map((seat) => ({ score: total(seat, 'score'), level: total(seat, 'level'), kos: total(seat, 'kos'), deaths: total(seat, 'deaths') })) };
 }
 
 function runWorker() {
