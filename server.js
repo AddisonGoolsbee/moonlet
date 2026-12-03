@@ -1080,6 +1080,7 @@ function respawn(pl, now) {
 }
 
 function stomp(pl, now) {
+  if (pl.piloting) return;
   if (isGiant(pl)) broadcast({ t: 'thud', p: pl.p.map(r4) });
   const power = pl.stats.stomp * pl.stats.stompBoost;
   if (power <= 0 || now - pl.lastStomp < STOMP_GAP_MS) return;
