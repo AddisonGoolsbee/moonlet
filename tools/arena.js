@@ -7,6 +7,7 @@
 // --only a,b keeps duel pairs that include a listed class; --worlds, --spots, --cards none,random and --setups cold,ideal narrow the grid
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import { CLASSES, CLASS_KEYS, mulberry32 } from '../shared/world.js';
 
 const [command = 'suite', ...rest] = process.argv.slice(2);
@@ -28,34 +29,39 @@ const FFA_SIZE = 4;
 const FFA_LIMIT = 120;
 const ROOT = new URL('..', import.meta.url).pathname;
 
-const tierOf = (level) => (level >= 20 ? 2 : level >= 10 ? 1 : 0);
-const classesAt = (level) => CLASS_KEYS.filter((id) => CLASSES[id].tier === tierOf(level));
+export const tierOf = (level) => (level >= 20 ? 2 : level >= 10 ? 1 : 0);
+export const classesAt = (level) => CLASS_KEYS.filter((id) => CLASSES[id].tier === tierOf(level));
 const fighter = (cls, level, cards, setup) => ({ cls, level, cards: cards === 'random', ideal: setup === 'ideal' });
 
-function duelGames(level, perVariant) {
-  const classes = classesAt(level), games = [];
-  for (let i = 0; i < classes.length; i++) {
-    for (let j = i + 1; j < classes.length; j++) {
-      if (ONLY.length && !ONLY.includes(classes[i]) && !ONLY.includes(classes[j])) continue;
-      for (const cards of CARDS) {
-        for (const setup of SETUPS) {
-          for (let k = 0; k < perVariant; k++) {
-            const pair = [classes[i], classes[j]];
-            if (k % 2) pair.reverse();
-            const world = WORLDS[Math.floor(k / 2) % WORLDS.length], spot = SPOTS[Math.floor(k / (2 * WORLDS.length)) % SPOTS.length];
-            games.push({ world, game: { mode: 'duel', level, cards, setup, spot, fighters: pair.map((cls) => fighter(cls, level, cards, setup)) } });
-          }
-        }
+export function pairGames(level, a, b, perVariant) {
+  const games = [];
+  for (const cards of CARDS) {
+    for (const setup of SETUPS) {
+      for (let k = 0; k < perVariant; k++) {
+        const pair = k % 2 ? [b, a] : [a, b];
+        const world = WORLDS[Math.floor(k / 2) % WORLDS.length], spot = SPOTS[Math.floor(k / (2 * WORLDS.length)) % SPOTS.length];
+        games.push({ world, game: { mode: 'duel', level, cards, setup, spot, fighters: pair.map((cls) => fighter(cls, level, cards, setup)) } });
       }
     }
   }
   return games;
 }
 
-function ffaGames(level, runs) {
-  const classes = classesAt(level), random = mulberry32(level * 1000 + runs), games = [];
+export function duelGames(level, perVariant) {
+  const classes = classesAt(level), games = [];
+  for (let i = 0; i < classes.length; i++) {
+    for (let j = i + 1; j < classes.length; j++) {
+      if (ONLY.length && !ONLY.includes(classes[i]) && !ONLY.includes(classes[j])) continue;
+      games.push(...pairGames(level, classes[i], classes[j], perVariant));
+    }
+  }
+  return games;
+}
+
+export function ffaGames(level, runs, member) {
+  const classes = classesAt(level), random = mulberry32(level * 1000 + runs + (member ? classes.indexOf(member) + 1 : 0) * 7), games = [];
   for (let k = 0; k < runs; k++) {
-    const pool = [...classes], mix = [];
+    const pool = classes.filter((cls) => cls !== member), mix = member ? [member] : [];
     while (mix.length < FFA_SIZE) mix.push(pool.splice(Math.floor(random() * pool.length), 1)[0]);
     const cards = CARDS[k % CARDS.length], setup = SETUPS[Math.floor(k / CARDS.length) % SETUPS.length];
     const world = WORLDS[Math.floor(k / (CARDS.length * SETUPS.length)) % WORLDS.length];
@@ -65,9 +71,10 @@ function ffaGames(level, runs) {
   return games;
 }
 
-function runChunk(world, rng, games) {
+function runChunk(world, rng, games, tune) {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, ['server.js', '--arena', '--seed', String(world), '--rng', String(rng)], { cwd: ROOT, stdio: ['pipe', 'pipe', 'inherit'] });
+    const env = { ...process.env, MOONLET_TUNE: JSON.stringify(tune) };
+    const child = spawn(process.execPath, ['server.js', '--arena', '--seed', String(world), '--rng', String(rng)], { cwd: ROOT, env, stdio: ['pipe', 'pipe', 'inherit'] });
     let out = '';
     child.stdout.on('data', (d) => { out += d; });
     child.on('exit', (code) => (code === 0 ? resolve(out.split('\n').filter((line) => line.startsWith('{')).map((line) => JSON.parse(line))) : reject(new Error(`world ${world} chunk exited ${code}`))));
@@ -75,22 +82,29 @@ function runChunk(world, rng, games) {
   });
 }
 
-async function play(specs) {
-  const byWorld = new Map();
-  for (const { world, game } of specs) (byWorld.get(world) ?? byWorld.set(world, []).get(world)).push(game);
+// specs carry an optional tune (parameter overrides) and salt (reseeds the games); games with the same tune share chunks.
+export async function play(specs, quiet = false) {
+  const groups = new Map();
+  for (const { world, game, tune = {}, salt = 0 } of specs) {
+    const key = `${world}|${salt}|${JSON.stringify(tune)}`;
+    if (!groups.has(key)) groups.set(key, { world, salt, tune, games: [] });
+    groups.get(key).games.push(game);
+  }
   const chunks = [];
-  for (const [world, games] of byWorld) for (let i = 0; i < games.length; i += CHUNK) chunks.push([world, world * 7919 + i, games.slice(i, i + CHUNK)]);
+  for (const { world, salt, tune, games } of groups.values()) {
+    for (let i = 0; i < games.length; i += CHUNK) chunks.push([world, world * 7919 + i + salt * 104729, games.slice(i, i + CHUNK), tune]);
+  }
   const results = [];
   let next = 0, done = 0;
   const began = Date.now();
   await Promise.all(Array.from({ length: Math.min(JOBS, chunks.length) }, async () => {
     while (next < chunks.length) {
-      const [world, rng, games] = chunks[next++];
-      results.push(...(await runChunk(world, rng, games)));
-      process.stderr.write(`\r${++done}/${chunks.length} chunks, ${results.length} games, ${Math.round((Date.now() - began) / 1000)} s`);
+      const [world, rng, games, tune] = chunks[next++];
+      results.push(...(await runChunk(world, rng, games, tune)));
+      if (!quiet) process.stderr.write(`\r${++done}/${chunks.length} chunks, ${results.length} games, ${Math.round((Date.now() - began) / 1000)} s`);
     }
   }));
-  process.stderr.write('\n');
+  if (!quiet) process.stderr.write('\n');
   return results;
 }
 
@@ -176,10 +190,11 @@ function report(results, before) {
   }
 }
 
-if (command === 'report') {
+const main = import.meta.url === pathToFileURL(process.argv[1]).href;
+if (main && command === 'report') {
   const load = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
   report(load(rest[0]), flag('vs') && load(flag('vs')));
-} else {
+} else if (main) {
   const level = Number(flag('level', 20)), games = Number(flag('games', command === 'ffa' ? 480 : 48));
   const specs = command === 'duel' ? duelGames(level, games)
     : command === 'ffa' ? ffaGames(level, games)
