@@ -1341,7 +1341,7 @@ function burst(shot, target, origin, travelled) {
   for (let i = 0; i < count; i++) {
     const child = addShot({
       owner: shot.owner, p0: origin, d: rotate(origin, heading, count > 1 ? angle * ((2 * i) / (count - 1) - 1) : 0),
-      sp: shot.sp, rg: range, r: shot.r, t0: Math.round(shot.t0 + (travelled / shot.sp) * 1000),
+      sp: shot.sp, slow: shot.slow, rg: range, r: shot.r, t0: Math.round(shot.t0 + (travelled / shot.sp) * 1000),
       kind: SHOT_KIND.normal, flags: 0, damage: shot.damage * damage, pierce: shot.pierce, splash: 0, blast: shot.blast,
     });
     child.seen = [target];
@@ -1413,7 +1413,7 @@ function deflect(shot, pl, pos, travelled, now) {
   const origin = unit(pos), back = tangent(origin, flip(carry(shot.p0, shot.d, travelled / R)));
   const split = pl.stats.prism > 0 && !shot.fanned;
   const spec = {
-    owner: pl.id, p0: origin, sp: shot.sp, rg: shot.rg, r: shot.r, t0: now, flags: shot.flags, pierce: 0, splash: 0, blast: shot.blast, fanned: shot.fanned || split,
+    owner: pl.id, p0: origin, sp: shot.sp, slow: shot.slow, rg: shot.rg, r: shot.r, t0: now, flags: shot.flags, pierce: 0, splash: 0, blast: shot.blast, fanned: shot.fanned || split,
     kind: shot.kind === SHOT_KIND.boulder ? SHOT_KIND.boulder : SHOT_KIND.normal, damage: shot.damage0 * (split ? PRISM_DAMAGE : 1),
   };
   const made = (split ? [-PRISM_FAN, 0, PRISM_FAN] : [0]).map((turn) => addShot({ ...spec, d: turn === 0 ? back : rotate(origin, back, turn) }));
