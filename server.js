@@ -752,7 +752,8 @@ const swimming = (pl) => heightAt(pl.p) < SWIM.depth + sea;
 const isGiant = (pl) => timed !== null && timed.k === 'giant' && timed.target === pl.id;
 const paceSize = (pl) => sizeOf(pl.level) * (pl.id === reign.id ? 1 + REIGN.giant * reign.stage : 1);
 const sizeFor = (pl) => sizeOf(pl.level) * (pl.id === reign.id ? 1 + REIGN.giant * reign.stage : 1) * (isGiant(pl) ? EVENTS.giant.scale : 1);
-const canAscend = (pl) => !moonFreeAt && pl.id === reign.id && reign.stage >= REIGN.stages && !pl.piloting && !pl.dead && !(boss && boss.pilot);
+const marked = (pl) => timed !== null && (timed.k === 'giant' || timed.k === 'potato') && timed.target === pl.id;
+const canAscend = (pl) => !moonFreeAt && pl.id === reign.id && reign.stage >= REIGN.stages && !pl.piloting && !pl.dead && !marked(pl) && !(boss && boss.pilot);
 const rushing = () => timed !== null && timed.k === 'rush';
 const regrowAt = (node, now) => now + (rushing() ? RUSH_REGROW_MS : node.def.respawn * 1000);
 const isDiving = (pl, now) => pl.under && pl.diveOk && !pl.dead && now - pl.diveAt <= (SWIM.diveTime + DIVE_SLACK_S) * 1000;
@@ -762,6 +763,7 @@ const reignBoost = (pl) => (reign.id === pl.id ? REIGN.multiplier[reign.stage] :
 const untouchable = (pl, now) => pl.piloting || isDiving(pl, now) || isProtected(pl, now);
 const inSprings = (p) => dist(p, lm.springs) <= PLACES.springs.radius;
 const eclipsed = () => timed !== null && timed.k === 'eclipse';
+const moonFoe = (id) => boss !== null && boss.state === 2 && boss.pilot !== id;
 
 function snapshot(now) {
   const p = [], c = [];
@@ -1079,6 +1081,7 @@ function respawn(pl, now) {
 }
 
 function stomp(pl, now) {
+  if (pl.piloting) return;
   if (isGiant(pl)) broadcast({ t: 'thud', p: pl.p.map(r4) });
   const power = pl.stats.stomp * pl.stats.stompBoost;
   if (power <= 0 || now - pl.lastStomp < STOMP_GAP_MS) return;
@@ -1117,7 +1120,7 @@ function nearestFoe(owner, p, range, now) {
       bestGap = gap;
     }
   }
-  if (boss && boss.state === 2 && dist(p, boss.p) < bestGap) best = boss;
+  if (moonFoe(owner.id) && dist(p, boss.p) < bestGap) best = boss;
   return best;
 }
 
@@ -1228,7 +1231,7 @@ function detonate(pod, owner, now) {
   for (const critter of critters.values()) {
     if (dist(pod.p, critter.p) <= radius) hurtCritter(critter, damage, owner);
   }
-  if (boss && boss.state === 2 && dist(pod.p, boss.p) <= radius + EVENTS.moon.radius) hurtBoss(damage, owner, now);
+  if (moonFoe(owner.id) && dist(pod.p, boss.p) <= radius + EVENTS.moon.radius) hurtBoss(damage, owner, now);
   for (const pl of players.values()) {
     if (pl === owner || pl.y >= SHELL_CEILING || dist(pod.p, pl.p) > radius) continue;
     hurtPlayer(pl, damage, owner, now);
@@ -1259,6 +1262,8 @@ function addShot(spec) {
     lift: 0, h0: 0, split: false, blast: 0, slow: 1, fanned: false, ...spec, id: nextShotId++, p0: spec.p0.map(r5), d: spec.d.map(r5),
     damage0: spec.damage, dist: 0, reach: 0, from: [0, 0, 0], to: [0, 0, 0], seen: null, done: false,
   };
+  shot.u0 = unit(shot.p0);
+  shot.u1 = tangent(shot.u0, shot.d);
   shots.set(shot.id, shot);
   return shot;
 }
@@ -1336,7 +1341,7 @@ function burst(shot, target, origin, travelled) {
   for (let i = 0; i < count; i++) {
     const child = addShot({
       owner: shot.owner, p0: origin, d: rotate(origin, heading, count > 1 ? angle * ((2 * i) / (count - 1) - 1) : 0),
-      sp: shot.sp, rg: range, r: shot.r, t0: Math.round(shot.t0 + (travelled / shot.sp) * 1000),
+      sp: shot.sp, slow: shot.slow, rg: range, r: shot.r, t0: Math.round(shot.t0 + (travelled / shot.sp) * 1000),
       kind: SHOT_KIND.normal, flags: 0, damage: shot.damage * damage, pierce: shot.pierce, splash: 0, blast: shot.blast,
     });
     child.seen = [target];
@@ -1394,10 +1399,10 @@ function smoulder(target, dt, hurt) {
 const slowed = (target, now) => (now < target.slowUntil ? Math.max(SLOW_FLOOR, 1 - target.slowBy) : 1);
 
 function bounceShell(shot, pl, owner, now) {
-  const back = tangent(pl.p, owner.p) ?? randomTangent(pl.p), split = pl.stats.prism > 0;
+  const back = tangent(pl.p, owner.p) ?? randomTangent(pl.p), split = pl.stats.prism > 0 && !shot.fanned;
   const spec = {
     owner: pl.id, p0: pl.p, sp: shot.sp / shot.slow, rg: r2(Math.min(shot.rg, Math.max(SHELL_BOUNCE_MIN, dist(pl.p, owner.p)))), r: shot.r, t0: now, flags: shot.flags, pierce: 0,
-    splash: shot.splash, kind: SHOT_KIND.shell, damage: shot.damage0 * (split ? PRISM_DAMAGE : 1),
+    splash: shot.splash, kind: SHOT_KIND.shell, damage: shot.damage0 * (split ? PRISM_DAMAGE : 1), fanned: shot.fanned || split,
   };
   const made = (split ? [-PRISM_FAN, 0, PRISM_FAN] : [0]).map((turn) => launch(pl.p, turn === 0 ? back : rotate(pl.p, back, turn), SHOT_LEAD, spec));
   broadcast({ t: 'sh', s: made.map(shotView) });
@@ -1408,7 +1413,7 @@ function deflect(shot, pl, pos, travelled, now) {
   const origin = unit(pos), back = tangent(origin, flip(carry(shot.p0, shot.d, travelled / R)));
   const split = pl.stats.prism > 0 && !shot.fanned;
   const spec = {
-    owner: pl.id, p0: origin, sp: shot.sp, rg: shot.rg, r: shot.r, t0: now, flags: shot.flags, pierce: 0, splash: 0, blast: shot.blast, fanned: shot.fanned || split,
+    owner: pl.id, p0: origin, sp: shot.sp, slow: shot.slow, rg: shot.rg, r: shot.r, t0: now, flags: shot.flags, pierce: 0, splash: 0, blast: shot.blast, fanned: shot.fanned || split,
     kind: shot.kind === SHOT_KIND.boulder ? SHOT_KIND.boulder : SHOT_KIND.normal, damage: shot.damage0 * (split ? PRISM_DAMAGE : 1),
   };
   const made = (split ? [-PRISM_FAN, 0, PRISM_FAN] : [0]).map((turn) => addShot({ ...spec, d: turn === 0 ? back : rotate(origin, back, turn) }));
@@ -1435,11 +1440,6 @@ function strike(shot, target, pos, travelled, owner, now) {
   return false;
 }
 
-function touches(a, b, reach) {
-  const dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2], chord = reach / R;
-  return dx * dx + dy * dy + dz * dz < chord * chord;
-}
-
 const altitudeOf = (shot, travelled) => shotAltitude(travelled, shot.rg, shot.lift) + shot.h0 * Math.max(0, 1 - travelled / LAUNCH_FADE);
 const unseen = (shot, target) => shot.seen === null || !shot.seen.includes(target);
 const level = (shot, alt, bottom, top) => alt - shot.r <= top && alt + shot.r >= bottom;
@@ -1448,56 +1448,81 @@ function leech(owner, dealt) {
   if (owner.stats.lifesteal > 0) heal(owner, dealt * owner.stats.lifesteal);
 }
 
-function collideWorld(shot, owner, pos, travelled, alt, now) {
-  if (shot.r > nodeReach) {
-    nodeReach = shot.r + 0.1;
-    nodeGrid = buildNodeGrid(nodeReach);
-  }
-  for (const node of nodeGrid[cellOf(pos)]) {
-    if (node.hp <= 0 || !level(shot, alt, 0, node.top)) continue;
-    if (!touches(pos, node.p, shot.r + node.def.radius) || !unseen(shot, node)) continue;
-    hurtNode(node, shot.damage, owner, now);
-    if (strike(shot, node, pos, travelled, owner, now)) return true;
-  }
-  if (shot.r > critterReach) {
-    critterReach = shot.r + 0.1;
-    crittersMoved = true;
-  }
-  if (crittersMoved) gridCritters();
-  for (const critter of critterGrid[cellOf(pos, CRITTER_N)]) {
-    if (critters.get(critter.id) !== critter || critter.owner === shot.owner || !level(shot, alt, 0, critter.def.height)) continue;
-    if (!touches(pos, critter.p, shot.r + critter.def.radius) || !unseen(shot, critter)) continue;
-    const dealt = hurtCritter(critter, shot.damage, owner);
-    if (shot.kind === SHOT_KIND.ember) scorch(owner, critter, dealt);
-    else {
-      leech(owner, dealt);
-      afflict(owner, critter, dealt, carry(shot.p0, shot.d, travelled / R), now);
+function firstTouch(shot, from, to, center, reach, bottom, top) {
+  const a = dot(shot.u0, center), b = dot(shot.u1, center), c = Math.hypot(a, b), k = 1 - (reach / R) ** 2 / 2;
+  if (c <= k) return -1;
+  const mid = Math.atan2(b, a) * R, half = Math.acos(k / c) * R, fits = (d) => level(shot, altitudeOf(shot, d), bottom, top);
+  for (const lap of [0, 2 * Math.PI * R]) {
+    const enter = Math.max(from, mid - half + lap), leave = Math.min(to, mid + half + lap);
+    if (enter > leave) continue;
+    if (fits(enter)) return enter;
+    if (!fits(leave)) continue;
+    let lo = enter, hi = leave;
+    while (hi - lo > 1e-3) {
+      const d = (lo + hi) / 2;
+      if (fits(d)) hi = d;
+      else lo = d;
     }
-    if (strike(shot, critter, pos, travelled, owner, now)) return true;
+    return hi;
   }
-  const moon = boss;
-  if (moon && moon.state === 2 && moon.pilot !== shot.owner && level(shot, alt, 0, 2 * EVENTS.moon.radius + 3)
-    && touches(pos, moon.p, shot.r + EVENTS.moon.radius) && unseen(shot, moon)) {
-    leech(owner, hurtBoss(shot.damage, owner, now));
-    if (strike(shot, moon, pos, travelled, owner, now)) return true;
-  }
-  return false;
+  return -1;
 }
 
-function collide(shot, owner, pos, travelled, now) {
-  const alt = altitudeOf(shot, travelled);
-  if (shot.owner > 0 && collideWorld(shot, owner, pos, travelled, alt, now)) return;
+function firstHit(shot, owner, from, to, now) {
+  let hit = null;
+  const consider = (d, target, kind) => {
+    if (d >= 0 && (!hit || d < hit.d)) hit = { d, target, kind };
+  };
+  if (shot.owner > 0) {
+    const mid = shotPosition(shot.p0, shot.d, (from + to) / 2, [0, 0, 0]), pad = shot.r + (to - from) / 2;
+    if (pad > nodeReach) {
+      nodeReach = pad + 0.1;
+      nodeGrid = buildNodeGrid(nodeReach);
+    }
+    for (const node of nodeGrid[cellOf(mid)]) {
+      if (node.hp > 0 && unseen(shot, node)) consider(firstTouch(shot, from, to, node.p, shot.r + node.def.radius, 0, node.top), node, 'node');
+    }
+    if (pad > critterReach) {
+      critterReach = pad + 0.1;
+      crittersMoved = true;
+    }
+    if (crittersMoved) gridCritters();
+    for (const critter of critterGrid[cellOf(mid, CRITTER_N)]) {
+      if (critters.get(critter.id) !== critter || critter.owner === shot.owner || !unseen(shot, critter)) continue;
+      consider(firstTouch(shot, from, to, critter.p, shot.r + critter.def.radius, 0, critter.def.height), critter, 'critter');
+    }
+    if (moonFoe(shot.owner) && unseen(shot, boss)) {
+      consider(firstTouch(shot, from, to, boss.p, shot.r + EVENTS.moon.radius, 0, 2 * EVENTS.moon.radius + 3), boss, 'boss');
+    }
+  }
   for (const pl of players.values()) {
-    if (pl === owner || pl.dead || untouchable(pl, now) || pl.y > AIR_DODGE) continue;
-    if (!level(shot, alt, pl.y, pl.y + pl.tall) || !touches(pos, pl.p, shot.r + pl.radius) || !unseen(shot, pl)) continue;
-    if (shielded(pl, now)) return deflect(shot, pl, pos, travelled, now);
-    const dealt = hurtPlayer(pl, shot.damage, owner, now, shot.flags);
-    if (shot.kind === SHOT_KIND.ember) scorch(owner, pl, dealt);
+    if (pl === owner || pl.dead || untouchable(pl, now) || pl.y > AIR_DODGE || !unseen(shot, pl)) continue;
+    consider(firstTouch(shot, from, to, pl.p, shot.r + pl.radius, pl.y, pl.y + pl.tall), pl, 'player');
+  }
+  return hit;
+}
+
+function impact(shot, owner, { d, target, kind }, now) {
+  const pos = shotPosition(shot.p0, shot.d, d, [0, 0, 0]);
+  if (kind === 'node') hurtNode(target, shot.damage, owner, now);
+  else if (kind === 'boss') leech(owner, hurtBoss(shot.damage, owner, now));
+  else if (kind === 'player' && shielded(target, now)) {
+    deflect(shot, target, pos, d, now);
+    return true;
+  } else {
+    const dealt = kind === 'critter' ? hurtCritter(target, shot.damage, owner) : hurtPlayer(target, shot.damage, owner, now, shot.flags);
+    if (shot.kind === SHOT_KIND.ember) scorch(owner, target, dealt);
     else if (shot.owner > 0) {
       leech(owner, dealt);
-      afflict(owner, pl, dealt, carry(shot.p0, shot.d, travelled / R), now);
+      afflict(owner, target, dealt, carry(shot.p0, shot.d, d / R), now);
     }
-    if (strike(shot, pl, pos, travelled, owner, now)) return;
+  }
+  return strike(shot, target, pos, d, owner, now);
+}
+
+function collide(shot, owner, from, to, now) {
+  for (let hit = firstHit(shot, owner, from, to, now); hit; hit = firstHit(shot, owner, hit.d, to, now)) {
+    if (impact(shot, owner, hit, now)) return;
   }
 }
 
@@ -1509,7 +1534,7 @@ function blast(pos, reach, damage, owner, now, powered, spared) {
     if (critter === spared || critter.owner === owner.id) continue;
     if (dist(pos, critter.p) < reach + critter.def.radius) leech(owner, hurtCritter(critter, damage, owner));
   }
-  if (boss && boss !== spared && boss.state === 2 && dist(pos, boss.p) < reach + EVENTS.moon.radius) {
+  if (boss !== spared && moonFoe(owner.id) && dist(pos, boss.p) < reach + EVENTS.moon.radius) {
     leech(owner, hurtBoss(damage, owner, now));
   }
   for (const pl of players.values()) {
@@ -1634,8 +1659,9 @@ function sweepShots(now) {
     }
     let travelled = shot.dist;
     while (travelled < reach && !shot.done) {
-      travelled = Math.min(reach, travelled + SHOT_STEP);
-      collide(shot, owner, shotPosition(shot.p0, shot.d, travelled, scratch), travelled, now);
+      const next = Math.min(reach, travelled + SHOT_STEP);
+      collide(shot, owner, travelled, next, now);
+      travelled = next;
     }
     shot.dist = reach;
     if (!shot.done && reach >= shot.rg) shots.delete(shot.id);
@@ -2307,7 +2333,7 @@ function startShip() {
 
 function boardShip(now) {
   for (const pl of players.values()) {
-    if (pl.dead || pl.piloting || isDiving(pl, now) || dist(pl.p, ship.p) > EVENTS.ship.board) continue;
+    if (pl.dead || pl.piloting || marked(pl) || isDiving(pl, now) || dist(pl.p, ship.p) > EVENTS.ship.board) continue;
     ship.state = 3;
     ship.pilot = pl.id;
     ship.fuel = EVENTS.ship.fuel;
@@ -2573,12 +2599,14 @@ function startPotato() {
   if (!alive.length) return startTimed('potato', null);
   const holder = pickOne(alive);
   startTimed('potato', holder, { passAt: 0 });
+  holder.meDirty = true;
   broadcast({ t: 'potato', id: holder.id, name: holder.name });
 }
 
 function passPotato(from, to, now) {
   if (!timedIs('potato') || timed.target !== from.id || to.dead || to.piloting || now < timed.passAt) return;
   Object.assign(timed, { target: to.id, name: to.name, passAt: now + EVENTS.potato.pass * 1000 });
+  from.meDirty = to.meDirty = true;
   broadcast({ t: 'potato', id: to.id, name: to.name, from: from.id });
 }
 
@@ -3187,10 +3215,13 @@ function resetArena() {
   for (const post of sentinelPosts) Object.assign(post, { critter: null, left: 0 });
   for (const node of nodes) Object.assign(node, { hp: node.def.hp, lucky: arena.world && rollLucky(node), fuse: null, respawnAt: 0 });
   boss = null;
+  moonFreeAt = 0;
   ship = null;
   meteor = null;
   timed = null;
   goldenId = 0;
+  bubbles = [];
+  geyserRest.fill(0);
   sea = 0;
   falling.length = 0;
   Object.assign(reign, { id: 0, base: 0, stage: 0, pods: [], woke: false });
