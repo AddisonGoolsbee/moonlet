@@ -9,10 +9,9 @@ export const HEAD_OFFSET = HEADS.map((_, h) => HEADS.slice(0, h).reduce((sum, n)
 export const N_HEADS = HEADS.length;
 export const N_LOGITS = HEADS.reduce((sum, n) => sum + n, 0);
 export const N_OUT = N_LOGITS + 1;
-export const N_IN = 312;
+export const N_IN = 315;
 export const HIDDEN = [192, 128];
 export const N_WEIGHTS = HIDDEN[0] * (N_IN + 1) + HIDDEN[1] * (HIDDEN[0] + 1) + N_OUT * (HIDDEN[1] + 1);
-export const NO_LABEL = 255;
 const [H1, H2] = HIDDEN;
 const OFF2 = H1 * (N_IN + 1);
 const OFF3 = OFF2 + H2 * (H1 + 1);
@@ -159,33 +158,6 @@ export function accumulate(net, g, x, mask, maskOff, acts, actOff, oldLogp, adv,
   stats.entropy += entropy;
   stats.kl += oldLogp - logp;
   if (ratio !== clipped) stats.clipped++;
-}
-
-// Adds one sample's imitation gradient to `g`: cross entropy toward the coach's choice on every head that has one, plus the value loss.
-export function imitate(net, g, x, mask, maskOff, labels, labelOff, ret, cfg, stats) {
-  const { probs, dOut } = net;
-  const value = forward(net, x);
-  softmaxes(net, mask, maskOff, 1);
-  let off = 0;
-  for (let h = 0; h < N_HEADS; h++) {
-    const size = HEADS[h], want = labels[labelOff + h], taught = want !== NO_LABEL && mask[maskOff + off + want] === 1;
-    let best = 0;
-    for (let i = 0; i < size; i++) {
-      const p = probs[off + i];
-      if (p > probs[off + best]) best = i;
-      dOut[off + i] = taught ? p - (i === want ? 1 : 0) : 0;
-    }
-    if (taught) {
-      stats.heads++;
-      stats.policy += -Math.log(probs[off + want] + 1e-12);
-      if (best === want) stats.agree++;
-    }
-    off += size;
-  }
-  dOut[N_LOGITS] = cfg.valueCoef * (value - ret);
-  backward(net, g, x);
-  stats.n++;
-  stats.value += 0.5 * (value - ret) * (value - ret);
 }
 
 export function writeBrain(file, weights, extra = {}) {

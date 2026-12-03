@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Trains bot brains (brain.js) by self-play PPO over pools of simulator workers (server.js --worker), on this machine and over ssh.
+// Trains bot brains (brain.js) by self-play PPO over pools of simulator workers (server.js --worker), on this machine and over ssh. Progress is measured against a fixed base brain.
 import { fork, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -162,7 +162,7 @@ function ffaSummary(replies) {
 }
 
 async function compare(pools, a, b, { games, minutes, sharps, skills }) {
-  const match = { t: 'eval', brains: b ? [a, b] : [a], sides: [0, b ? 1 : -1], sharps, skills };
+  const match = { t: 'eval', brains: [a, b], sharps, skills };
   const duel = duelSummary(await askAll(pools, { ...match, kind: 'duel', games }));
   const ffa = minutes > 0 ? ffaSummary(await askAll(pools, { ...match, kind: 'ffa', minutes })) : null;
   return { duel, ffa };
@@ -174,13 +174,13 @@ async function train() {
     samples: num('samples', 3000), gamma: num('gamma', 0.995), lambda: num('lambda', 0.95), epochs: num('epochs', 3), mbs: num('mbs', 6),
     lr: num('lr', 5e-4), clip: num('clip', 0.2), entropy: num('entropy', 0.01), valueCoef: num('value-coef', 0.5), maxNorm: num('max-norm', 0.5),
     klStop: num('kl-stop', 0.03), evalEvery: num('eval-every', 10), evalGames: num('eval-games', 6), evalMinutes: num('eval-minutes', 6),
-    leagueEvery: num('league-every', 10), leagueSize: num('league-size', 24), clone: arg('phase', 'ppo') === 'clone', betaIters: num('beta-iters', 30), betaFloor: num('beta-floor', 0.25),
+    leagueEvery: num('league-every', 10), leagueSize: num('league-size', 24),
   };
   const iters = num('iters', Infinity);
   fs.mkdirSync(dir, { recursive: true });
   const stateFile = path.join(dir, 'state.bin'), logFile = path.join(dir, 'log.jsonl');
   const state = fs.existsSync(stateFile) ? v8.deserialize(fs.readFileSync(stateFile)) : {
-    iter: 0, steps: 0, w: arg('from') ? readBrain(arg('from')) : seedWeights(mulberry32(num('init-seed', 1))),
+    iter: 0, steps: 0, w: arg('from') ? readBrain(arg('from')) : seedWeights(mulberry32(num('init-seed', 1))), base: readBrain(arg('base')),
     m: new Float64Array(N_WEIGHTS), v: new Float64Array(N_WEIGHTS), samples: 0, league: [], best: -Infinity,
   };
   if (!state.league.length) state.league.push(state.w.slice());
@@ -199,28 +199,29 @@ async function train() {
   console.log(`training in ${dir} from iteration ${state.iter}, ${N_WEIGHTS} weights, ${workers} workers on ${pools.map((pool) => `${pool.host}:${pool.workers}`).join(' ')}, ${JSON.stringify(cfg)}`);
   const check = async () => {
     const began = performance.now();
-    const { duel, ffa } = await compare(pools, w, null, { games: cfg.evalGames, minutes: cfg.evalMinutes });
+    const { duel, ffa } = await compare(pools, w, state.base, { games: cfg.evalGames, minutes: cfg.evalMinutes });
     const fitness = duel.rate + 0.25 * Math.log(ffa.ratio), best = fitness > state.best;
     if (best) {
       state.best = fitness;
       writeBrain(path.join(dir, 'best.json'), w, { iter: state.iter, samples: state.samples, duel, ffa });
     }
     writeBrain(path.join(dir, `iter-${String(state.iter).padStart(5, '0')}.json`), w, { iter: state.iter, samples: state.samples, duel, ffa });
-    log({ check: state.iter, samples: state.samples, duel, ffa, fitness: fixed(fitness), best, secs: fixed((performance.now() - began) / 1000, 1) });
+    const twin = Object.values(duelSummary(await askAll(pools, { t: 'eval', kind: 'duel', brains: [w, w], games: cfg.evalGames })).levels);
+    const mirror = { draws: fixed(sum(twin, (row) => row.draws) / twin.length), seconds: fixed(sum(twin, (row) => row.seconds) / twin.length, 1) };
+    log({ check: state.iter, samples: state.samples, duel, ffa, mirror, fitness: fixed(fitness), best, secs: fixed((performance.now() - began) / 1000, 1) });
   };
   if (state.iter === 0) await check();
   for (let done = 0; done < iters; done++) {
     const began = performance.now(), past = state.league[Math.floor(Math.random() * state.league.length)];
-    const beta = Math.max(cfg.betaFloor, 1 - state.iter / cfg.betaIters);
-    const rolls = await askAll(pools, { t: 'rollout', w, past, samples: cfg.samples, gamma: cfg.gamma, lambda: cfg.lambda, clone: cfg.clone, beta });
-    const rolled = performance.now(), total = { n: 0, policy: 0, value: 0, entropy: 0, kl: 0, clipped: 0, heads: 0, agree: 0 };
+    const rolls = await askAll(pools, { t: 'rollout', w, past, base: state.base, samples: cfg.samples, gamma: cfg.gamma, lambda: cfg.lambda });
+    const rolled = performance.now(), total = { n: 0, policy: 0, value: 0, entropy: 0, kl: 0, clipped: 0 };
     let rounds = 0, stop = false, norm = 0;
     for (let epoch = 0; epoch < cfg.epochs && !stop; epoch++) {
       for (let mb = 0; mb < cfg.mbs && !stop; mb++) {
-        const parts = await Promise.all(pools.map((pool) => pool.ask({ t: 'grad', w, epoch, mb, mbs: cfg.mbs, cfg: { clip: cfg.clip, entropy: cfg.entropy, valueCoef: cfg.valueCoef, clone: cfg.clone } })));
+        const parts = await Promise.all(pools.map((pool) => pool.ask({ t: 'grad', w, epoch, mb, mbs: cfg.mbs, cfg: { clip: cfg.clip, entropy: cfg.entropy, valueCoef: cfg.valueCoef } })));
         const n = sum(parts, (part) => part.stats.n), kl = sum(parts, (part) => part.stats.kl) / n;
         for (const part of parts) for (const key of Object.keys(total)) total[key] += part.stats[key];
-        if (!cfg.clone && kl > cfg.klStop) {
+        if (kl > cfg.klStop) {
           stop = true;
           break;
         }
@@ -260,9 +261,8 @@ async function train() {
     }
     log({
       iter: state.iter, samples: state.samples, rollSecs: fixed((rolled - began) / 1000, 1), gradSecs: fixed((performance.now() - rolled) / 1000, 1), rounds,
-      kinds, value: fixed(total.value / total.n), returns: fixed(Math.sqrt(sum(rolls, (roll) => roll.returns) / samples)),
-      ...(cfg.clone ? { beta: fixed(beta, 2), miss: fixed(total.policy / total.heads), agree: fixed(total.agree / total.heads) } : { entropy: fixed(total.entropy / total.n), kl: fixed(total.kl / total.n, 4), clipped: fixed(total.clipped / total.n) }),
-      norm: fixed(norm), shares, at: new Date().toISOString(),
+      kinds, value: fixed(total.value / total.n), returns: fixed(Math.sqrt(sum(rolls, (roll) => roll.returns) / samples)), entropy: fixed(total.entropy / total.n),
+      kl: fixed(total.kl / total.n, 4), clipped: fixed(total.clipped / total.n), norm: fixed(norm), shares, at: new Date().toISOString(),
     });
     if (state.iter % cfg.evalEvery === 0) await check();
     if (state.iter % 5 === 0 || done === iters - 1) save();
@@ -275,13 +275,13 @@ const skillOf = (aim, dodge, react) => ({ aim: Number(aim), dodge: Number(dodge)
 const told = (skill) => `aim error ${skill.aim} degrees, notices ${skill.dodge * 100}% of shots, thinks every ${skill.react * 1000} ms`;
 
 async function evaluate() {
-  const a = readBrain(arg('a')), b = arg('b') ? readBrain(arg('b')) : null;
+  const a = readBrain(arg('a')), b = readBrain(arg('b'));
   const skill = skillOf(arg('aim', 3), arg('dodge', 0.3), arg('react', 0.2)), other = skillOf(arg('aim-b', skill.aim), arg('dodge-b', skill.dodge), arg('react-b', skill.react));
   const sharps = [num('sharp', 1), num('sharp-b', 1)];
   const pools = await openPools();
   const began = performance.now();
   const { duel, ffa } = await compare(pools, a, b, { games: num('games', 12), minutes: num('minutes', 8), sharps, skills: [skill, other] });
-  console.log(`${arg('a')} (A, ${told(skill)}, sharpness ${sharps[0]}) against ${arg('b') ?? 'the coach'} (B, ${told(other)}${b ? `, sharpness ${sharps[1]}` : ''})`);
+  console.log(`${arg('a')} (A, ${told(skill)}, sharpness ${sharps[0]}) against ${arg('b')} (B, ${told(other)}, sharpness ${sharps[1]})`);
   console.log(`mirror duels, same class and level each side, ${duel.games} games: A wins ${Math.round(duel.rate * 100)}% (a draw counts as half)`);
   for (const [level, row] of Object.entries(duel.levels)) console.log(`  level ${level}: ${Math.round(row.rate * 100)}%, draws ${Math.round(row.draws * 100)}%, mean fight ${row.seconds} s`);
   console.log(`  by class: ${Object.entries(duel.classes).sort((x, y) => x[1].rate - y[1].rate).map(([cls, row]) => `${cls} ${Math.round(row.rate * 100)}%`).join(', ')}`);
@@ -293,11 +293,11 @@ async function evaluate() {
   closePools(pools);
 }
 
-// Plays lobbies seated like --mix and prints how each tier fares. A --tiers entry is name:aim:dodge:react:sharp:brain, where brain is a file or - for the coach.
+// Plays lobbies seated like --mix and prints how each tier fares. A --tiers entry is name:aim:dodge:react:sharp:brain, where brain is a file.
 async function tiers() {
   const files = [], table = Object.fromEntries(arg('tiers').split(',').map((text) => {
     const [name, aim, dodge, react, sharp, file] = text.split(':');
-    if (file !== '-' && !files.includes(file)) files.push(file);
+    if (!files.includes(file)) files.push(file);
     return [name, { name, ...skillOf(aim, dodge, react), sharp: Number(sharp), brain: files.indexOf(file) }];
   }));
   const brains = files.map((file) => readBrain(file)), seats = arg('mix').split(',').map((name) => table[name]);
@@ -313,7 +313,7 @@ async function tiers() {
   console.log(`${lobbies} lobbies of ${seats.length} bots for ${num('minutes', 8)} minutes`);
   for (const [name, total] of Object.entries(totals)) {
     const each = (key) => (total[key] / total.n).toFixed(key === 'score' ? 0 : 2), tier = table[name];
-    console.log(`  ${name.padEnd(8)} ${tier.brain < 0 ? 'coach' : files[tier.brain]}, ${told(tier)}, sharpness ${tier.sharp}: score ${each('score')}, level ${each('level')}, knockouts ${each('kos')}, deaths ${each('deaths')}, top of the lobby ${((100 * total.top) / lobbies).toFixed(0)}% (${((100 * seats.filter((seat) => seat === tier).length) / seats.length).toFixed(0)}% of seats)`);
+    console.log(`  ${name.padEnd(8)} ${files[tier.brain]}, ${told(tier)}, sharpness ${tier.sharp}: score ${each('score')}, level ${each('level')}, knockouts ${each('kos')}, deaths ${each('deaths')}, top of the lobby ${((100 * total.top) / lobbies).toFixed(0)}% (${((100 * seats.filter((seat) => seat === tier).length) / seats.length).toFixed(0)}% of seats)`);
   }
   if (num('games', 0) > 0) {
     const base = table[arg('base')];
@@ -331,8 +331,8 @@ else if (MODE === 'tiers') await tiers();
 else if (MODE === 'run') await train();
 else if (MODE === 'eval') await evaluate();
 else {
-  console.log('usage: node tools/train.js run [--phase clone|ppo] [--dir tools/brains] [--pools local:48,host:48] [--iters n] [--samples 3000] [--from brain.json]');
-  console.log('       node tools/train.js eval --a brain.json [--b other.json] [--pools ...] [--games 12] [--minutes 8] [--sharp 1] [--aim 3] [--dodge 0.3] [--react 0.2] [--sharp-b 1] [--aim-b 3] [--dodge-b 0.3] [--react-b 0.2]');
+  console.log('usage: node tools/train.js run --base brain.json [--from brain.json] [--dir tools/brains] [--pools local:48,host:48] [--iters n] [--samples 3000]');
+  console.log('       node tools/train.js eval --a brain.json --b other.json [--pools ...] [--games 12] [--minutes 8] [--sharp 1] [--aim 3] [--dodge 0.3] [--react 0.2] [--sharp-b 1] [--aim-b 3] [--dodge-b 0.3] [--react-b 0.2]');
   console.log('       node tools/train.js tiers --tiers name:aim:dodge:react:sharp:brain.json,... --mix name,name,... [--base name --games 12] [--minutes 8]');
   process.exit(1);
 }
