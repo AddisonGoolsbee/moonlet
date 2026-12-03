@@ -762,6 +762,7 @@ const reignBoost = (pl) => (reign.id === pl.id ? REIGN.multiplier[reign.stage] :
 const untouchable = (pl, now) => pl.piloting || isDiving(pl, now) || isProtected(pl, now);
 const inSprings = (p) => dist(p, lm.springs) <= PLACES.springs.radius;
 const eclipsed = () => timed !== null && timed.k === 'eclipse';
+const moonFoe = (id) => boss !== null && boss.state === 2 && boss.pilot !== id;
 
 function snapshot(now) {
   const p = [], c = [];
@@ -1117,7 +1118,7 @@ function nearestFoe(owner, p, range, now) {
       bestGap = gap;
     }
   }
-  if (boss && boss.state === 2 && dist(p, boss.p) < bestGap) best = boss;
+  if (moonFoe(owner.id) && dist(p, boss.p) < bestGap) best = boss;
   return best;
 }
 
@@ -1228,7 +1229,7 @@ function detonate(pod, owner, now) {
   for (const critter of critters.values()) {
     if (dist(pod.p, critter.p) <= radius) hurtCritter(critter, damage, owner);
   }
-  if (boss && boss.state === 2 && dist(pod.p, boss.p) <= radius + EVENTS.moon.radius) hurtBoss(damage, owner, now);
+  if (moonFoe(owner.id) && dist(pod.p, boss.p) <= radius + EVENTS.moon.radius) hurtBoss(damage, owner, now);
   for (const pl of players.values()) {
     if (pl === owner || pl.y >= SHELL_CEILING || dist(pod.p, pl.p) > radius) continue;
     hurtPlayer(pl, damage, owner, now);
@@ -1488,7 +1489,7 @@ function firstHit(shot, owner, from, to, now) {
       if (critters.get(critter.id) !== critter || critter.owner === shot.owner || !unseen(shot, critter)) continue;
       consider(firstTouch(shot, from, to, critter.p, shot.r + critter.def.radius, 0, critter.def.height), critter, 'critter');
     }
-    if (boss && boss.state === 2 && boss.pilot !== shot.owner && unseen(shot, boss)) {
+    if (moonFoe(shot.owner) && unseen(shot, boss)) {
       consider(firstTouch(shot, from, to, boss.p, shot.r + EVENTS.moon.radius, 0, 2 * EVENTS.moon.radius + 3), boss, 'boss');
     }
   }
@@ -1531,7 +1532,7 @@ function blast(pos, reach, damage, owner, now, powered, spared) {
     if (critter === spared || critter.owner === owner.id) continue;
     if (dist(pos, critter.p) < reach + critter.def.radius) leech(owner, hurtCritter(critter, damage, owner));
   }
-  if (boss && boss !== spared && boss.state === 2 && dist(pos, boss.p) < reach + EVENTS.moon.radius) {
+  if (boss !== spared && moonFoe(owner.id) && dist(pos, boss.p) < reach + EVENTS.moon.radius) {
     leech(owner, hurtBoss(damage, owner, now));
   }
   for (const pl of players.values()) {
