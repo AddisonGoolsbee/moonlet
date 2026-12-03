@@ -8,7 +8,8 @@ import {
   R, TICK_MS, JUMP_DODGE, PLAYER_RADIUS, LEVEL_CAP, EVOLVE_LEVELS, POPULATION, PROTECT_MS, RESPAWN_MS,
   DEATH_LEVEL_KEEP, RARITY_WEIGHTS, UNDERDOG, SHOT_CANCEL, REIGN, ASCEND, DEATH_SCORE_KEEP, STOMP_RADIUS, STOMP_FALLOFF, STOMP_HOP, SWIM, SPAWN_CLEARANCE, LUCKY, maxHpAt, xpNeed, xpTotal, bounty, sizeOf, paceOf, sunDirection, isNight, NODE_TYPES,
   CRITTERS, CRITTER_KEYS, ENRAGE, ABILITY, PLACES, EVENTS, SHOT_KIND, CLASSES, CLASS_KEYS, evolutionsOf,
-  classForLevel, CARDS, deriveStats, shotRange, shotPosition, shotAltitude, LAUNCH_FADE, MAX_ELEVATION, PLAYER_HEIGHT, GRAVITY, JUMP_COOLDOWN, AIR_DODGE, mulberry32, makeWorld, configureWorld,
+  classForLevel, CARDS, deriveStats, shotRange, shotPosition, shotAltitude, LAUNCH_FADE, MAX_ELEVATION, PLAYER_HEIGHT, JUMP_GRAVITY, GRAVITY, JUMP_COOLDOWN, AIR_DODGE, mulberry32, makeWorld, configureWorld,
+  FIRE_CEILING, NODE_PAD, WARP, arc, arcY, arcV, arcLeft, diveY,
 } from './shared/world.js';
 import { ROOM_CODE } from './shared/rooms.js';
 import { roomApi, enterRoom } from './rooms.js';
@@ -54,30 +55,28 @@ const SILENT_MS = 40000;
 const SNAPSHOT_TICKS = Math.round(100 / TICK_MS);
 const HAZARD_TICKS = Math.round(500 / TICK_MS);
 
-const MOVE_LIMIT = 8;
-const DASH_MOVE_LIMIT = 12;
-const MOVE_HZ = 6;
-const MOVE_BURST = 3;
+const MOVE_SLACK = 1.1;
+const MOVE_BURST_S = 0.35;
+const MOVE_BURST_MIN = 3;
+const WALK_STEP = 0.25;
+const WALK_REACH = 0.2;
 const SNAP_MS = 500;
-const ZIP_SLACK_MS = 1000;
 const GRAPPLE_SLACK = 1.5;
-const PILOT_MOVE_LIMIT = 14;
-const MIN_JUMP = -1;
 const DIVE_Y = -0.5;
-const DIVE_SLACK_S = 0.3;
-const MAX_JUMP = 40;
+const INTENT_SLACK_MS = 200;
+const LAND_SLACK_S = 0.25;
+const FIRE_CEILING_S = 0.2;
 const MAX_NAME = 14;
 const MAX_BOTS = 9;
 const NODE_CLEARANCE = 2;
 const LAND_MIN = -0.4;
 const ASSIST_MS = 15000;
 const ME_HP_MS = 250;
-const STOMP_ARM = 0.5;
 const STOMP_GAP_MS = 1000;
 const HOLE_REACH = 3;
 const HOLE_EXIT = 2.5;
-const LAVA_CEILING = 2;
-const SHELL_CEILING = 3;
+const LAVA_CEILING = 3.6;
+const SHELL_CEILING = 5.4;
 const HAZARD_S = HAZARD_TICKS * TICK_MS / 1000;
 
 const MAX_SHOTS = 3000;
@@ -166,7 +165,7 @@ for (const name of BOT_MIX_NAMES) if (!Object.hasOwn(BOT_TIERS, name)) throw new
 const BOT_MIX = Array.from({ length: SETTINGS ? SETTINGS.bots : MAX_BOTS }, (_, i) => BOT_MIX_NAMES[i % BOT_MIX_NAMES.length]);
 const BOT_RANGE = 40;
 const BOT_WATER_RANGE = 28;
-const BOT_FIRING_MS = 300;
+const FIRING_MS = 300;
 const BOT_DODGE_S = 0.6;
 const BOT_DODGE_MARGIN = 0.4;
 const BOT_CLEARANCE = 0.15;
@@ -195,7 +194,7 @@ const world = makeWorld(SEED);
 const lm = world.landmarks;
 const nodes = world.nodes.map((n) => ({
   id: n.id, type: n.type, def: NODE_TYPES[n.type], p: [n.x, n.y, n.z], hp: NODE_TYPES[n.type].hp, respawnAt: 0,
-  top: NODE_TYPES[n.type].height * n.scale, lucky: false, fuse: null,
+  top: NODE_TYPES[n.type].height * n.scale, solid: NODE_TYPES[n.type].radius * n.scale + NODE_PAD, lucky: false, fuse: null,
 }));
 const PLAIN_NODES = new Set(['boom', 'mega', 'obsidian', 'spire']);
 const rollLucky = (node) => !PLAIN_NODES.has(node.type) && Math.random() < LUCKY.chance;
@@ -501,10 +500,12 @@ function onMessage(conn, text) {
 }
 
 function onGeyser(pl, i, now) {
-  if (!Number.isInteger(i) || i < 0 || i >= lm.geysers.length || pl.dead || pl.piloting || now < geyserRest[i]) return;
-  if (dist(pl.p, lm.geysers[i]) > PLACES.geyser.radius + 2) return;
+  if (!Number.isInteger(i) || i < 0 || i >= lm.geysers.length) return;
+  if (pl.dead || pl.piloting || pl.zip || now < geyserRest[i] || dist(pl.p, lm.geysers[i]) > PLACES.geyser.radius + 2 || (pl.air && arcLeft(pl.air, now) > LAND_SLACK_S)) return tellAir(pl, now);
   geyserRest[i] = now + PLACES.geyser.rest * 1000;
   broadcast({ t: 'geyser', i, until: geyserRest[i], by: pl.id });
+  if (pl.diveUntil) surface(pl, now, false);
+  fly(pl, PLACES.geyser.launch, GRAVITY, now);
 }
 
 function onTour(conn, d) {
@@ -544,37 +545,68 @@ function join(conn, name, now) {
   broadcastRoster();
 }
 
+// d is [position, facing, intents, moving]. Intents are 1 jump, 2 dive, 4 slam, each sent once when the client starts it.
 function onMove(pl, d, now) {
-  if (pl.dead || !Array.isArray(d) || d.length !== 8 || !d.every((v) => Number.isFinite(v))) return;
+  if (pl.dead || !Array.isArray(d) || d.length !== 8 || !d.every((v) => Number.isFinite(v)) || !Number.isInteger(d[6]) || d[6] < 0 || d[6] > 7) return;
   const p = unit([d[0], d[1], d[2]]);
   const f = p && tangent(p, [d[3], d[4], d[5]]);
   if (!f) return;
-  const limit = pl.piloting === 'moon' ? MOVE_LIMIT * ASCEND.speed : pl.piloting ? PILOT_MOVE_LIMIT : now < pl.dashUntil ? DASH_MOVE_LIMIT : MOVE_LIMIT;
-  const gap = dist(p, pl.p);
-  pl.stride = Math.min(limit * MOVE_BURST, pl.stride + ((now - pl.strideAt) / 1000) * limit * MOVE_HZ);
+  const was = pl.p;
+  if (pl.zip || stepTo(pl, p, now)) {
+    pl.f = tangent(pl.p, f) ?? pl.f;
+    pl.mv = d[7] === 0 ? 0 : 1;
+  }
+  if (d[6] & 1) hop(pl, was, now);
+  if (d[6] & 4) slam(pl, now);
+  if (d[6] & 2) dive(pl, was, now);
+}
+
+const adrenal = (pl) => pl.stats.adrenaline > 0 && pl.hp < ABILITY.adrenaline.below * pl.maxHp;
+const firingPace = (pl, now) => (now - pl.firedAt < FIRING_MS ? 1 - (1 - pl.stats.fireSlow) * (pl.stats.ramp ? pl.heat : 1) : 1);
+
+function paceNow(pl, now) {
+  const { stats } = pl;
+  const run = stats.moveSpeed * paceOf(paceSize(pl)) * slowed(pl, now) * (stats.charge > 0 ? 1 + ABILITY.charge.run : 1) * (adrenal(pl) ? ABILITY.adrenaline.run : 1);
+  const stride = (pl.diveUntil ? SWIM.diveSpeed : !pl.piloting && swimming(pl) ? SWIM.speed : 1) * firingPace(pl, now);
+  const pace = pl.piloting === 'moon' ? ASCEND.speed : pl.piloting ? EVENTS.ship.speed : now < pl.dashUntil ? ABILITY.dash.speed : stride;
+  return run * (pace + (timedIs('blackhole') && !pl.piloting ? stride * EVENTS.blackhole.pull * holeStrength() : 0));
+}
+
+function stepTo(pl, p, now) {
+  const rate = paceNow(pl, now) * MOVE_SLACK, cap = Math.max(MOVE_BURST_MIN, rate * MOVE_BURST_S);
+  pl.stride = Math.min(Math.max(pl.stride, cap), pl.stride + ((now - pl.strideAt) / 1000) * rate);
   pl.strideAt = now;
-  if (!zipping(pl, p, now)) {
-    if (gap > limit || gap > pl.stride) return snapBack(pl, now);
-    pl.stride -= gap;
+  const path = dist(p, pl.p) <= pl.stride ? trace(pl.p, p, pl.stride) : -1;
+  if (path < 0) {
+    snapBack(pl, now);
+    return false;
   }
+  pl.stride -= path;
   pl.p = p;
-  pl.f = f;
-  pl.y = Math.min(MAX_JUMP, Math.max(MIN_JUMP, d[6]));
-  pl.mv = d[7] === 0 ? 0 : 1;
-  const under = pl.y < DIVE_Y && swimming(pl);
-  if (under && !pl.under) {
-    pl.diveAt = now;
-    pl.diveOk = now - pl.surfacedAt >= SWIM.diveCooldown * 1000;
-  } else if (!under && pl.under && pl.diveOk) {
-    pl.surfacedAt = now;
+  return true;
+}
+
+// Walks from a toward b sliding around solid nodes the way the client does, and returns the length walked, or -1 if b is out of reach within `most`.
+function trace(a, b, most) {
+  let p = a, len = 0;
+  for (let i = Math.ceil((2 * most) / WALK_STEP) + 2; i > 0; i--) {
+    const gap = dist(p, b), dir = gap > 1e-6 && tangent(p, [b[0] - p[0], b[1] - p[1], b[2] - p[2]]);
+    if (!dir) break;
+    const q = slide(advance(p, dir, Math.min(gap, WALK_STEP) / R));
+    len += dist(p, q);
+    p = q;
+    if (len > most) return -1;
   }
-  pl.under = under;
-  if (pl.y > STOMP_ARM) {
-    pl.airborne = true;
-  } else if (pl.y === 0 && pl.airborne) {
-    pl.airborne = false;
-    stomp(pl, now);
+  return dist(p, b) <= WALK_REACH ? len : -1;
+}
+
+function slide(p) {
+  for (const node of nodeGrid[cellOf(p)]) {
+    if (node.hp <= 0 || dist(p, node.p) >= node.solid) continue;
+    const away = tangent(node.p, p);
+    if (away) p = advance(node.p, away, node.solid / R);
   }
+  return p;
 }
 
 function snapBack(pl, now) {
@@ -583,7 +615,84 @@ function snapBack(pl, now) {
   send(pl.conn, { t: 'pos', p: pl.p.map(r4) });
 }
 
-const zipping = (pl, p, now) => now < pl.zipUntil && dist(p, pl.zip.to) <= dist(pl.zip.from, pl.zip.to) + MOVE_LIMIT;
+function tellAir(pl, now) {
+  if (!pl.conn) return;
+  const flying = pl.air && now >= pl.air.t;
+  send(pl.conn, { t: 'air', a: flying ? [r4(pl.y), r4(arcV(pl.air, now)), pl.air.k] : null, dive: pl.diveUntil ? Math.round(pl.diveUntil - now) : 0 });
+}
+
+const wetAt = (p) => heightAt(p) < SWIM.depth + sea;
+
+function fly(pl, v, k, at, y = 0) {
+  pl.air = arc(y, v, k, at, timedIs('gravity'));
+}
+
+function land(pl, now, at = now) {
+  pl.air = null;
+  pl.y = 0;
+  pl.landAt = at;
+  stomp(pl, now);
+}
+
+function hop(pl, was, now) {
+  const dry = !swimming(pl) || !wetAt(was);
+  if (!pl.dead && !pl.piloting && !pl.zip && !pl.diveUntil && !pl.air && dry && now - pl.landAt >= JUMP_COOLDOWN * 1000 - INTENT_SLACK_MS) return fly(pl, pl.stats.jump, JUMP_GRAVITY, now);
+  tellAir(pl, now);
+}
+
+function slam(pl, now) {
+  if (!pl.dead && !pl.piloting && pl.stats.pound > 0 && pl.air && now >= pl.air.t) return fly(pl, -ABILITY.pound.slam, pl.air.k, now, Math.max(0, arcY(pl.air, now)));
+  tellAir(pl, now);
+}
+
+function dive(pl, was, now) {
+  const wet = swimming(pl) || wetAt(was);
+  if (!pl.dead && !pl.piloting && !pl.zip && !pl.diveUntil && wet && now - pl.surfacedAt >= SWIM.diveCooldown * 1000 - INTENT_SLACK_MS) {
+    Object.assign(pl, { air: null, diveAt: now, diveUntil: now + SWIM.diveTime * 1000 });
+    return;
+  }
+  tellAir(pl, now);
+}
+
+function surface(pl, now, pop) {
+  Object.assign(pl, { diveUntil: 0, under: false, surfacedAt: now, y: 0 });
+  if (pop) fly(pl, SWIM.pop, GRAVITY, now);
+}
+
+function fall(pl, now) {
+  if (!pl.air || now < pl.air.t) return;
+  const low = timedIs('gravity');
+  if (pl.air.g !== pl.air.k * (low ? EVENTS.gravity.scale : 1)) pl.air = arc(arcY(pl.air, now), arcV(pl.air, now), pl.air.k, now, low);
+  pl.y = Math.max(0, arcY(pl.air, now));
+  if (pl.y === 0 && arcV(pl.air, now) <= 0) land(pl, now, now + arcLeft(pl.air, now) * 1000);
+}
+
+function bodyTick(pl, now) {
+  if (pl.zip) {
+    if (!zipStep(pl, now)) return;
+    const end = pl.zip.until;
+    pl.p = pl.zip.to;
+    pl.zip = null;
+    return land(pl, now, Math.min(now, end));
+  }
+  if (pl.diveUntil) {
+    if (now < pl.diveUntil && swimming(pl)) {
+      pl.y = diveY(now - pl.diveAt);
+      pl.under = pl.y < DIVE_Y;
+      return;
+    }
+    surface(pl, Math.min(now, pl.diveUntil), true);
+  }
+  fall(pl, now);
+}
+
+function relocate(pl, p, now) {
+  pl.p = p;
+  pl.zip = null;
+  if (pl.diveUntil) surface(pl, now, false);
+  pl.y = 0;
+  fly(pl, WARP.hop, GRAVITY, now + WARP.pop * 1000);
+}
 
 function onFire(pl, d, e, c, now, h) {
   if (!Array.isArray(d) || d.length !== 3 || !d.every((v) => Number.isFinite(v)) || !Number.isFinite(e)) return;
@@ -667,7 +776,7 @@ function flushMe(now) {
   }
 }
 
-const swimming = (pl) => heightAt(pl.p) < SWIM.depth + sea;
+const swimming = (pl) => wetAt(pl.p);
 const isGiant = (pl) => timed !== null && timed.k === 'giant' && timed.target === pl.id;
 const paceSize = (pl) => sizeOf(pl.level) * (pl.id === reign.id ? 1 + REIGN.giant * reign.stage : 1);
 const sizeFor = (pl) => sizeOf(pl.level) * (pl.id === reign.id ? 1 + REIGN.giant * reign.stage : 1) * (isGiant(pl) ? EVENTS.giant.scale : 1);
@@ -675,7 +784,7 @@ const marked = (pl) => timed !== null && (timed.k === 'giant' || timed.k === 'po
 const canAscend = (pl) => !moonFreeAt && pl.id === reign.id && reign.stage >= REIGN.stages && !pl.piloting && !pl.dead && !marked(pl) && !(boss && boss.pilot);
 const rushing = () => timed !== null && timed.k === 'rush';
 const regrowAt = (node, now) => now + (rushing() ? RUSH_REGROW_MS : node.def.respawn * 1000);
-const isDiving = (pl, now) => pl.under && pl.diveOk && !pl.dead && now - pl.diveAt <= (SWIM.diveTime + DIVE_SLACK_S) * 1000;
+const isDiving = (pl) => pl.under && !pl.dead;
 const isProtected = (pl, now) => !pl.dead && now < pl.protectedUntil;
 const shielded = (pl, now) => !pl.dead && now < pl.shieldUntil;
 const reignBoost = (pl) => (reign.id === pl.id ? REIGN.multiplier[reign.stage] : 1);
@@ -738,7 +847,10 @@ function place(pl, now) {
   pl.f = tangent(pl.p, Math.abs(pl.p[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]);
   pl.y = 0;
   pl.mv = 0;
-  pl.airborne = false;
+  pl.air = null;
+  pl.diveUntil = 0;
+  pl.under = false;
+  pl.landAt = -Infinity;
   pl.hits = [];
   pl.hp = pl.maxHp;
   pl.dead = false;
@@ -747,7 +859,6 @@ function place(pl, now) {
   pl.slowUntil = 0;
   pl.shieldUntil = 0;
   pl.zip = null;
-  pl.zipUntil = 0;
   pl.stasisUntil = 0;
   pl.chilled = false;
   pl.protectedUntil = now + PROTECT_MS;
@@ -760,11 +871,11 @@ function addPlayer(name, conn, now) {
     id: nextPlayerId++, name, hue: Math.floor(Math.random() * 360), conn, bot: null,
     cls: 'sprout', evo: null, level: 1, xp: 0, score: 0, radius: PLAYER_RADIUS, tall: PLAYER_HEIGHT, cards: [], stats,
     maxHp: maxHpAt(stats, 1), hp: maxHpAt(stats, 1), offer: null, pending: [],
-    p: null, f: null, y: 0, mv: 0, airborne: false, dead: false, protectedUntil: 0, respawnAt: 0, hits: [],
+    p: null, f: null, y: 0, mv: 0, air: null, landAt: -Infinity, dead: false, protectedUntil: 0, respawnAt: 0, hits: [],
     fireAt: 0, firedAt: 0, heat: 0, volleys: 0, lastHurt: -Infinity, lastStomp: -Infinity,
-    zip: null, zipUntil: 0, stasisUntil: 0, chilled: false, dashUntil: 0, actAt: 0, warpAt: 0,
-    stars: 0, drones: [], burn: null, slowBy: 0, slowUntil: 0, shieldUntil: 0, dashing: false, vel: [0, 0, 0], was: null, frozen: false, dealt: 0, kos: 0, at10: 0, at20: 0, under: false, diveOk: false, diveAt: 0, surfacedAt: -Infinity, piloting: false,
-    meDirty: false, hpDirty: false, meAt: 0, stride: MOVE_LIMIT, strideAt: now, snapAt: 0,
+    zip: null, stasisUntil: 0, chilled: false, dashUntil: 0, actAt: 0, warpAt: 0,
+    stars: 0, drones: [], burn: null, slowBy: 0, slowUntil: 0, shieldUntil: 0, dashing: false, vel: [0, 0, 0], was: null, frozen: false, dealt: 0, kos: 0, at10: 0, at20: 0, under: false, diveAt: 0, diveUntil: 0, surfacedAt: -Infinity, piloting: false,
+    meDirty: false, hpDirty: false, meAt: 0, stride: MOVE_BURST_MIN, strideAt: now, snapAt: 0,
   };
   place(pl, now);
   players.set(pl.id, pl);
@@ -1112,7 +1223,8 @@ function act(pl, now, at) {
     if (!to || dist(pl.p, to) > ABILITY.grapple.range + GRAPPLE_SLACK || heightAt(to) < SWIM.depth + sea) return;
     const until = now + ABILITY.grapple.time * 1000;
     pl.zip = { from: pl.p, to, at: now, until };
-    pl.zipUntil = until + ZIP_SLACK_MS;
+    pl.air = null;
+    if (pl.diveUntil) surface(pl, now, false);
     broadcast({ t: 'zip', id: pl.id, to: to.map(r4), ms: ABILITY.grapple.time * 1000 });
     cd = ABILITY.grapple.cooldown;
   } else if (stats.stasis > 0) {
@@ -1136,7 +1248,7 @@ function warp(pl, now) {
   const exit = lm.holes[1 - i], dir = tangent(exit, pl.f);
   if (!dir) return;
   pl.warpAt = now + PLACES.hole.cooldown * 1000;
-  pl.p = advance(exit, dir, HOLE_EXIT / R);
+  relocate(pl, advance(exit, dir, HOLE_EXIT / R), now);
   pl.f = tangent(pl.p, dir);
   broadcast({ t: 'warp', id: pl.id, p: pl.p.map(r4) });
 }
@@ -1225,6 +1337,7 @@ function fire(pl, aim, e, now, c, spin) {
   if (pl.piloting) return strikeFromOrbit(pl, aim, now);
   const flat = Math.cos(e), held = stats.charge > 0 ? c : 0;
   if (inSprings(pl.p) || swimming(pl) || now < pl.fireAt - FIRE_SLACK_MS + held * ABILITY.charge.time * 1000) return;
+  if (pl.air && Math.min(pl.y, arcY(pl.air, now + FIRE_CEILING_S * 1000)) >= FIRE_CEILING) return;
   if (stats.ramp > 0) {
     const idle = now - pl.firedAt;
     if (!spin || idle > RAMP_RESET_MS) pl.heat = 0;
@@ -1288,7 +1401,10 @@ function burst(shot, target, origin, travelled) {
 function shove(target, push, n) {
   const dir = tangent(target.p, push);
   if (!dir || (target.def && target.def.speed === 0)) return;
-  if (target.conn) return send(target.conn, { t: 'push', d: dir.map(r4), n });
+  if (target.conn) {
+    target.stride += n;
+    return send(target.conn, { t: 'push', d: dir.map(r4), n });
+  }
   const to = advance(target.p, dir, n / R);
   if (!onLand(to)) return;
   target.p = to;
@@ -1954,11 +2070,12 @@ function critterTick(critter, now, dt) {
   critter.f = tangent(critter.p, step.dir);
 }
 
+const holeStrength = () => Math.max(0, Math.min(1, (EVENTS.blackhole.duration - timed.left) / EVENTS.blackhole.grow, timed.left / EVENTS.blackhole.grow));
+
 function holePull(p, speed, dt) {
-  const cfg = EVENTS.blackhole, toward = tangent(p, timed.p);
+  const toward = tangent(p, timed.p);
   if (!toward) return p;
-  const strength = Math.max(0, Math.min(1, (cfg.duration - timed.left) / cfg.grow, timed.left / cfg.grow));
-  return advance(p, toward, Math.min(dist(p, timed.p), speed * cfg.pull * strength * dt) / R);
+  return advance(p, toward, Math.min(dist(p, timed.p), speed * EVENTS.blackhole.pull * holeStrength() * dt) / R);
 }
 
 function drawIn(critter, now, dt) {
@@ -2702,7 +2819,7 @@ function tickShuffle(now, dt) {
   const shift = 1 + Math.floor(Math.random() * (movers.length - 1));
   const order = shuffled(movers);
   order.forEach((pl, i) => {
-    pl.p = spots[movers.indexOf(order[(i + shift) % order.length])];
+    relocate(pl, spots[movers.indexOf(order[(i + shift) % order.length])], now);
     pl.warpAt = now + PLACES.hole.cooldown * 1000;
   });
   for (const pl of order) broadcast({ t: 'swap', id: pl.id, p: pl.p.map(r4) });
@@ -2762,7 +2879,7 @@ function addBot(now, brain = HOUSE_BRAIN, skill = BOT_SKILL) {
   const free = BOT_NAMES.filter((name) => !used.has(name));
   const bot = addPlayer(uniqueName(pickOne(free.length ? free : BOT_NAMES)), null, now);
   bot.bot = {
-    walker: newWalker(), vy: 0, jumpAt: 0, diving: 0, brain, skill,
+    walker: newWalker(), diving: 0, brain, skill,
     mind: new Uint8Array(N_HEADS), thinkIn: Math.random() * skill.react, slots: Array(SLOTS).fill(null), focus: null, incoming: null,
     rew: 0, step: -1, kos: 0, deaths: 0,
   };
@@ -2818,13 +2935,12 @@ const grudge = (bot, pl, now) => bot.hits.some((hit) => hit.by === pl.id && now 
 const fairGame = (bot, pl, now) => (pl.level >= Math.max(BOT_FAIR_LEVEL, bot.level - BOT_FAIR_GAP) || grudge(bot, pl, now) ? 1 : -REWARD.bully);
 const targetable = (pl, now) => !pl.dead && !untouchable(pl, now);
 const botLive = (thing, now) => (thing.def ? thing.hp > 0 : targetable(thing, now));
-const botCanJump = (bot, now) => bot.y === 0 && bot.bot.vy === 0 && !bot.bot.diving && now >= bot.bot.jumpAt;
+const botCanJump = (bot, now) => bot.y === 0 && !bot.air && !bot.bot.diving && now - bot.landAt >= JUMP_COOLDOWN * 1000;
 const botCanDive = (bot, now) => swimming(bot) && !bot.bot.diving && now - bot.surfacedAt >= SWIM.diveCooldown * 1000;
-const botClears = (bot, threat) => bot.stats.jump * threat.tau - (GRAVITY * threat.tau * threat.tau) / 2 > threat.alt + threat.r + BOT_CLEARANCE;
+const botClears = (bot, threat) => bot.stats.jump * threat.tau - (JUMP_GRAVITY * threat.tau * threat.tau) / 2 > threat.alt + threat.r + BOT_CLEARANCE;
 const critterPower = (def) => Math.max(def.touch, def.shoot?.damage ?? 0, def.fuse?.damage ?? 0, def.charge?.damage ?? 0);
 const runSpeed = (pl, now) => pl.stats.moveSpeed * paceOf(paceSize(pl)) * slowed(pl, now) * (swimming(pl) ? SWIM.speed : 1);
-const botStride = (bot, now) => runSpeed(bot, now)
-  * (now - bot.firedAt < BOT_FIRING_MS ? 1 - (1 - bot.stats.fireSlow) * (bot.stats.ramp ? bot.heat : 1) : 1);
+const botStride = (bot, now) => runSpeed(bot, now) * firingPace(bot, now);
 
 // The bot's body: what it can sense and how an order turns into movement, jumps and shots. Every choice comes from its brain.
 
@@ -3222,18 +3338,6 @@ function botAim(bot, target) {
   return line && { line, e };
 }
 
-function botAir(bot, now, dt) {
-  const s = bot.bot;
-  if (s.diving || (s.vy === 0 && bot.y === 0)) return;
-  bot.y += s.vy * dt;
-  s.vy -= GRAVITY * dt;
-  if (bot.y > 0) return;
-  bot.y = 0;
-  s.vy = 0;
-  s.jumpAt = now + JUMP_COOLDOWN * 1000;
-  stomp(bot, now);
-}
-
 function botDive(bot, now, wanted) {
   const s = bot.bot;
   if (s.diving) {
@@ -3244,8 +3348,7 @@ function botDive(bot, now, wanted) {
   }
   if (!wanted || !botCanDive(bot, now)) return;
   s.diving = now + SWIM.diveTime * 1000;
-  s.vy = 0;
-  Object.assign(bot, { y: SWIM.diveDepth, under: true, diveOk: true, diveAt: now });
+  Object.assign(bot, { y: SWIM.diveDepth, under: true, air: null });
 }
 
 const GRAPPLE_REACH = [0.95, 0.7, 0.45];
@@ -3265,16 +3368,19 @@ function botAct(bot, now) {
   if (bot.stats.grapple === 0) return act(bot, now);
   const spot = grappleSpot(bot);
   if (spot) act(bot, now, spot);
-  if (bot.zip) bot.bot.vy = 0;
+}
+
+function zipStep(pl, now) {
+  const { zip } = pl, t = Math.min(1, (now - zip.at) / (zip.until - zip.at)), line = tangent(zip.from, zip.to);
+  pl.p = line ? advance(zip.from, line, (t * dist(zip.from, zip.to)) / R) : zip.to;
+  pl.y = 4 * ABILITY.grapple.height * t * (1 - t);
+  pl.mv = 1;
+  return t >= 1;
 }
 
 function botZip(bot, now) {
-  const { zip } = bot, t = Math.min(1, (now - zip.at) / (zip.until - zip.at)), line = tangent(zip.from, zip.to);
-  bot.p = line ? advance(zip.from, line, (t * dist(zip.from, zip.to)) / R) : zip.to;
-  bot.y = 4 * ABILITY.grapple.height * t * (1 - t);
-  bot.mv = 1;
-  if (t < 1) return;
-  bot.p = pushOutOfNodes(zip.to, BOT_BODY);
+  if (!zipStep(bot, now)) return;
+  bot.p = pushOutOfNodes(bot.zip.to, BOT_BODY);
   bot.y = 0;
   bot.zip = null;
 }
@@ -3285,7 +3391,7 @@ function botBody(bot, now, dt) {
     botZip(bot, now);
   } else {
     botDive(bot, now, order.dive);
-    if (order.jump && botCanJump(bot, now)) s.vy = bot.stats.jump;
+    if (order.jump && botCanJump(bot, now)) fly(bot, bot.stats.jump, JUMP_GRAVITY, now);
     if (order.act) botAct(bot, now);
     if (!bot.zip) botMove(bot, order.heading, dt, now, order.allowed);
   }
@@ -3313,7 +3419,7 @@ function mindOrder(bot, now) {
 function botTick(bot, now, dt) {
   const s = bot.bot;
   if (timedIs('blackhole') && !bot.piloting) bot.p = pushOutOfNodes(holePull(bot.p, botStride(bot, now), dt), BOT_BODY);
-  if (!bot.zip) botAir(bot, now, dt);
+  if (!bot.zip && !s.diving) fall(bot, now);
   if (canAscend(bot)) ascend(bot, now);
   if (bot.piloting === 'moon') act(bot, now);
   if (bot.evo) evolve(bot, pickOne(bot.evo));
@@ -3333,12 +3439,13 @@ function simulate(now, dt) {
   for (const pl of players.values()) {
     if (pl.dead && pl.bot && now >= pl.respawnAt) {
       respawn(pl, now);
-      Object.assign(pl.bot, { vy: 0, diving: 0, thinkIn: 0 });
+      Object.assign(pl.bot, { diving: 0, thinkIn: 0 });
       pl.bot.mind.fill(0);
     }
     regenerate(pl, now, dt);
     if (pl.burn && !pl.dead) smoulder(pl, dt, (owner, n) => hurtPlayer(pl, n, owner, now));
     if (pl.dead) continue;
+    if (!pl.bot) bodyTick(pl, now);
     trackMotion(pl, dt);
     if (pl.bot && (CLI || conns.size)) botTick(pl, now, dt);
     if (pl.dashing && now >= pl.dashUntil) {

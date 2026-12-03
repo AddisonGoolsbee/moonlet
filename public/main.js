@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {
   R, LEVEL_CAP, makeWorld, NODE_TYPES, CRITTER_KEYS, EVENTS, SHOT_KIND, BASE_STATS, CARD_BY_ID, CLASSES, PLACES, ABILITY, GRAVITY, SHOT_ALT,
   DEATH_LEVEL_KEEP, RESPAWN_MS, AIR_DODGE, PLAYER_HEIGHT, PLAYER_RADIUS, SWIM, CRITTERS, LAUNCH_FADE, MAX_ELEVATION, PROTECT_MS, JUMP_COOLDOWN, REIGN, ASCEND, sizeOf, paceOf, cardText, shotRange, shotAltitude, sunDirection, configureWorld,
+  JUMP_GRAVITY, FIRE_CEILING, NODE_PAD, WARP, arc, arcY, arcV, diveY,
 } from '../shared/world.js';
 import { ROOM_CODE } from '../shared/rooms.js';
 import { toonMaterial, buildNodeGeometries, buildCritterGeometries, buildPlaceGeometries, Avatar, MoonBoss } from './models.js';
@@ -770,6 +771,8 @@ const me = {
   c: new THREE.Vector3(0, 0, 1),
   y: 0,
   vy: 0,
+  air: null,
+  intent: 0,
   pitch: 0.5,
   dist: 20,
   camDist: 20,
@@ -2082,8 +2085,7 @@ const handlers = {
       tangentize(me.f, me.p);
       tangentize(me.c, me.p);
       me.dead = false;
-      me.y = 7;
-      me.vy = 0;
+      takeOff(0, GRAVITY, performance.now(), 7);
       hud.hideDeath();
       play('respawn');
       const mine = avatars.get(me.id);
@@ -2210,6 +2212,17 @@ const handlers = {
   },
   act(m) {
     me.abilityAt = performance.now() + m.cd * 1000;
+  },
+  air(m) {
+    const now = performance.now();
+    Object.assign(me, { pounding: false, landAt: now });
+    if (m.dive) {
+      Object.assign(me, { diving: true, diveStart: now - (SWIM.diveTime * 1000 - m.dive), diveUntil: now + m.dive, air: null });
+      return;
+    }
+    if (me.diving) Object.assign(me, { diving: false, diveAt: now + SWIM.diveCooldown * 1000 });
+    if (m.a) takeOff(m.a[1], m.a[2], now, m.a[0]);
+    else Object.assign(me, { air: null, y: 0, vy: 0 });
   },
   pos(m) {
     if (me.warp || me.dead) return;
@@ -2477,8 +2490,9 @@ function press(code, repeat) {
   const e = { code, repeat };
   if (!e.repeat && e.code in PICK_KEYS) pick(PICK_KEYS[e.code]);
   if (!e.repeat && (e.code === 'ShiftLeft' || e.code === 'ShiftRight')) ability(performance.now());
-  if (!e.repeat && e.code === 'Space' && me.stats.pound && me.y > 0.6 && !me.pounding && !me.pilot) {
-    me.vy = -ABILITY.pound.slam;
+  if (!e.repeat && e.code === 'Space' && me.stats.pound && me.air && me.y > 0.6 && !me.pounding && !me.pilot) {
+    takeOff(-ABILITY.pound.slam, me.air.k, performance.now(), me.y);
+    me.intent |= 4;
     me.pounding = true;
     play('jump', 0.8);
   }
@@ -2659,7 +2673,7 @@ function stepTo(dir, ang) {
   nextP.copy(me.p).multiplyScalar(Math.cos(ang)).addScaledVector(dir, Math.sin(ang)).normalize();
   for (const v of nodeViews) {
     if (v.hp <= 0) continue;
-    const rad = (v.type.radius * v.scale + 0.3) / R;
+    const rad = (v.type.radius * v.scale + NODE_PAD) / R;
     tmpA.copy(nextP).sub(v.dir);
     const len = tmpA.length();
     if (len < rad && len > 1e-7) nextP.copy(v.dir).addScaledVector(tmpA, rad / len).normalize();
@@ -2695,7 +2709,9 @@ function grappleTarget(out) {
 function startZip(to, now) {
   me.zip = { from: me.p.clone(), to: to.clone(), at: now, ms: ABILITY.grapple.time * 1000 };
   me.push = null;
+  me.air = null;
   me.vy = 0;
+  if (me.diving) Object.assign(me, { diving: false, diveAt: now + SWIM.diveCooldown * 1000 });
   zips.set(me.id, { to: to.clone(), at: now, ms: me.zip.ms });
 }
 
@@ -2705,6 +2721,7 @@ function zipStep(now) {
   if (angle > 1e-6) me.p.copy(me.zip.from).applyAxisAngle(tmpA, angle * t).normalize();
   me.y = 4 * ABILITY.grapple.height * t * (1 - t);
   me.vy = 0;
+  me.air = null;
   me.moving = true;
   if (t < 1) return;
   me.p.copy(me.zip.to);
@@ -2760,7 +2777,7 @@ function updateChill() {
 }
 
 function resetMotion() {
-  Object.assign(me, { zip: null, push: null, charge: 0, pounding: false, diving: false, dashUntil: 0, slowUntil: 0, warp: 0, warpTo: null });
+  Object.assign(me, { air: null, intent: 0, zip: null, push: null, charge: 0, pounding: false, diving: false, dashUntil: 0, slowUntil: 0, warp: 0, warpTo: null });
   veil.style.opacity = '0';
   mouseFire = false;
 }
@@ -2811,14 +2828,13 @@ function updateWarp(dt) {
       me.warp = 0;
       me.y = 0;
       veil.style.opacity = '0';
-    } else if (me.warpT >= 0.65 && me.warpTo) {
+    } else if (me.warpT >= WARP.pop && me.warpTo) {
       me.p.copy(me.warpTo);
       tangentize(me.f, me.p);
       tangentize(me.c, me.p);
       me.warp = 2;
       me.warpT = 0;
-      me.y = 0.01;
-      me.vy = 10;
+      takeOff(WARP.hop, GRAVITY, performance.now());
       veil.style.opacity = '0';
       burst(tmpA.copy(me.p).multiplyScalar(R + ground(me.p) + 1.5), me.p, '#a26bff', 30, 8, 1.3);
       ringEffect(me.p, R + ground(me.p) + 0.4, 0.4, 4, 0.5, '#a26bff', false);
@@ -2826,9 +2842,25 @@ function updateWarp(dt) {
     }
     return;
   }
-  me.vy -= GRAVITY * dt;
-  me.y = Math.max(0, me.y + me.vy * dt);
+  airStep(performance.now());
   if (me.warpT >= 0.5) me.warp = 0;
+}
+
+function takeOff(v, k, now, y = 0) {
+  me.air = arc(y, v, k, now, eventOn('gravity'));
+  me.y = y;
+  me.vy = v;
+}
+
+function airStep(now) {
+  if (!me.air) return;
+  const low = eventOn('gravity');
+  if (me.air.g !== me.air.k * (low ? EVENTS.gravity.scale : 1)) me.air = arc(arcY(me.air, now), arcV(me.air, now), me.air.k, now, low);
+  me.y = Math.max(0, arcY(me.air, now));
+  me.vy = arcV(me.air, now);
+  if (me.y > 0 || me.vy > 0) return;
+  me.vy = 0;
+  me.air = null;
 }
 
 function updateMe(dt, now) {
@@ -2857,23 +2889,21 @@ function updateMe(dt, now) {
     }
     if (me.swimming && keys.has('Space') && !me.diving && now >= me.diveAt) {
       me.diving = true;
-      me.diveStart = now;
+      me.diveStart = performance.now();
+      me.air = null;
+      me.intent |= 2;
       burst(tmpA.copy(me.p).multiplyScalar(R + 0.2), me.p, '#dff4ff', 12, 5);
       play('dive');
-      me.diveUntil = now + SWIM.diveTime * 1000;
+      me.diveUntil = me.diveStart + SWIM.diveTime * 1000;
     }
     if (me.diving && (!me.swimming || now >= me.diveUntil)) me.diving = false;
     if (me.ascend && !me.pilot) hud.setPrompt('G', 'Become the Moon');
     else if (me.swimming && !me.diving && now >= me.diveAt) hud.setPrompt('Space', 'Dive');
     else hud.clearPrompt();
     if (wasDiving && !me.diving) me.diveAt = now + SWIM.diveCooldown * 1000;
-    if (me.diving) {
-      const t = (now - me.diveStart) / 280;
-      me.y = t < 1 ? Math.sin(t * Math.PI) * 0.6 : Math.max(SWIM.diveDepth, Math.min(0, me.y) - dt * 7);
-    } else if (wasDiving) {
-      me.y = 0;
-      me.vy = 5.5;
-    } else if (me.y < 0) me.y = 0;
+    if (me.diving) me.y = diveY(Math.max(0, now - me.diveStart));
+    else if (wasDiving) takeOff(SWIM.pop, GRAVITY, now);
+    else if (me.y < 0) me.y = 0;
     const iz = dashing ? 1 : clamp((keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0) + touch.z, -1, 1);
     const ix = dashing ? 0 : clamp((keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0) + touch.x, -1, 1);
     const slow = now < me.slowUntil ? 1 - me.slowBy : 1;
@@ -2911,18 +2941,20 @@ function updateMe(dt, now) {
       ringEffect(me.p, R + ground(me.p) + 0.25, 0.6, 5, 0.4, '#ffd84a', false);
       burst(tmpA.copy(me.p).multiplyScalar(R + ground(me.p) + 0.3), me.p, '#c9b784', 22, 7);
     }
-    if (keys.has('Space') && me.y === 0 && !me.swimming && !me.pilot && now - me.landAt > JUMP_COOLDOWN * 1000) {
-      me.vy = me.stats.jump;
-      play('jump', 0.6);
-    }
-    const spout = me.y === 0 && !me.pilot ? places.geysers.findIndex((g) => serverNow() >= g.until && inPlace(g.dir, PLACES.geyser.radius)) : -1;
+    // Flights the server mirrors start on the clock the message leaves on, so a stalled frame cannot put the prediction ahead of the server.
+    const grounded = me.y === 0 && !me.air && !me.diving && !me.zip && !me.pilot;
+    const spout = grounded ? places.geysers.findIndex((g) => serverNow() >= g.until && inPlace(g.dir, PLACES.geyser.radius)) : -1;
     if (spout >= 0) {
       const g = places.geysers[spout];
       g.until = serverNow() + PLACES.geyser.rest * 1000;
       eruptGeyser(g, now);
-      me.vy = PLACES.geyser.launch;
+      takeOff(PLACES.geyser.launch, GRAVITY, performance.now());
       send({ t: 'geyser', i: spout });
       play('geyser');
+    } else if (keys.has('Space') && grounded && !me.swimming && now - me.landAt > JUMP_COOLDOWN * 1000) {
+      takeOff(me.stats.jump, JUMP_GRAVITY, performance.now());
+      me.intent |= 1;
+      play('jump', 0.6);
     }
     if (!me.toldHole && places.holes.some((h) => inPlace(h, 9))) {
       me.toldHole = true;
@@ -2955,7 +2987,7 @@ function updateMe(dt, now) {
     if (me.stats.ramp && held && now - me.lastFire < 500) me.heat = Math.min(1, me.heat + dt / ABILITY.ramp.time);
     else if (!held || now - me.lastFire > 600) me.heat = 0;
     const rate = (moonPilot() ? ASCEND.volley.rate : me.pilot ? EVENTS.ship.strikeRate : me.stats.fireRate * (me.stats.ramp ? 1 + (me.stats.ramp - 1) * me.heat : 1)) * 0.97;
-    const ready = !soaking && !me.swimming && me.y < 4 && now - me.lastFire >= 1000 / rate;
+    const ready = !soaking && !me.swimming && me.y < FIRE_CEILING && now - me.lastFire >= 1000 / rate;
     const charging = me.stats.charge === 1 && !me.pilot && mouseFire && ready;
     if (charging) me.charge = Math.min(1, me.charge + dt / ABILITY.charge.time);
     const release = me.charge > 0 && !mouseFire;
@@ -2971,11 +3003,7 @@ function updateMe(dt, now) {
       me.shake = Math.max(me.shake, 0.18);
     }
   }
-  if (!me.zip && (me.y > 0 || me.vy > 0)) {
-    me.vy -= GRAVITY * (eventOn('gravity') ? EVENTS.gravity.scale : 1) * dt;
-    me.y = Math.max(0, me.y + me.vy * dt);
-    if (me.y === 0) me.vy = 0;
-  }
+  if (!me.zip && !me.diving) airStep(now);
 }
 
 function updateAvatars(dt) {
@@ -3198,10 +3226,11 @@ function updateSky(dt) {
 
 let lastSend = 0;
 function sendPosition(now) {
-  if (!me.playing || me.dead || me.warp === 1 || now - lastSend < 66) return;
+  if (!me.playing || me.dead || me.warp === 1 || (now - lastSend < 66 && !me.intent)) return;
   lastSend = now;
   const r = (v) => Math.round(v * 10000) / 10000;
-  send({ t: 'm', d: [r(me.p.x), r(me.p.y), r(me.p.z), r(me.f.x), r(me.f.y), r(me.f.z), r(me.y), me.moving ? 1 : 0] });
+  send({ t: 'm', d: [r(me.p.x), r(me.p.y), r(me.p.z), r(me.f.x), r(me.f.y), r(me.f.z), me.intent, me.moving ? 1 : 0] });
+  me.intent = 0;
 }
 
 function abilityState(now) {

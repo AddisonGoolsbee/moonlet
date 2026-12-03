@@ -1432,7 +1432,7 @@ export class Avatar {
     this.phase += dt * 13 * pace;
     this.walk += ((moving ? 1 : 0) - this.walk) * ease;
     this.gait += (pace - this.gait) * ease;
-    this.air += ((airborne ? 1 : 0) - this.air) * ease;
+    this.air += ((airborne ? 1 : 0) - this.air) * (1 - Math.exp(-dt * 24));
     this.rush += ((dash ? 1 : 0) - this.rush) * ease;
     this.wet += ((swim ? 1 : 0) - this.wet) * ease;
     this.deep += ((dive ? 1 : 0) - this.deep) * ease;
@@ -1457,14 +1457,16 @@ export class Avatar {
       this.wasAir = airborne;
       this.airTime = 0;
       if (airborne) {
-        const launch = clamp(vy / 8, 0.4, 1.4);
-        s.squash.v += 10 * launch;
-        s.whip.v += 12 * launch;
-        s.pack.v += 6 * launch;
-        s.nod.v -= 5 * launch;
+        const launch = clamp(vy / 16, 0.4, 1.4);
+        s.squash.x = Math.min(s.squash.x, -0.24);
+        s.squash.v += 26 * launch;
+        s.whip.v += 14 * launch;
+        s.pack.v += 7 * launch;
+        s.nod.v -= 6 * launch;
       } else {
-        const impact = clamp(this.fall / 9, 0.35, 1.5);
-        s.squash.v -= 13 * impact;
+        const impact = clamp(this.fall / 18, 0.35, 1.5);
+        s.squash.x = Math.min(s.squash.x, -0.12);
+        s.squash.v -= 20 * impact;
         s.whip.v += 16 * impact;
         s.nod.v += 10 * impact;
         s.pack.v -= 11 * impact;
@@ -1516,9 +1518,9 @@ export class Avatar {
     const lean = Math.max(this.rush * 0.75, this.wet * 0.9, this.deep * 1.45);
 
     const crouch = happy && leap === 0 ? -0.32 : 0;
-    const rising = clamp(vy / 8, -1, 1);
-    const apex = Math.exp(-vy * vy * 0.25);
-    const soar = airborne ? clamp(Math.abs(vy) * 0.03, 0, 0.26) - 0.08 * apex : 0;
+    const rising = clamp(vy / 14, -1, 1);
+    const apex = Math.exp(-vy * vy * 0.05);
+    const soar = airborne ? clamp(Math.abs(vy) * 0.018, 0, 0.3) - 0.08 * apex : 0;
     settle(s.squash, crouch + soar + leap * 0.2 - (winding ? 0.06 : 0), 300, 14, h);
     settle(s.kick, winding ? -0.2 : 0, 220, 16, h);
     settle(s.punch, winding ? -0.35 : 0, 420, 16, h);
@@ -1554,7 +1556,7 @@ export class Avatar {
     this.rise.position.x = Math.sin(t * 55) * 0.012 * this.charged * this.charged;
     this.rise.rotation.set(lean + s.pitch.x - s.kick.x * 0.35 - this.charged * 0.28 - this.air * 0.16 * rising, s.yaw.x, stride * 0.14 + s.wobble.x);
 
-    const reach = clamp(-vy / 7, 0, 1);
+    const reach = clamp(-vy / 14, 0, 1);
     const tuck = this.air * (1.1 * (1 - reach) + 0.25 * reach);
     const kick = lerp(lerp(stride - tuck - this.air * 0.18 * (1 - reach), 0.25 + 0.5 * Math.sin(t * 11), this.wet), 0.25 * Math.sin(t * 14), this.deep);
     this.legL.rotation.x = kick;

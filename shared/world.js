@@ -4,7 +4,7 @@ export let R = 54;
 export const SEA_FLOOR = -1.6;
 export const TICK_MS = 50;
 export const SHOT_ALT = 1.0;
-export const JUMP_DODGE = 1.1;
+export const JUMP_DODGE = 1.8;
 export const PLAYER_RADIUS = 0.7;
 export const LEVEL_CAP = 30;
 export const EVOLVE_LEVELS = [10, 20];
@@ -34,6 +34,10 @@ export const RARITY_WEIGHTS = [0.7, 0.24, 0.06];
 export const RARITY_NAMES = ['common', 'uncommon', 'rare'];
 export let DAY_SECONDS = 360;
 export const GRAVITY = 22;
+export const JUMP_GRAVITY = 60.8;
+export const FIRE_CEILING = 7;
+export const NODE_PAD = 0.3;
+export const WARP = { pop: 0.65, hop: 10 };
 export const JUMP_COOLDOWN = 1.2;
 export const AIR_DODGE = 0.25;
 export const STOMP_RADIUS = 4.5;
@@ -42,7 +46,7 @@ export const STOMP_HOP = 0.6;
 export const MAX_ELEVATION = 1.45;
 export const PLAYER_HEIGHT = 1.9;
 export const LAUNCH_FADE = 8;
-export const SWIM = { depth: -0.02, speed: 0.6, diveSpeed: 0.35, diveTime: 2, diveCooldown: 3, diveDepth: -1 };
+export const SWIM = { depth: -0.02, speed: 0.6, diveSpeed: 0.35, diveTime: 2, diveCooldown: 3, diveDepth: -1, hop: 0.6, hopMs: 280, sink: 7, pop: 5.5 };
 export const LUCKY = { chance: 0.06, xp: 5 };
 
 export const xpNeed = (level) => Math.round(36 * Math.pow(1.13, level - 1));
@@ -56,6 +60,16 @@ export const bounty = (score, multiplier) => Math.round(20 + score * Math.min(1,
 export const maxHpAt = (stats, level) => Math.round(stats.maxHp * (1 + 0.025 * (level - 1)));
 export const sizeOf = (level) => 1 + 0.03 * (level - 1);
 export const paceOf = (size) => 1.45 / size;
+
+// A vertical flight that started at ms `t` from height `y` with speed `v`, falling at `k` (scaled down in low gravity).
+export const arc = (y, v, k, t, low) => ({ y, v, k, g: k * (low ? EVENTS.gravity.scale : 1), t });
+export const arcY = (a, t) => {
+  const s = (t - a.t) / 1000;
+  return a.y + s * (a.v - (a.g * s) / 2);
+};
+export const arcV = (a, t) => a.v - (a.g * (t - a.t)) / 1000;
+export const arcLeft = (a, t) => (a.v + Math.sqrt(a.v * a.v + 2 * a.g * Math.max(0, a.y))) / a.g - (t - a.t) / 1000;
+export const diveY = (ms) => (ms < SWIM.hopMs ? Math.sin((ms / SWIM.hopMs) * Math.PI) * SWIM.hop : Math.max(SWIM.diveDepth, ((SWIM.hopMs - ms) / 1000) * SWIM.sink));
 
 export function sunDirection(ms, out) {
   const a = (ms / 1000) * ((Math.PI * 2) / DAY_SECONDS), len = Math.sqrt(1.09);
@@ -155,7 +169,7 @@ export const SHOT_KIND = { normal: 0, shell: 1, boss: 2, critter: 3, boulder: 4,
 
 export const BASE_STATS = {
   damage: 22, fireRate: 2.4, shotSpeed: 28, range: 23, shotRadius: 0.38, pierce: 0, barrels: 1, rear: 0, split: 0, blast: 0,
-  maxHp: 200, regenDelay: 20, regenRate: 0.15, moveSpeed: 7.5, jump: 7.5, view: 1,
+  maxHp: 200, regenDelay: 20, regenRate: 0.15, moveSpeed: 7.5, jump: 16.7, view: 1,
   stomp: 0, stompBoost: 1, fragile: 1, pound: 0, execute: 0, adrenaline: 0, lifesteal: 0, xpGain: 1, resist: 0, crit: 0, keep: 0, overcharge: 0,
   reflect: 0, prism: 0, stasis: 0, charge: 0, burn: 0, slow: 0, knock: 0,
   spread: 0, ring: 0, ramp: 0, fireSlow: 1, dash: 0, drones: 0, raise: 0, goo: 0, turrets: 0, lob: 0, splash: 0, lap: 0, grapple: 0, boulder: 0,
