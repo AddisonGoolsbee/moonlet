@@ -1060,18 +1060,18 @@ function nearestNode(p, range) {
 }
 
 function droneTick(pl, now, dt) {
-  if (pl.piloting || inSprings(pl.p)) return;
-  const { stats } = pl;
+  if (pl.piloting || inSprings(pl.p) || swimming(pl)) return;
+  const cfg = ABILITY.drone;
   for (let i = 0; i < pl.drones.length; i++) {
     pl.drones[i] -= dt;
     if (pl.drones[i] > 0) continue;
-    pl.drones[i] += ABILITY.drone.every;
-    const mark = nearestFoe(pl, pl.p, ABILITY.drone.range, now) ?? nearestNode(pl.p, ABILITY.drone.range);
+    pl.drones[i] += cfg.every;
+    const mark = nearestFoe(pl, pl.p, cfg.range, now) ?? nearestNode(pl.p, cfg.range);
     const aim = mark && tangent(pl.p, mark.p);
     if (!aim || shots.size >= MAX_SHOTS) continue;
     const shot = launch(pl.p, aim, SHOT_LEAD, {
-      owner: pl.id, sp: r2(stats.shotSpeed), rg: ABILITY.drone.range + 4, r: r3(stats.shotRadius), t0: now,
-      kind: SHOT_KIND.normal, flags: 0, damage: stats.damage * ABILITY.drone.damage, pierce: 0, splash: 0,
+      owner: pl.id, sp: cfg.speed, rg: cfg.range + 4, r: cfg.radius, t0: now,
+      kind: SHOT_KIND.ember, flags: 0, damage: cfg.damage * (1 + cfg.perLevel * (pl.level - 1)), pierce: 0, splash: 0,
     });
     broadcast({ t: 'sh', s: [shotView(shot)] });
   }
@@ -1280,6 +1280,14 @@ function shove(target, push, n) {
   if (target.was) target.was = to;
 }
 
+function scorch(owner, target, dealt) {
+  if (target.hp <= 0 || dealt <= 0) return;
+  const each = (dealt * ABILITY.drone.burn) / ABILITY.burn.ticks;
+  if (!target.burn || target.burn.each * target.burn.left < each * ABILITY.burn.ticks) {
+    target.burn = { by: owner.id, each, left: ABILITY.burn.ticks, in: ABILITY.burn.seconds / ABILITY.burn.ticks };
+  }
+}
+
 function afflict(owner, target, dealt, push, now) {
   const { burn, slow, knock } = owner.stats;
   if (target.hp <= 0 || dealt <= 0) return;
@@ -1375,8 +1383,11 @@ function collideWorld(shot, owner, pos, travelled, alt, now) {
     if (critter.owner === shot.owner || !level(shot, alt, 0, critter.def.height)) continue;
     if (!touches(pos, critter.p, shot.r + critter.def.radius) || !unseen(shot, critter)) continue;
     const dealt = hurtCritter(critter, shot.damage, owner);
-    leech(owner, dealt);
-    afflict(owner, critter, dealt, carry(shot.p0, shot.d, travelled / R), now);
+    if (shot.kind === SHOT_KIND.ember) scorch(owner, critter, dealt);
+    else {
+      leech(owner, dealt);
+      afflict(owner, critter, dealt, carry(shot.p0, shot.d, travelled / R), now);
+    }
     if (strike(shot, critter, pos, travelled, owner, now)) return true;
   }
   const moon = boss;
@@ -1396,7 +1407,8 @@ function collide(shot, owner, pos, travelled, now) {
     if (!level(shot, alt, pl.y, pl.y + pl.tall) || !touches(pos, pl.p, shot.r + pl.radius) || !unseen(shot, pl)) continue;
     if (shielded(pl, now)) return deflect(shot, pl, pos, travelled, now);
     const dealt = hurtPlayer(pl, shot.damage, owner, now, shot.flags);
-    if (shot.owner > 0) {
+    if (shot.kind === SHOT_KIND.ember) scorch(owner, pl, dealt);
+    else if (shot.owner > 0) {
       leech(owner, dealt);
       afflict(owner, pl, dealt, carry(shot.p0, shot.d, travelled / R), now);
     }
