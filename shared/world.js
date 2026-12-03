@@ -28,7 +28,8 @@ export const RARITY_WEIGHTS = [0.7, 0.24, 0.06];
 export const RARITY_NAMES = ['common', 'uncommon', 'rare'];
 export const DAY_SECONDS = 360;
 export const GRAVITY = 22;
-export const JUMP_COOLDOWN = 0.45;
+export const JUMP_COOLDOWN = 1.2;
+export const AIR_DODGE = 0.25;
 export const STOMP_RADIUS = 4.5;
 export const STOMP_FALLOFF = 0.6;
 export const STOMP_HOP = 0.6;
@@ -47,7 +48,8 @@ export const xpTotal = (level) => {
 export const BOUNTY_SHARE = 0.4;
 export const bounty = (score, multiplier) => Math.round(20 + score * Math.min(1, BOUNTY_SHARE * multiplier));
 export const maxHpAt = (stats, level) => Math.round(stats.maxHp * (1 + 0.025 * (level - 1)));
-export const sizeOf = (level) => 1 + 0.02 * (level - 1);
+export const sizeOf = (level) => 1 + 0.03 * (level - 1);
+export const paceOf = (size) => 1 / Math.sqrt(size);
 
 export function sunDirection(ms, out) {
   const a = (ms / 1000) * ((Math.PI * 2) / DAY_SECONDS), len = Math.sqrt(1.09);
@@ -109,7 +111,7 @@ export const PLACES = {
   volcano: { radius: 14, crater: 3.2, height: 9, lavaDps: 100, obsidian: 9 },
   springs: { radius: 5.5, heal: 14 },
   hole: { radius: 1.4, mound: 6, cooldown: 4 },
-  geyser: { radius: 1.3, launch: 27, count: 6, cooldown: 10 },
+  geyser: { radius: 1.3, launch: 27, count: 6, rest: 5 },
 };
 
 export const EVENTS = {

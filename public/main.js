@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   R, makeWorld, NODE_TYPES, CRITTER_KEYS, EVENTS, SHOT_KIND, BASE_STATS, CARD_BY_ID, CLASSES, PLACES, ABILITY, GRAVITY, SHOT_ALT,
-  DEATH_LEVEL_KEEP, SWIM, CRITTERS, LAUNCH_FADE, MAX_ELEVATION, PROTECT_MS, JUMP_COOLDOWN, REIGN, ASCEND, sizeOf, cardText, shotRange, shotAltitude, sunDirection,
+  DEATH_LEVEL_KEEP, SWIM, CRITTERS, LAUNCH_FADE, MAX_ELEVATION, PROTECT_MS, JUMP_COOLDOWN, REIGN, ASCEND, sizeOf, paceOf, cardText, shotRange, shotAltitude, sunDirection,
 } from '/shared/world.js';
 import { toonMaterial, buildNodeGeometries, buildCritterGeometries, buildPlaceGeometries, Avatar, MoonBoss } from './models.js';
 import { hud } from './hud.js';
@@ -377,7 +377,9 @@ function updateNodes(dt) {
 }
 
 let placeGeos = null;
-const places = { holes: [], geysers: [], zones: new Map(), swirl: [], steamAt: 0 };
+const places = { holes: [], geysers: [], zones: new Map(), swirl: [], steamAt: 0, sprayAt: 0 };
+const sprayGeo = new THREE.CylinderGeometry(0.16, 0.3, 1, 10, 1, true).translate(0, 0.5, 0);
+const sprayMaterial = new THREE.MeshBasicMaterial({ color: '#a8ecff', transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide });
 
 const swirlMaterial = new THREE.ShaderMaterial({
   transparent: true,
@@ -446,8 +448,9 @@ function buildPlaces() {
   }
   for (const p of L.geysers) {
     const dir = vec(p);
-    places.geysers.push(dir);
     placeOn(new THREE.Mesh(geos.geyser, propMaterial), dir, -0.05);
+    const spray = placeOn(new THREE.Mesh(sprayGeo, sprayMaterial), dir, 0.68);
+    places.geysers.push({ dir, spray, until: 0, blast: -Infinity, h: 0 });
   }
 }
 
@@ -473,10 +476,36 @@ function addZone(z) {
   places.zones.set(z.id, { dir, r: z.r, until: z.until, mesh: flatDisc(dir, z.r, R + ground(dir) + 0.22, '#ff5a1f', 0.4) });
 }
 
+function updateGeysers(now, server) {
+  const dt = Math.min(0.1, (now - places.sprayAt) / 1000);
+  places.sprayAt = now;
+  const t = now / 1000;
+  places.geysers.forEach((g, i) => {
+    const blasting = now - g.blast < 700;
+    const flowing = server >= g.until;
+    const target = blasting ? 11 : flowing ? 2.3 + 0.35 * Math.sin(t * 9 + i) + 0.2 * Math.sin(t * 23 + i * 2) : 0;
+    g.h += (target - g.h) * (1 - Math.exp(-dt * (blasting ? 30 : flowing ? 6 : 4)));
+    g.spray.visible = g.h > 0.03;
+    if (!g.spray.visible) return;
+    const wide = (blasting ? 1.6 : 1) * (1 + 0.1 * Math.sin(t * 13 + i));
+    g.spray.scale.set(wide, g.h, wide);
+    if (!me.playing || me.p.distanceTo(g.dir) * R > 45) return;
+    const top = tmpA.copy(g.dir).multiplyScalar(R + world.height(g.dir.x, g.dir.y, g.dir.z) + 0.68 + g.h);
+    if (blasting) burst(top, g.dir, Math.random() < 0.5 ? '#bff3ff' : '#ffffff', 4, 7, 0.8);
+    else if (Math.random() < dt * 14) burst(top, g.dir, Math.random() < 0.6 ? '#bff3ff' : '#ffffff', 1, 2.6, 0.6);
+  });
+}
+
+function eruptGeyser(g, now) {
+  g.blast = now;
+  burst(tmpA.copy(g.dir).multiplyScalar(R + world.height(g.dir.x, g.dir.y, g.dir.z) + 0.8), g.dir, '#bff3ff', 30, 10);
+}
+
 function updatePlaces(now) {
   const t = now / 1000;
   swirlMaterial.uniforms.uTime.value = t;
   const server = serverNow();
+  updateGeysers(now, server);
   for (const [id, z] of places.zones) {
     if (server < z.until) {
       if (Math.random() < 0.35) {
@@ -494,8 +523,6 @@ function updatePlaces(now) {
   for (const v of luckyNodes) {
     if (Math.random() < 0.25 && me.p.distanceTo(v.dir) * R < 55) burst(tmpB.copy(v.pos).addScaledVector(v.dir, 1 + Math.random() * 2), v.dir, '#ffe066', 1, 1.8, 0.8);
   }
-  const g = places.geysers[Math.floor(Math.random() * places.geysers.length)];
-  burst(tmpA.copy(g).multiplyScalar(R + world.height(g.x, g.y, g.z) + 0.8), g, '#ffffff', 3, 5);
   tmpA.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(0.16).add(places.springs).normalize();
   burst(tmpB.copy(tmpA).multiplyScalar(R + 0.3), tmpA, '#e8fffb', 1, 1.6);
   const hole = places.holes[Math.floor(Math.random() * 2)];
@@ -592,7 +619,6 @@ const me = {
   abilityAt: 0,
   dashUntil: 0,
   warpAt: 0,
-  geyserAt: 0,
   auto: false,
   healing: false,
   ascend: false,
@@ -1369,6 +1395,7 @@ const handlers = {
     applyCritters(m.critters);
     applyBoss(m.boss);
     for (const z of m.zones) addZone(z);
+    m.geysers.forEach((until, i) => { places.geysers[i].until = until; });
     if (m.ev) setTimed(m.ev.k, m.ev.name, m.ev.until);
     const auto = params.get('name');
     if (auto) send({ t: 'join', name: auto });
@@ -1506,6 +1533,13 @@ const handlers = {
     }
     Object.assign(reign, { id: m.id, stage: m.stage, mine });
     hud.setReign({ name: m.name, stage: m.stage, into: m.into, step: m.step, moonIn: m.moonIn, multiplier: REIGN.multiplier[m.stage], mine });
+  },
+  geyser(m) {
+    const g = places.geysers[m.i];
+    g.until = m.until;
+    if (m.by === me.id) return;
+    eruptGeyser(g, performance.now());
+    play('geyser', nearness(g.dir));
   },
   pod(m) {
     addMeteor({ id: `pod${podId++}`, p: m.p, at: m.at, pod: 1 });
@@ -1839,7 +1873,7 @@ function updateMe(dt, now) {
       const pace = (now < me.slowUntil ? 1 - me.slowBy : 1) * (moonPilot() ? ASCEND.speed : me.pilot ? EVENTS.ship.speed : dashing ? ABILITY.dash.speed
         : (me.diving ? SWIM.diveSpeed : me.swimming ? SWIM.speed : 1) * (firing ? me.stats.fireSlow : 1));
       me.pace = pace;
-      stepTo(moveDir, (me.stats.moveSpeed * pace * dt) / R);
+      stepTo(moveDir, (me.stats.moveSpeed * paceOf(avatars.get(me.id)?.size ?? 1) * pace * dt) / R);
       me.moving = true;
     }
     if (me.push) {
@@ -1857,10 +1891,13 @@ function updateMe(dt, now) {
       me.vy = me.stats.jump;
       play('jump', 0.6);
     }
-    if (me.y === 0 && !me.pilot && now > me.geyserAt && places.geysers.some((g) => inPlace(g, PLACES.geyser.radius))) {
-      me.geyserAt = now + PLACES.geyser.cooldown * 1000;
+    const spout = me.y === 0 && !me.pilot ? places.geysers.findIndex((g) => serverNow() >= g.until && inPlace(g.dir, PLACES.geyser.radius)) : -1;
+    if (spout >= 0) {
+      const g = places.geysers[spout];
+      g.until = serverNow() + PLACES.geyser.rest * 1000;
+      eruptGeyser(g, now);
       me.vy = PLACES.geyser.launch;
-      burst(tmpA.copy(me.p).multiplyScalar(R + ground(me.p) + 0.5), me.p, '#ffffff', 26, 9);
+      send({ t: 'geyser', i: spout });
       play('geyser');
     }
     if (!me.toldHole && places.holes.some((h) => inPlace(h, 9))) {

@@ -4,9 +4,9 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import {
   R, TICK_MS, JUMP_DODGE, PLAYER_RADIUS, LEVEL_CAP, EVOLVE_LEVELS, POPULATION, PROTECT_MS, RESPAWN_MS,
-  DEATH_LEVEL_KEEP, RARITY_WEIGHTS, UNDERDOG, SHOT_CANCEL, REIGN, ASCEND, DEATH_SCORE_KEEP, STOMP_RADIUS, STOMP_FALLOFF, STOMP_HOP, SWIM, SPAWN_CLEARANCE, LUCKY, maxHpAt, xpNeed, xpTotal, bounty, sizeOf, sunDirection, isNight, NODE_TYPES,
+  DEATH_LEVEL_KEEP, RARITY_WEIGHTS, UNDERDOG, SHOT_CANCEL, REIGN, ASCEND, DEATH_SCORE_KEEP, STOMP_RADIUS, STOMP_FALLOFF, STOMP_HOP, SWIM, SPAWN_CLEARANCE, LUCKY, maxHpAt, xpNeed, xpTotal, bounty, sizeOf, paceOf, sunDirection, isNight, NODE_TYPES,
   CRITTERS, CRITTER_KEYS, ENRAGE, ABILITY, PLACES, EVENTS, SHOT_KIND, CLASSES, CLASS_KEYS, evolutionsOf,
-  classForLevel, CARDS, deriveStats, shotRange, shotPosition, shotAltitude, LAUNCH_FADE, MAX_ELEVATION, PLAYER_HEIGHT, GRAVITY, JUMP_COOLDOWN, mulberry32, makeWorld,
+  classForLevel, CARDS, deriveStats, shotRange, shotPosition, shotAltitude, LAUNCH_FADE, MAX_ELEVATION, PLAYER_HEIGHT, GRAVITY, JUMP_COOLDOWN, AIR_DODGE, mulberry32, makeWorld,
 } from './shared/world.js';
 
 const ROOT = import.meta.dirname;
@@ -188,6 +188,7 @@ let sea = 0;
 let goldenId = 0;
 let boss = null;
 let moonFreeAt = 0;
+const geyserRest = lm.geysers.map(() => 0);
 let ship = null;
 let nextPlayerId = 1;
 let nextShotId = 1;
@@ -538,7 +539,15 @@ function onMessage(conn, text) {
     case 'act': return act(pl, now);
     case 'warp': return warp(pl, now);
     case 'ascend': return ascend(pl, now);
+    case 'geyser': return onGeyser(pl, msg.i, now);
   }
+}
+
+function onGeyser(pl, i, now) {
+  if (!Number.isInteger(i) || i < 0 || i >= lm.geysers.length || pl.dead || pl.piloting || now < geyserRest[i]) return;
+  if (dist(pl.p, lm.geysers[i]) > PLACES.geyser.radius + 2) return;
+  geyserRest[i] = now + PLACES.geyser.rest * 1000;
+  broadcast({ t: 'geyser', i, until: geyserRest[i], by: pl.id });
 }
 
 function cleanName(name) {
@@ -639,6 +648,7 @@ function helloMessage() {
     critters: [...critters.values()].map(critterView),
     boss: bossView(),
     zones: [...zones.values()].map(zoneView),
+    geysers: geyserRest,
     ev: timed && { k: timed.k, name: timed.name, p: timed.p, until: Math.round(now + timed.left * 1000) },
   };
 }
@@ -1343,7 +1353,7 @@ function collide(shot, owner, pos, travelled, now) {
   const alt = altitudeOf(shot, travelled);
   if (shot.owner > 0 && collideWorld(shot, owner, pos, travelled, alt, now)) return;
   for (const pl of players.values()) {
-    if (pl === owner || pl.dead || untouchable(pl, now)) continue;
+    if (pl === owner || pl.dead || untouchable(pl, now) || pl.y > AIR_DODGE) continue;
     const guard = shielded(pl, now);
     if (guard && pl.stats.dome > 0 && touches(pos, pl.p, pl.stats.dome)) return endShot(shot, travelled, 1);
     if (!level(shot, alt, pl.y, pl.y + pl.tall) || !touches(pos, pl.p, shot.r + pl.radius) || !unseen(shot, pl)) continue;
@@ -2351,7 +2361,7 @@ function botMove(bot, dir, dt, now, swim) {
   const heading = escape ? tangent(bot.p, escape) : s.evade ?? dir;
   const dry = (pos) => swim || afloat || heightAt(pos) >= SWIM.depth + sea;
   const allowed = escape ? dry : (pos) => dry(pos) && !dangerAt(pos, bot);
-  const speed = bot.stats.moveSpeed * (now < bot.dashUntil ? ABILITY.dash.speed : 1)
+  const speed = bot.stats.moveSpeed * paceOf(sizeFor(bot)) * (now < bot.dashUntil ? ABILITY.dash.speed : 1)
     * (now - bot.firedAt < BOT_FIRING_MS ? bot.stats.fireSlow : 1) * slowed(bot, now) * (afloat ? SWIM.speed : 1);
   const step = heading && walk(s.walker, bot.p, heading, (speed * dt) / R, dt, allowed);
   bot.mv = step ? 1 : 0;
@@ -2498,7 +2508,7 @@ function botEngage(bot, target, now, dt) {
   if (duel && stats.turrets > 0) act(bot, now);
   if (stomper && bot.y === 0 && s.vy === 0 && now >= s.jumpAt) {
     const air = (2 * stats.jump) / GRAVITY;
-    if (gap - stats.moveSpeed * air * 0.8 <= STOMP_RADIUS - 1 && now + air * 1000 - bot.lastStomp >= STOMP_GAP_MS) s.vy = stats.jump;
+    if (gap - stats.moveSpeed * paceOf(sizeFor(bot)) * air * 0.8 <= STOMP_RADIUS - 1 && now + air * 1000 - bot.lastStomp >= STOMP_GAP_MS) s.vy = stats.jump;
   }
   const rushing = now < bot.dashUntil || (stomper && bot.y > 0);
   if (rushing) s.evade = null;
