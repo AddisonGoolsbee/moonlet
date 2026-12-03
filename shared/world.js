@@ -294,52 +294,9 @@ function ringPoint(center, radius, angle) {
   return [0, 1, 2].map((i) => center[i] * c + (u[i] * ca + v[i] * sa) * s);
 }
 
-const SEAS = { cols: 720, rows: 360, minArea: 150, floor: 0.05, shore: 0.3 };
-
-function seaMask(raw) {
-  const { cols, rows, minArea } = SEAS, n = cols * rows;
-  const cell = ((2 * Math.PI * R) / cols) * ((Math.PI * R) / rows);
-  const wet = new Uint8Array(n), area = new Float64Array(rows);
-  for (let j = 0; j < rows; j++) {
-    const lat = Math.PI * ((j + 0.5) / rows - 0.5), c = Math.cos(lat), y = Math.sin(lat);
-    area[j] = cell * c;
-    for (let i = 0; i < cols; i++) {
-      const lon = (2 * Math.PI * (i + 0.5)) / cols;
-      wet[j * cols + i] = raw(c * Math.cos(lon), y, c * Math.sin(lon)) < 0 ? 1 : 0;
-    }
-  }
-  const around = (k) => {
-    const j = (k / cols) | 0, i = k % cols, flip = j * cols + ((i + cols / 2) % cols);
-    return [j * cols + ((i + 1) % cols), j * cols + ((i + cols - 1) % cols), j > 0 ? k - cols : flip, j < rows - 1 ? k + cols : flip];
-  };
-  const seen = new Uint8Array(n), mask = new Uint8Array(n);
-  for (let s = 0; s < n; s++) {
-    if (!wet[s] || seen[s]) continue;
-    const body = [s];
-    let size = 0;
-    seen[s] = 1;
-    for (let b = 0; b < body.length; b++) {
-      size += area[(body[b] / cols) | 0];
-      for (const k of around(body[b])) if (wet[k] && !seen[k]) { seen[k] = 1; body.push(k); }
-    }
-    if (size < minArea) continue;
-    for (const k of body) {
-      mask[k] = 1;
-      for (const a of around(k)) mask[a] = 1;
-    }
-  }
-  return (x, y, z) => {
-    const u = ((Math.atan2(z, x) / (2 * Math.PI) + 1) % 1) * cols - 0.5;
-    const v = Math.min(rows - 1, Math.max(0, (Math.asin(Math.max(-1, Math.min(1, y))) / Math.PI + 0.5) * rows - 0.5));
-    const i0 = Math.floor(u), j0 = Math.floor(v), fu = u - i0, fv = v - j0, j1 = Math.min(rows - 1, j0 + 1);
-    const at = (j, i) => mask[j * cols + ((i + cols) % cols)];
-    return (at(j0, i0) * (1 - fu) + at(j0, i0 + 1) * fu) * (1 - fv) + (at(j1, i0) * (1 - fu) + at(j1, i0 + 1) * fu) * fv;
-  };
-}
-
 export function makeWorld(seed) {
   const terrain = createNoise3D(alea(seed)), moisture = createNoise3D(alea(seed + 101));
-  const raw = (x, y, z) => fbm(terrain, x * 2.3, y * 2.3, z * 2.3, 4) * 6.1 + 0.7;
+  const base = (x, y, z) => fbm(terrain, x * 2.3, y * 2.3, z * 2.3, 4) * 6.1 + 0.9;
 
   const rng = mulberry32(seed * 7919 + 13);
   const randomUnit = () => {
@@ -357,18 +314,19 @@ export function makeWorld(seed) {
       }
     }
   };
-  const volcano = place(55, (p) => raw(p[0], p[1], p[2]) > 0.5);
-  const springs = place(45, (p) => raw(p[0], p[1], p[2]) > 0.3);
+  const volcano = place(55, (p) => base(p[0], p[1], p[2]) > 0.5);
+  const springs = place(45, (p) => base(p[0], p[1], p[2]) > 0.3);
   const holeA = place(40, (p) => placed.every((q) => units([-p[0], -p[1], -p[2]], q) >= 40));
   const holeB = [-holeA[0], -holeA[1], -holeA[2]];
   placed.push(holeB);
   const geysers = [];
-  for (let i = 0; i < PLACES.geyser.count; i++) geysers.push(place(24, (p) => raw(p[0], p[1], p[2]) > 0.4));
+  for (let i = 0; i < PLACES.geyser.count; i++) geysers.push(place(24, (p) => base(p[0], p[1], p[2]) > 0.4));
   const sentinels = [0, 1, 2, 3].map((i) => ringPoint(crown, PLACES.crown.sentinelRing, (i * Math.PI) / 2 + Math.PI / 4));
   const landmarks = { crown, volcano, springs, holes: [holeA, holeB], geysers, sentinels };
 
-  const sculpt = (x, y, z, h) => {
+  const height = (x, y, z) => {
     const p = [x, y, z];
+    let h = base(x, y, z);
     let d = units(p, crown);
     if (d < 17) h += (2.4 - h) * ramp(17, 12, d);
     d = units(p, volcano);
@@ -383,16 +341,6 @@ export function makeWorld(seed) {
       if (d < PLACES.hole.mound) h += (1.6 - h) * ramp(PLACES.hole.mound, 3.5, d) - 1.3 * ramp(1.8, 0.4, d);
     }
     return Math.max(SEA_FLOOR, h);
-  };
-  const sea = seaMask((x, y, z) => sculpt(x, y, z, raw(x, y, z)));
-  const height = (x, y, z) => {
-    let h = raw(x, y, z);
-    const { floor, shore } = SEAS;
-    if (h < shore) {
-      const dry = floor + (shore - floor) * Math.exp((h - shore) / (shore - floor));
-      h = dry + (h - dry) * sea(x, y, z);
-    }
-    return sculpt(x, y, z, h);
   };
 
   const biome = (x, y, z, h) => {
