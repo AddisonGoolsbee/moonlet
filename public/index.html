@@ -88,8 +88,9 @@
   <div id="floaters" class="floaters"></div>
   <div id="fog" class="fog" style="display: none"></div>
   <div id="touch" class="touch" style="display: none">
-    <div id="stick" class="stick"><div id="stick-knob" class="stick__knob"></div></div>
-    <button id="touch-ability" class="touch__btn touch__btn--ability" type="button">Ability</button>
+    <div id="stick-move" class="stick stick--move"><div class="stick__knob"></div></div>
+    <div id="stick-aim" class="stick stick--aim"><div class="stick__knob"></div></div>
+    <button id="touch-ability" class="touch__btn touch__btn--ability" type="button" hidden>Ability</button>
     <button id="touch-jump" class="touch__btn touch__btn--jump" type="button">Jump</button>
   </div>
   <div class="rotate"><p>Turn your phone sideways to play</p></div>
@@ -158,7 +159,7 @@
         <p class="status"><i class="status__dot"></i><span id="status"></span></p>
       </form>
 
-      <p class="touch-help panel">Left thumb moves. Right thumb aims and fires. Tap Jump and Ability.</p>
+      <p class="touch-help panel">Left stick moves. Right stick aims and fires.</p>
       <ul class="keys panel">
         <li>
           <span class="keys__caps"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>

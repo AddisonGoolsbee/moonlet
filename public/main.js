@@ -1824,6 +1824,9 @@ function capturePointer() {
 
 hud.onPlay((name) => {
   sound.unlock();
+  if (touch.on && document.fullscreenEnabled && !document.fullscreenElement) {
+    document.documentElement.requestFullscreen().then(() => screen.orientation.lock('landscape')).catch(() => {});
+  }
   if (!me.playing) send({ t: 'join', name });
 });
 hud.onPick(pick);
@@ -1856,10 +1859,26 @@ function press(code, repeat) {
   keys.add(e.code);
 }
 
-const touch = { on: coarse, move: null, look: null, x: 0, z: 0 };
-const touchEl = document.getElementById('touch'), stick = document.getElementById('stick'), knob = document.getElementById('stick-knob');
+const touch = { on: coarse, move: null, look: null, x: 0, z: 0, turn: 0, tilt: 0 };
+const touchEl = document.getElementById('touch'), moveStick = document.getElementById('stick-move'), aimStick = document.getElementById('stick-aim');
 const jumpBtn = document.getElementById('touch-jump'), abilityBtn = document.getElementById('touch-ability');
-const STICK_REACH = 55;
+const STICK_REACH = 55, TURN_RATE = 3.2, TILT_RATE = 1.6;
+
+function stickRead(t, origin, el) {
+  let dx = t.clientX - origin.x, dy = t.clientY - origin.y;
+  const len = Math.hypot(dx, dy);
+  if (len > STICK_REACH) {
+    dx *= STICK_REACH / len;
+    dy *= STICK_REACH / len;
+  }
+  el.firstElementChild.style.transform = `translate(${dx}px, ${dy}px)`;
+  return len > STICK_REACH * 0.15 ? [dx / STICK_REACH, dy / STICK_REACH] : [0, 0];
+}
+
+function stickRelease(el) {
+  el.firstElementChild.style.transform = '';
+  el.classList.remove('is-on');
+}
 
 function touchMode() {
   if (touch.on) return;
@@ -1872,13 +1891,12 @@ canvas.addEventListener('touchstart', (e) => {
   touchMode();
   if (!me.playing || me.dead) return;
   for (const t of e.changedTouches) {
-    if (t.clientX < innerWidth * 0.45 && !touch.move) {
+    if (t.clientX < innerWidth / 2 && !touch.move) {
       touch.move = { id: t.identifier, x: t.clientX, y: t.clientY };
-      stick.style.left = `${t.clientX}px`;
-      stick.style.top = `${t.clientY}px`;
-      stick.classList.add('is-on');
-    } else if (!touch.look) {
+      moveStick.classList.add('is-on');
+    } else if (t.clientX >= innerWidth / 2 && !touch.look) {
       touch.look = { id: t.identifier, x: t.clientX, y: t.clientY };
+      aimStick.classList.add('is-on');
       mouseFire = true;
     }
   }
@@ -1888,21 +1906,13 @@ canvas.addEventListener('touchmove', (e) => {
   e.preventDefault();
   for (const t of e.changedTouches) {
     if (touch.move && t.identifier === touch.move.id) {
-      let dx = t.clientX - touch.move.x, dy = t.clientY - touch.move.y;
-      const len = Math.hypot(dx, dy);
-      if (len > STICK_REACH) {
-        dx *= STICK_REACH / len;
-        dy *= STICK_REACH / len;
-      }
-      knob.style.transform = `translate(${dx}px, ${dy}px)`;
-      const live = len > STICK_REACH * 0.2;
-      touch.x = live ? dx / STICK_REACH : 0;
-      touch.z = live ? -dy / STICK_REACH : 0;
+      const [x, y] = stickRead(t, touch.move, moveStick);
+      touch.x = x;
+      touch.z = -y;
     } else if (touch.look && t.identifier === touch.look.id) {
-      yawDelta -= (t.clientX - touch.look.x) * 0.0065;
-      me.pitch = clamp(me.pitch + (t.clientY - touch.look.y) * 0.005, 0.08, 1.25);
-      touch.look.x = t.clientX;
-      touch.look.y = t.clientY;
+      const [x, y] = stickRead(t, touch.look, aimStick);
+      touch.turn = Math.sign(x) * x * x;
+      touch.tilt = y;
     }
   }
 }, { passive: false });
@@ -1912,10 +1922,11 @@ function touchEnd(e) {
     if (touch.move && t.identifier === touch.move.id) {
       touch.move = null;
       touch.x = touch.z = 0;
-      knob.style.transform = '';
-      stick.classList.remove('is-on');
+      stickRelease(moveStick);
     } else if (touch.look && t.identifier === touch.look.id) {
       touch.look = null;
+      touch.turn = touch.tilt = 0;
+      stickRelease(aimStick);
       mouseFire = false;
     }
   }
@@ -1949,10 +1960,12 @@ document.getElementById('prompt').addEventListener('click', () => {
 });
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 
-function updateTouch() {
+function updateTouch(dt) {
   const show = touch.on && me.playing && !me.dead;
   touchEl.style.display = show ? '' : 'none';
   if (!show) return;
+  yawDelta -= touch.turn * TURN_RATE * dt;
+  me.pitch = clamp(me.pitch + touch.tilt * TILT_RATE * dt, 0.08, 1.25);
   const { label } = abilityState(performance.now());
   abilityBtn.hidden = label === null;
   if (label !== null && abilityBtn.textContent !== label) abilityBtn.textContent = label;
@@ -2395,7 +2408,7 @@ function updatePips(now) {
   if (label !== knownAbility) {
     knownAbility = label;
     pipAbilityLabel.textContent = label;
-    banner(`New ability: ${label}`, 'Press Shift or right click to use it', 'reign');
+    banner(`New ability: ${label}`, touch.on ? `Tap the ${label} button to use it` : 'Press Shift or right click to use it', 'reign');
   }
   pipAbility.style.setProperty('--p', ready.toFixed(3));
   pipAbility.classList.toggle('is-ready', ready >= 1);
@@ -2443,7 +2456,7 @@ function tick(now) {
   updateMeteors();
   updatePlaces(now);
   updatePips(now);
-  updateTouch();
+  updateTouch(dt);
   updateClouds(dt, now);
   updateRings(dt);
   updateShip(dt, now);

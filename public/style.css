@@ -2814,19 +2814,25 @@ body:not(.is-playing) .pointer {
 
 .stick {
   position: fixed;
-  left: 0;
-  top: 0;
-  display: none;
-  width: 120px;
-  height: 120px;
-  margin: -60px 0 0 -60px;
+  bottom: calc(58px + env(safe-area-inset-bottom));
+  width: 128px;
+  height: 128px;
   background: rgba(255, 245, 220, .18);
   border: 3px solid rgba(26, 33, 56, .55);
   border-radius: 50%;
+  opacity: .7;
 }
 
 .stick.is-on {
-  display: block;
+  opacity: 1;
+}
+
+.stick--move {
+  left: calc(28px + env(safe-area-inset-left));
+}
+
+.stick--aim {
+  right: calc(28px + env(safe-area-inset-right));
 }
 
 .stick__knob {
@@ -2866,18 +2872,16 @@ body:not(.is-playing) .pointer {
 }
 
 .touch__btn--jump {
-  right: calc(24px + env(safe-area-inset-right));
-  bottom: 28px;
+  right: calc(172px + env(safe-area-inset-right));
+  bottom: calc(64px + env(safe-area-inset-bottom));
   background: var(--go);
 }
 
 .touch__btn--ability {
-  right: calc(112px + env(safe-area-inset-right));
-  bottom: 18px;
-  width: 64px;
-  height: 64px;
-  font-size: 12px;
+  left: calc(172px + env(safe-area-inset-left));
+  bottom: calc(64px + env(safe-area-inset-bottom));
   background: var(--crystal);
+  font-size: 12px;
 }
 
 .touch__btn--ability[hidden] {
