@@ -1,10 +1,12 @@
 #!/usr/bin/env node
-// Tunes class numbers against the duel matchup matrix (tier 1 at level 10, tier 2 at level 20) with a small FFA term, using paired-seed screening and fresh-seed confirmation.
-// node tools/optimize.js run [--state tools/optimize-state.json] [--hours 3] [--games 48]    resumes from the state file if it exists
-// node tools/optimize.js report [--state ...]                                               accepted changes and the current values
-// node tools/optimize.js apply [--state ...]                                                writes the current values into shared/world.js
+// Tunes class numbers against the duel matchup matrix (tier 1 at level 10, tier 2 at level 20) plus a small FFA term.
+// Each iteration plays a random +/- design around the current numbers, fits every pairing's win rate as a linear function of the numbers of its two classes,
+// moves all numbers at once to the model's best point inside a trust region, and keeps the move only if a fresh-seed confirmation run agrees.
+// node tools/optimize.js run [--state tools/optimize-state.json] [--hours 3]     resumes from the state file if it exists
+// node tools/optimize.js report [--state ...]                                    every iteration with predicted and measured results, and the changed values
+// node tools/optimize.js apply [--state ...]                                     writes the current values into shared/world.js
 import fs from 'node:fs';
-import { CLASSES, ABILITY, CRITTERS, BASE_STATS } from '../shared/world.js';
+import { CLASSES, ABILITY, CRITTERS, BASE_STATS, mulberry32 } from '../shared/world.js';
 import { play, pairGames, ffaGames, classesAt } from './arena.js';
 
 const [command = 'run', ...rest] = process.argv.slice(2);
@@ -15,18 +17,24 @@ const flag = (name, fallback) => {
 const ROOT = new URL('..', import.meta.url).pathname;
 const STATE = flag('state', `${ROOT}tools/optimize-state.json`);
 const HOURS = Number(flag('hours', 3));
-const GAMES = Number(flag('games', 48));
+const RUNS = Number(flag('runs', 24));
+const GAMES = Number(flag('games', 32));
+const CONFIRM = Number(flag('confirm', 128));
+const DESIGN_FFAS = Number(flag('design-ffas', 48));
 const FFAS = Number(flag('ffas', 240));
+const AUDIT_GAMES = Number(flag('audit-games', 192));
+const AUDIT_EVERY = 6;
 const LEVELS = [10, 20];
 const FFA_WEIGHT = 1;
 const OUTSIDE = 0.1;
 const OUTSIDE_WEIGHT = 3;
-const SCREEN_Z = 1;
-const STEP = { start: 0.12, min: 0.03, max: 0.25, grow: 1.25, shrink: 0.6 };
-const AUDIT_EVERY = 8;
+const REACH = 1.5;
+const RIDGE = 0.002;
+const DELTA = { start: 0.12, min: 0.04, shrink: 0.7 };
 const MULTIPLIED = new Set(['damage', 'fireRate', 'shotSpeed', 'range', 'shotRadius', 'maxHp', 'moveSpeed', 'jump', 'view']);
 
-// Every tunable number, its bounds and the classes it touches. Bounds keep each line's identity: Longshot line slow and far, Sprayer line fast and short, Bruiser line close and tanky, Keeper line pet-driven, Mirror line shield-driven, Lobber line heavy and arcing.
+// Every tunable number, its bounds and the classes it touches. Bounds keep each line's identity: Longshot line slow and far, Sprayer line fast and short,
+// Bruiser line close and tanky, Keeper line pet-driven, Mirror line shield-driven, Lobber line heavy and arcing.
 const mod = (cls, key, lo, hi) => ({ key: `classes.${cls}.mods.${key}`, affects: [cls], lo, hi });
 const shared = (key, affects, lo, hi) => ({ key, affects, lo, hi });
 const SPEC = [
@@ -47,8 +55,9 @@ const SPEC = [
   mod('prism', 'damage', 0.85, 1.3), mod('prism', 'maxHp', 1, 1.45), mod('prism', 'reflect', 2, 3.4),
   mod('stasis', 'damage', 0.95, 1.45), mod('stasis', 'maxHp', 1, 1.45), mod('stasis', 'stasis', 6, 10), shared('ability.stasis.cooldown', ['stasis'], 5, 10),
   mod('gloop', 'damage', 0.85, 1.3), mod('gloop', 'fireRate', 0.35, 0.55), shared('ability.goo.dps', ['gloop'], 4, 14), shared('ability.goo.slow', ['gloop'], 0.08, 0.35),
-  mod('bertha', 'damage', 2.8, 4.2), mod('bertha', 'fireRate', 0.24, 0.36), mod('bertha', 'maxHp', 0.9, 1.3), mod('bertha', 'shotSpeed', 0.45, 0.7),
+  mod('bertha', 'damage', 2.8, 4.2), mod('bertha', 'fireRate', 0.24, 0.36), mod('bertha', 'maxHp', 0.9, 1.3), mod('bertha', 'shotSpeed', 0.45, 0.7), mod('bertha', 'shotRadius', 4, 7),
 ];
+
 
 const ROOTS = { classes: CLASSES, ability: ABILITY, critters: CRITTERS };
 function initial(key) {
@@ -58,30 +67,24 @@ function initial(key) {
   return MULTIPLIED.has(last) ? 1 : BASE_STATS[last];
 }
 const tidy = (v) => Number(v.toPrecision(3));
-const levelOf = (cls) => LEVELS.find((lv) => classesAt(lv).includes(cls));
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
 function loadState() {
   if (fs.existsSync(STATE)) return JSON.parse(fs.readFileSync(STATE, 'utf8'));
-  return {
-    round: 0, salt: 1, spent: 0, values: Object.fromEntries(SPEC.map((p) => [p.key, initial(p.key)])),
-    step: Object.fromEntries(SPEC.map((p) => [p.key, STEP.start])), base: null, log: [], audits: [],
-  };
+  return { iteration: 0, salt: 1, delta: DELTA.start, values: Object.fromEntries(SPEC.map((p) => [p.key, initial(p.key)])), log: [], audits: [] };
 }
 const save = (state) => fs.writeFileSync(STATE, JSON.stringify(state, null, 1));
-const tuneOf = (values) => Object.fromEntries(Object.entries(values).map(([k, v]) => [k, tidy(v)]));
 
 const pairKey = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
-function allPairs() {
-  const out = [];
-  for (const lv of LEVELS) {
-    const cl = classesAt(lv);
-    for (let i = 0; i < cl.length; i++) for (let j = i + 1; j < cl.length; j++) out.push([lv, cl[i], cl[j]]);
-  }
+const PAIRS = LEVELS.flatMap((lv) => {
+  const cl = classesAt(lv), out = [];
+  for (let i = 0; i < cl.length; i++) for (let j = i + 1; j < cl.length; j++) out.push([lv, cl[i], cl[j]]);
   return out;
-}
-const PAIRS = allPairs();
+});
+const CLASSES_TUNED = LEVELS.flatMap((lv) => classesAt(lv));
+const touches = (cls) => SPEC.map((p, k) => (p.affects.includes(cls) ? k : -1)).filter((k) => k >= 0);
 
-// Duel results become the first-named class's win share per pair (draws half); FFA results become each class's share of opponents outlasted.
+// Duel results become the alphabetically first class's win share per pair (draws half); FFA results become each class's share of opponents outlasted.
 function tally(results, tag) {
   const pairs = {}, ffa = {};
   for (const r of results) {
@@ -89,7 +92,7 @@ function tally(results, tag) {
     if (r.mode === 'duel') {
       const [a, b] = r.fighters.map((f) => f.cls), key = pairKey(a, b), first = key.startsWith(`${a}|`) ? 0 : 1;
       const cell = (pairs[key] ??= { w: 0, n: 0 });
-      cell.w += (2 - r.places[first]);
+      cell.w += 2 - r.places[first];
       cell.n++;
     } else {
       const n = r.fighters.length;
@@ -113,10 +116,10 @@ const slope = (w) => {
 };
 const rate = (cell) => cell.w / cell.n;
 
-function objective({ pairs, ffa }, keys) {
+function objective({ pairs, ffa }) {
   let duel = 0, crowd = 0, worst = 0, outside = 0;
-  for (const key of keys ?? Object.keys(pairs)) {
-    const w = rate(pairs[key]);
+  for (const cell of Object.values(pairs)) {
+    const w = rate(cell);
     duel += cost(w);
     worst = Math.max(worst, Math.abs(w - 0.5));
     if (Math.abs(w - 0.5) > OUTSIDE) outside++;
@@ -125,135 +128,153 @@ function objective({ pairs, ffa }, keys) {
   return { total: duel + crowd, duel, crowd, worst, outside };
 }
 
-// Standard error of the change in duel cost between two independent-ish estimates of the same pairs.
-function noise(a, b, keys) {
-  let v = 0;
-  for (const key of keys) {
-    const w = rate(a.pairs[key]), g = slope(w), p = Math.min(0.95, Math.max(0.05, w));
-    v += g * g * (p * (1 - p) / a.pairs[key].n + p * (1 - p) / b.pairs[key].n);
+const tuneOf = (values) => Object.fromEntries(Object.entries(values).map(([k, v]) => [k, tidy(v)]));
+const withTag = (specs, tune, salt, tag) => specs.map((s) => ({ ...s, tune, salt, game: { ...s.game, tag } }));
+const duelSpecs = (values, salt, tag, games) => withTag(PAIRS.flatMap(([lv, a, b]) => pairGames(lv, a, b, games / 4)), tuneOf(values), salt, tag);
+const ffaSpecs = (values, salt, tag, runs) => withTag(LEVELS.flatMap((lv) => ffaGames(lv, runs / 2)), tuneOf(values), salt, tag);
+const fullSpecs = (values, salt, tag, games, runs) => [...duelSpecs(values, salt, tag, games), ...ffaSpecs(values, salt, tag, runs)];
+const moved = (values, delta, x) => Object.fromEntries(SPEC.map((p, k) => [p.key, tidy(clamp(values[p.key] * (1 + delta * x[k]), p.lo, p.hi))]));
+
+// Weighted least squares of a share on an intercept and the given design columns; returns coefficients, standard errors and the intercept.
+function fit(rows, cols) {
+  const m = cols.length + 1, A = Array.from({ length: m }, () => new Array(m).fill(0)), b = new Array(m).fill(0);
+  let w = 0, n = 0;
+  for (const { y, n: weight, u } of rows) {
+    const x = [1, ...cols.map((k) => u[k])];
+    for (let i = 0; i < m; i++) {
+      b[i] += weight * x[i] * y;
+      for (let j = 0; j < m; j++) A[i][j] += weight * x[i] * x[j];
+    }
+    w += weight * y;
+    n += weight;
   }
-  return Math.sqrt(v);
+  for (let i = 1; i < m; i++) A[i][i] += 1;
+  const inv = invert(A), coef = inv.map((row) => row.reduce((s, v, j) => s + v * b[j], 0)), p = clamp(w / n, 0.05, 0.95);
+  return { a: coef[0], c: coef.slice(1), se: cols.map((_, i) => Math.sqrt(p * (1 - p) * inv[i + 1][i + 1])) };
 }
 
-const touching = (affects) => PAIRS.filter(([, a, b]) => affects.includes(a) || affects.includes(b));
-const duelSpecs = (pairs, tune, salt, tag) => pairs.flatMap(([lv, a, b]) => pairGames(lv, a, b, GAMES / 4).map((s) => ({ ...s, tune, salt, game: { ...s.game, tag } })));
-const ffaSpecs = (tune, salt, tag) => LEVELS.flatMap((lv) => ffaGames(lv, FFAS / 2).map((s) => ({ ...s, tune, salt, game: { ...s.game, tag } })));
-
-function pickRound(state) {
-  const order = SPEC.map((p, i) => SPEC[(i + state.round * 7) % SPEC.length]), used = new Set(), picks = [];
-  for (const p of order) {
-    if (p.affects.some((c) => used.has(c))) continue;
-    p.affects.forEach((c) => used.add(c));
-    picks.push(p);
+function invert(A) {
+  const m = A.length, M = A.map((row, i) => [...row, ...Array.from({ length: m }, (_, j) => (i === j ? 1 : 0))]);
+  for (let i = 0; i < m; i++) {
+    let pivot = i;
+    for (let r = i + 1; r < m; r++) if (Math.abs(M[r][i]) > Math.abs(M[pivot][i])) pivot = r;
+    [M[i], M[pivot]] = [M[pivot], M[i]];
+    const d = M[i][i];
+    for (let j = 0; j < 2 * m; j++) M[i][j] /= d;
+    for (let r = 0; r < m; r++) {
+      if (r === i) continue;
+      const f = M[r][i];
+      for (let j = 0; j < 2 * m; j++) M[r][j] -= f * M[i][j];
+    }
   }
-  return picks;
+  return M.map((row) => row.slice(m));
 }
 
-function moved(values, p, dir, step) {
-  const v = values[p.key], next = tidy(Math.min(p.hi, Math.max(p.lo, v * (1 + dir * step))));
-  return next === tidy(v) ? null : { ...values, [p.key]: next };
+// Positive-part James-Stein shrink per coefficient, so noise-sized effects barely move the plan.
+const shrink = (c, se) => c * Math.max(0, 1 - (se * se) / (c * c || 1e-12));
+
+function model(design, center) {
+  const rows = (pick) => design.map((d) => ({ ...pick(d), u: d.u })).filter((r) => r.n > 0);
+  const pairs = PAIRS.map(([, a, b]) => {
+    const key = pairKey(a, b), cols = [...new Set([...touches(a), ...touches(b)])];
+    const f = fit(rows((d) => ({ y: rate(d.got.pairs[key]), n: d.got.pairs[key].n })), cols);
+    return { key, a: f.a, cols, c: f.c.map((c, i) => shrink(c, f.se[i])), raw: f.c, se: f.se };
+  });
+  const ffa = CLASSES_TUNED.filter((cls) => design.some((d) => d.got.ffa[cls])).map((cls) => {
+    const cols = touches(cls), f = fit(rows((d) => ({ y: d.got.ffa[cls] ? rate(d.got.ffa[cls]) : 0, n: d.got.ffa[cls]?.n ?? 0 })), cols);
+    return { cls, a: f.a, cols, c: f.c.map((c, i) => shrink(c, f.se[i])) };
+  });
+  const box = SPEC.map((p) => [Math.max(-REACH, (p.lo / center[p.key] - 1) / design.delta), Math.min(REACH, (p.hi / center[p.key] - 1) / design.delta)]);
+  return { pairs, ffa, box };
+}
+
+function predict(m, x) {
+  let total = 0;
+  const grad = new Array(SPEC.length).fill(0);
+  for (const t of m.pairs) {
+    const w = t.a + t.cols.reduce((s, k, i) => s + t.c[i] * x[k], 0), g = slope(w);
+    total += cost(w);
+    t.cols.forEach((k, i) => { grad[k] += g * t.c[i]; });
+  }
+  for (const t of m.ffa) {
+    const f = t.a + t.cols.reduce((s, k, i) => s + t.c[i] * x[k], 0) - 0.5;
+    total += FFA_WEIGHT * f * f;
+    t.cols.forEach((k, i) => { grad[k] += 2 * FFA_WEIGHT * f * t.c[i]; });
+  }
+  return { total, grad };
+}
+
+function plan(m) {
+  let x = new Array(SPEC.length).fill(0), rate0 = 0.5;
+  const score = (v) => predict(m, v).total + RIDGE * v.reduce((s, e) => s + e * e, 0);
+  for (let it = 0; it < 4000; it++) {
+    const { grad } = predict(m, x), step = x.map((v, k) => clamp(v - rate0 * (grad[k] + 2 * RIDGE * v), m.box[k][0], m.box[k][1]));
+    if (score(step) <= score(x)) {
+      x = step;
+      rate0 *= 1.1;
+    } else {
+      rate0 *= 0.5;
+    }
+  }
+  return { x, from: predict(m, new Array(SPEC.length).fill(0)).total, to: predict(m, x).total };
 }
 
 const say = (text) => console.log(`[${new Date().toLocaleTimeString('en-US', { timeZone: 'America/Los_Angeles', hour12: false })}] ${text}`);
 const fmt = (o) => `total ${o.total.toFixed(3)} (duel ${o.duel.toFixed(3)}, ffa ${o.crowd.toFixed(3)}), outside 40-60 ${o.outside}/${PAIRS.length}, worst ${(50 + 100 * o.worst).toFixed(0)}%`;
+const keep = (got) => ({ pairs: Object.fromEntries(Object.entries(got.pairs).map(([k, c]) => [k, [c.w, c.n]])), ffa: Object.fromEntries(Object.entries(got.ffa).map(([k, c]) => [k, [c.w, c.n]])) });
 
-const fullSpecs = (values, salt, tag) => [...duelSpecs(PAIRS, tuneOf(values), salt, tag), ...ffaSpecs(tuneOf(values), salt, tag)];
-
-async function evaluateFull(values, salt, tag) {
-  return tally(await play(fullSpecs(values, salt, tag), true), tag);
-}
-
-async function round(state) {
-  const salt = state.salt;
-  if (!state.base) {
-    say('evaluating the starting point');
-    state.base = await evaluateFull(state.values, salt, 'base');
-    state.log.push({ round: state.round, kind: 'start', objective: objective(state.base) });
-    say(`start: ${fmt(objective(state.base))}`);
-    save(state);
+async function iterate(state) {
+  const center = state.values, delta = state.delta, random = mulberry32(state.salt * 7919 + 3), runs = [];
+  for (let r = 0; r < RUNS; r++) {
+    const signs = SPEC.map(() => (random() < 0.5 ? -1 : 1)), values = moved(center, delta, signs);
+    runs.push({ tag: `d${r}`, values, u: SPEC.map((p) => (values[p.key] / center[p.key] - 1) / delta) });
   }
-  const picks = pickRound(state), trials = [];
-  const specs = [];
-  for (const p of picks) {
-    for (const dir of [1, -1]) {
-      const values = moved(state.values, p, dir, state.step[p.key]);
-      if (!values) continue;
-      const tag = `${p.key}|${dir}`, pairs = touching(p.affects);
-      trials.push({ p, dir, values, tag, keys: pairs.map(([, a, b]) => pairKey(a, b)) });
-      specs.push(...duelSpecs(pairs, tuneOf(values), salt, tag));
-    }
-  }
-  const results = await play(specs, true);
-  const chosen = [];
-  for (const p of picks) {
-    const options = trials.filter((t) => t.p === p).map((t) => {
-      const got = tally(results, t.tag), delta = objective(got, t.keys).duel - objective(state.base, t.keys).duel;
-      return { ...t, got, delta, se: noise(state.base, got, t.keys) };
-    });
-    const best = options.sort((x, y) => x.delta - y.delta)[0];
-    if (best && best.delta < -SCREEN_Z * best.se) chosen.push(best);
-    else state.step[p.key] = Math.max(STEP.min, state.step[p.key] * STEP.shrink);
-  }
-  if (!chosen.length) {
-    say(`round ${state.round}: no candidate passed screening (${picks.length} params tried)`);
-    state.round++;
-    state.salt++;
-    state.base = await evaluateFull(state.values, state.salt, 'base');
-    return;
-  }
-  const proposal = { ...state.values };
-  for (const c of chosen) proposal[c.p.key] = c.values[c.p.key];
-  const fresh = state.salt + 1;
-  const both = await play([...fullSpecs(state.values, fresh, 'now'), ...fullSpecs(proposal, fresh, 'next')], true);
-  const now = tally(both, 'now'), next = tally(both, 'next');
-  const before = objective(now), after = objective(next);
-  const changes = chosen.map((c) => ({ key: c.p.key, from: state.values[c.p.key], to: proposal[c.p.key], screen: Number(c.delta.toFixed(4)), se: Number(c.se.toFixed(4)) }));
-  if (after.total < before.total) {
-    for (const c of chosen) state.step[c.p.key] = Math.min(STEP.max, state.step[c.p.key] * STEP.grow);
+  const results = await play(runs.flatMap((d, r) => fullSpecs(d.values, state.salt * 100 + r, d.tag, GAMES, DESIGN_FFAS)), true);
+  const design = runs.map((d) => ({ ...d, got: tally(results, d.tag) }));
+  design.delta = delta;
+  const m = model(design, center), best = plan(m), proposal = moved(center, delta, best.x);
+  const changes = SPEC.filter((p) => proposal[p.key] !== tidy(center[p.key])).map((p) => ({ key: p.key, from: tidy(center[p.key]), to: proposal[p.key] }));
+  const salt = state.salt + 1;
+  const both = await play([...fullSpecs(center, salt * 100 + 99, 'now', CONFIRM, FFAS), ...fullSpecs(proposal, salt * 100 + 99, 'next', CONFIRM, FFAS)], true);
+  const before = objective(tally(both, 'now')), after = objective(tally(both, 'next'));
+  const accepted = changes.length > 0 && after.total < before.total;
+  state.log.push({ iteration: state.iteration, delta, predicted: { from: best.from, to: best.to }, before, after, accepted, changes, games: results.length + both.length });
+  say(`iteration ${state.iteration} (step ${(delta * 100).toFixed(0)}%, ${results.length + both.length} games): model ${best.from.toFixed(3)} -> ${best.to.toFixed(3)}; measured ${fmt(before)} -> ${fmt(after)}: ${accepted ? 'accepted' : 'rejected'}`);
+  if (accepted) {
+    for (const c of changes) say(`  ${c.key} ${c.from} -> ${c.to}`);
     state.values = proposal;
-    state.base = next;
-    state.log.push({ round: state.round, kind: 'accept', changes, before, after });
-    say(`round ${state.round}: accepted ${changes.length} changes, ${fmt(before)} -> ${fmt(after)}`);
-    for (const c of changes) say(`  ${c.key} ${c.from} -> ${c.to} (screen ${c.screen} ± ${c.se})`);
   } else {
-    for (const c of chosen) state.step[c.p.key] = Math.max(STEP.min, state.step[c.p.key] * STEP.shrink);
-    state.base = now;
-    state.log.push({ round: state.round, kind: 'reject', changes, before, after });
-    say(`round ${state.round}: rejected ${changes.length} changes, ${fmt(before)} vs ${fmt(after)}`);
+    state.delta = Math.max(DELTA.min, delta * DELTA.shrink);
   }
-  state.round++;
-  state.salt = fresh;
+  state.iteration++;
+  state.salt = salt;
 }
 
 async function audit(state) {
-  const big = await play([...PAIRS.flatMap(([lv, a, b]) => pairGames(lv, a, b, 48).map((s) => ({ ...s, tune: tuneOf(state.values), salt: 9000 + state.round, game: { ...s.game, tag: 'audit' } }))), ...ffaSpecs(tuneOf(state.values), 9000 + state.round, 'audit')], true);
-  const got = tally(big, 'audit');
-  state.audits.push({ round: state.round, objective: objective(got), pairs: Object.fromEntries(Object.entries(got.pairs).map(([k, c]) => [k, [c.w, c.n]])), ffa: Object.fromEntries(Object.entries(got.ffa).map(([k, c]) => [k, [c.w, c.n]])) });
-  say(`audit at round ${state.round} (192 duels per pair): ${fmt(objective(got))}`);
+  const got = tally(await play(fullSpecs(state.values, 9000 + state.iteration, 'audit', AUDIT_GAMES, FFAS), true), 'audit');
+  state.audits.push({ iteration: state.iteration, values: tuneOf(state.values), objective: objective(got), ...keep(got) });
+  say(`audit at iteration ${state.iteration} (${AUDIT_GAMES} duels per pair, ${FFAS} free-for-alls): ${fmt(objective(got))}`);
 }
 
 if (command === 'run') {
-  const state = loadState(), budget = HOURS * 3600e3;
-  say(`state ${STATE}, round ${state.round}, ${SPEC.length} parameters, ${GAMES} duels per pair per evaluation`);
+  const state = loadState(), budget = HOURS * 3600e3, began = Date.now();
+  say(`state ${STATE}, iteration ${state.iteration}, ${SPEC.length} parameters, ${RUNS} design runs of ${GAMES} duels per pair`);
   if (!state.audits.length) await audit(state);
   save(state);
-  const began = Date.now();
   while (Date.now() - began < budget) {
-    const t0 = Date.now();
-    await round(state);
-    state.spent += (Date.now() - t0) / 1000;
-    if (state.round % AUDIT_EVERY === 0) await audit(state);
+    await iterate(state);
+    if (state.iteration % AUDIT_EVERY === 0) await audit(state);
     save(state);
   }
-  await audit(state);
+  if (state.audits.at(-1).iteration !== state.iteration) await audit(state);
   save(state);
 } else if (command === 'report') {
   const state = loadState();
-  for (const entry of state.log.filter((e) => e.kind === 'accept')) {
-    console.log(`round ${entry.round}: ${fmt(entry.before)} -> ${fmt(entry.after)}`);
-    for (const c of entry.changes) console.log(`  ${c.key} ${c.from} -> ${c.to}`);
+  for (const e of state.log) {
+    console.log(`iteration ${e.iteration} step ${(e.delta * 100).toFixed(0)}% ${e.accepted ? 'accepted' : 'rejected'}: model ${e.predicted.from.toFixed(3)} -> ${e.predicted.to.toFixed(3)}, measured ${fmt(e.before)} -> ${fmt(e.after)}`);
+    if (e.accepted) for (const c of e.changes) console.log(`  ${c.key} ${c.from} -> ${c.to}`);
   }
-  for (const a of state.audits) console.log(`audit round ${a.round}: ${fmt(a.objective)}`);
+  for (const a of state.audits) console.log(`audit at iteration ${a.iteration}: ${fmt(a.objective)}`);
   console.log('changed values:');
   for (const p of SPEC) if (tidy(state.values[p.key]) !== tidy(initial(p.key))) console.log(`  ${p.key} ${initial(p.key)} -> ${tidy(state.values[p.key])}`);
 } else if (command === 'apply') {
