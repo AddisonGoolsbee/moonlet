@@ -2343,8 +2343,9 @@ function tickReign(now, dt) {
   }
   if (stage >= 2 && reign.barrageIn <= 0) {
     reign.barrageIn = REIGN.barrage.every;
-    dropRock(top.p, EVENTS.meteor.warn, 'stray', now);
-    for (let i = 0; i < REIGN.barrage.rocks[stage]; i++) dropRock(scatter(top.p, REIGN.barrage.spread), EVENTS.meteor.warn, 'stray', now);
+    const warn = Math.max(EVENTS.meteor.warn, (REIGN.barrage.escape * (EVENTS.meteor.radius + top.radius)) / runSpeed(top, now));
+    dropRock(top.p, warn, 'stray', now);
+    for (let i = 0; i < REIGN.barrage.rocks[stage]; i++) dropRock(scatter(top.p, REIGN.barrage.spread), warn, 'stray', now);
   }
   if (stage >= 3 && reign.podIn <= 0) {
     reign.podIn = REIGN.pods.every;
@@ -2802,7 +2803,8 @@ const botCanJump = (bot, now) => bot.y === 0 && bot.bot.vy === 0 && !bot.bot.div
 const botCanDive = (bot, now) => swimming(bot) && !bot.bot.diving && now - bot.surfacedAt >= SWIM.diveCooldown * 1000;
 const botClears = (bot, threat) => bot.stats.jump * threat.tau - (GRAVITY * threat.tau * threat.tau) / 2 > threat.alt + threat.r + BOT_CLEARANCE;
 const critterPower = (def) => Math.max(def.touch, def.shoot?.damage ?? 0, def.fuse?.damage ?? 0, def.charge?.damage ?? 0);
-const botStride = (bot, now) => bot.stats.moveSpeed * paceOf(paceSize(bot)) * slowed(bot, now) * (swimming(bot) ? SWIM.speed : 1)
+const runSpeed = (pl, now) => pl.stats.moveSpeed * paceOf(paceSize(pl)) * slowed(pl, now) * (swimming(pl) ? SWIM.speed : 1);
+const botStride = (bot, now) => runSpeed(bot, now)
   * (now - bot.firedAt < BOT_FIRING_MS ? 1 - (1 - bot.stats.fireSlow) * (bot.stats.ramp ? bot.heat : 1) : 1);
 
 // The bot's body: what it can sense and how an order turns into movement, jumps and shots. Every choice comes from its brain.

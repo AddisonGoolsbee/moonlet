@@ -16,7 +16,7 @@ export const REIGN = {
   stages: 4,
   multiplier: [1, 1.5, 2, 2.5, 3],
   hunters: { every: 18, blobs: [0, 4, 5, 6, 8], poppers: [0, 2, 3, 4, 5], spitters: [0, 2, 3, 4, 5], chargers: [0, 0, 1, 2, 3], golems: [0, 0, 0, 1, 2], near: 22 },
-  barrage: { every: 4, rocks: [0, 0, 1, 2, 3], spread: 7 },
+  barrage: { every: 4, rocks: [0, 0, 1, 2, 3], spread: 7, escape: 1.5 },
   pods: { every: 30, count: [0, 0, 0, 2, 3], near: 12, life: 40 },
   giant: 0.15,
 };
