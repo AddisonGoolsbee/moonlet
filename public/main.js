@@ -662,7 +662,7 @@ document.addEventListener('visibilitychange', () => sound.setPaused(document.hid
 const play = (name, volume = 1, pitch = 1) => {
   if (volume > 0.03) sound.play(name, { volume: Math.min(1, volume), pitch });
 };
-const SHOOT = { longshot: 'shootHeavy', ghost: 'shootHeavy', orbiter: 'shootHeavy', sprayer: 'shootSpray', hedgehog: 'shootSpray', gatling: 'shootSpray', lobber: 'shootLob', gloop: 'shootLob', bertha: 'boulder' };
+const SHOOT = { longshot: 'shootHeavy', harpoon: 'shootHeavy', orbiter: 'shootHeavy', sprayer: 'shootSpray', hedgehog: 'shootSpray', gatling: 'shootSpray', lobber: 'shootLob', gloop: 'shootLob', bertha: 'boulder' };
 const BREAK = { pine: 'breakTree', oak: 'breakTree', palm: 'breakTree', bush: 'breakBush', boom: 'breakBush', crystal: 'breakCrystal', mega: 'breakCrystal' };
 const HIT = { pine: 'hitTree', oak: 'hitTree', palm: 'hitTree', bush: 'hitTree', boom: 'hitFlesh', crystal: 'hitCrystal', mega: 'hitCrystal' };
 let xpAt = 0;
@@ -701,7 +701,6 @@ const me = {
   lastFire: 0,
   heat: 0,
   shake: 0,
-  hidden: false,
   abilityAt: 0,
   dashUntil: 0,
   warpAt: 0,
@@ -755,7 +754,7 @@ function addAvatar(info) {
   av.setTint(tmpColor.setHSL(info.hue / 360, 0.85, 0.6));
   av.setClass(info.cls);
   scene.add(av.group);
-  const a = { id: info.id, av, p: new THREE.Vector3(0, 1, 0), f: new THREE.Vector3(0, 0, 1), tp: new THREE.Vector3(0, 1, 0), tf: new THREE.Vector3(0, 0, 1), y: 0, ty: 0, mv: 0, recoil: 0, hp: info.maxHp, dead: false, prot: false, hidden: false, fresh: true, size: 1, shown: 1, cls: info.cls };
+  const a = { id: info.id, av, p: new THREE.Vector3(0, 1, 0), f: new THREE.Vector3(0, 0, 1), tp: new THREE.Vector3(0, 1, 0), tf: new THREE.Vector3(0, 0, 1), y: 0, ty: 0, mv: 0, recoil: 0, hp: info.maxHp, dead: false, prot: false, fresh: true, size: 1, shown: 1, cls: info.cls };
   if (info.id === me.id) av.setNameVisible(false);
   avatars.set(info.id, a);
   return a;
@@ -803,27 +802,23 @@ function applySnapshot(m) {
       a = addAvatar(info);
     }
     const info = roster.get(id);
-    const hp = r[9], dead = (r[10] & 1) === 1, prot = (r[10] & 2) === 2, hidden = (r[10] & 4) === 4;
+    const hp = r[9], dead = (r[10] & 1) === 1, prot = (r[10] & 2) === 2;
     a.pilot = (r[10] & 16) === 16;
     a.healing = (r[10] & 32) === 32;
-    const shield = (r[10] & 64) === 64 ? (roster.get(id)?.cls === 'bulwark' ? 2 : 1) : 0;
+    const shield = (r[10] & 64) === 64 ? (roster.get(id)?.cls === 'battery' ? 2 : 1) : 0;
     if (shield !== a.shield) {
       a.shield = shield;
       a.av.setShield(shield);
     }
+    a.av.setStore(r[11]);
     if (id === me.id) me.pilot = a.pilot;
-    if (hidden !== a.hidden) {
-      a.hidden = hidden;
-      a.av.setHidden(hidden ? (id === me.id ? 2 : 1) : 0);
-      if (id === me.id) me.hidden = hidden;
-    }
     if (hp !== a.hp) {
       a.hp = hp;
       if (info) a.av.setHp(clamp(hp / info.maxHp, 0, 1));
     }
     if (prot !== a.prot) {
       a.prot = prot;
-      if (!prot) a.av.setHidden(a.hidden ? (id === me.id ? 2 : 1) : 0);
+      if (!prot) a.av.setFaded(false);
       else ringEffect(a.p, R + ground(a.p) + 0.3, 3.2, 0.9, PROTECT_MS / 1000, '#8ff3ff', true);
     }
     a.dead = dead;
@@ -2436,7 +2431,7 @@ function updateMe(dt, now) {
         burst(tmpA.copy(mine.av.group.position).addScaledVector(me.p, 0.6), me.p, '#6dff9a', 5, 2.4, 0.8);
       }
     }
-    hud.setTag(moonPilot() ? `You are the Moon: click to bombard, Shift calls a meteor storm, survive for ${ASCEND.surviveStars} stars` : me.pilot ? 'Piloting: fire calls strikes' : avatars.get(me.id)?.prot ? 'Spawn shield' : soaking ? 'Hot springs: healing, no shooting' : me.diving ? 'Diving: nothing can hit you' : me.swimming ? 'Swimming: no shooting' : me.hidden ? 'Hidden' : eventOn('gravity') ? 'Low gravity' : me.auto ? 'Auto fire' : null);
+    hud.setTag(moonPilot() ? `You are the Moon: click to bombard, Shift calls a meteor storm, survive for ${ASCEND.surviveStars} stars` : me.pilot ? 'Piloting: fire calls strikes' : avatars.get(me.id)?.prot ? 'Spawn shield' : soaking ? 'Hot springs: healing, no shooting' : me.diving ? 'Diving: nothing can hit you' : me.swimming ? 'Swimming: no shooting' : eventOn('gravity') ? 'Low gravity' : me.auto ? 'Auto fire' : null);
     if (firing && now - me.lastFire < 500) me.heat = Math.min(1, me.heat + dt / ABILITY.ramp.time);
     else if (now - me.lastFire > 600) me.heat = 0;
     const rate = (moonPilot() ? ASCEND.volley.rate : me.pilot ? EVENTS.ship.strikeRate : me.stats.fireRate * (me.stats.ramp ? 1 + (me.stats.ramp - 1) * me.heat : 1)) * 0.97;
@@ -2482,8 +2477,8 @@ function updateAvatars(dt) {
       if (dt > 0) a.vy = (a.vy ?? 0) + ((a.y - lastY) / dt - (a.vy ?? 0)) * k;
     }
     a.recoil = Math.max(0, a.recoil - dt * 7);
-    if (a.prot && !a.hidden) {
-      a.av.setHidden(Math.floor(performance.now() / 90) % 2 ? 2 : 0);
+    if (a.prot) {
+      a.av.setFaded(Math.floor(performance.now() / 90) % 2 === 1);
       if (Math.random() < dt * 10) burst(tmpA.copy(a.av.group.position).addScaledVector(a.p, 0.4 + Math.random() * 1.6), a.p, '#bff6ff', 1, 2.6, 0.7);
     }
     if (a.healing && !a.dead && Math.random() < dt * 7) burst(tmpA.copy(a.av.group.position).addScaledVector(a.p, 1.4 * a.size), a.p, '#6dff9a', 1, 2.4, 0.9);
