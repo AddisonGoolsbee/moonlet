@@ -294,16 +294,53 @@ function ringPoint(center, radius, angle) {
   return [0, 1, 2].map((i) => center[i] * c + (u[i] * ca + v[i] * sa) * s);
 }
 
+const SEAS = { count: 5, radius: [16, 34], water: 0.32, spacing: 0.85, crownGap: 22, warp: 0.3, depth: 9, shore: 10 };
+
+function unitFrom(rng) {
+  const y = rng() * 2 - 1, phi = rng() * Math.PI * 2, s = Math.sqrt(1 - y * y);
+  return [s * Math.cos(phi), y, s * Math.sin(phi)];
+}
+
+function scatterSeas(rng, crown) {
+  const [lo, hi] = SEAS.radius;
+  const radii = Array.from({ length: SEAS.count }, () => lo + rng() * (hi - lo));
+  const capArea = (r) => 2 * Math.PI * R * R * (1 - Math.cos(r / R));
+  const target = SEAS.water * 4 * Math.PI * R * R;
+  let k = 1;
+  for (let i = 0; i < 30; i++) k *= Math.sqrt(target / radii.reduce((sum, r) => sum + capArea(r * k), 0));
+  const seas = [];
+  for (const r of radii.map((r) => r * k).sort((a, b) => b - a)) {
+    for (;;) {
+      const p = unitFrom(rng);
+      if (geodesic(p, crown) >= r + SEAS.crownGap && seas.every((q) => geodesic(p, q.p) >= SEAS.spacing * (r + q.r))) {
+        seas.push({ p, r });
+        break;
+      }
+    }
+  }
+  return seas;
+}
+
+const geodesic = (a, b) => Math.acos(Math.min(1, Math.max(-1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]))) * R;
+const softplus = (x) => (x > 8 ? x : Math.log1p(Math.exp(x)));
+
 export function makeWorld(seed) {
-  const terrain = createNoise3D(alea(seed)), moisture = createNoise3D(alea(seed + 101));
-  const base = (x, y, z) => fbm(terrain, x * 2.3, y * 2.3, z * 2.3, 4) * 6.1 + 0.9;
+  const terrain = createNoise3D(alea(seed)), moisture = createNoise3D(alea(seed + 101)), coastline = createNoise3D(alea(seed + 202));
+  const crown = [0, 1, 0];
+  const seas = scatterSeas(mulberry32(seed * 104729 + 7), crown);
+  const coast = (x, y, z) => {
+    const p = [x, y, z], warp = 1 + SEAS.warp * coastline(x * 1.4, y * 1.4, z * 1.4);
+    return Math.min(...seas.map((s) => geodesic(p, s.p) - s.r * warp));
+  };
+  const base = (x, y, z) => {
+    const e = coast(x, y, z);
+    if (e < 0) return SEA_FLOOR * ramp(0, SEAS.depth, -e);
+    const relief = fbm(terrain, x * 2.3, y * 2.3, z * 2.3, 4) * 6.1 + 1.3;
+    return (0.35 + softplus(relief - 0.35)) * ramp(0, SEAS.shore, e);
+  };
 
   const rng = mulberry32(seed * 7919 + 13);
-  const randomUnit = () => {
-    const y = rng() * 2 - 1, phi = rng() * Math.PI * 2, s = Math.sqrt(1 - y * y);
-    return [s * Math.cos(phi), y, s * Math.sin(phi)];
-  };
-  const crown = [0, 1, 0];
+  const randomUnit = () => unitFrom(rng);
   const placed = [crown];
   const place = (gap, test) => {
     for (;;) {
