@@ -317,7 +317,7 @@ function buildPlanet() {
 }
 
 let ocean = null;
-const TREES = new Set(['pine', 'oak', 'palm']), TREE_TOP = 3.6;
+const TREES = new Set(['pine', 'oak', 'palm']);
 
 function buildNodes() {
   nodeGeos = buildNodeGeometries();
@@ -326,7 +326,11 @@ function buildNodes() {
   const counts = {};
   for (const n of world.nodes) counts[keyOf(n)] = (counts[keyOf(n)] || 0) + 1;
   const meshes = {}, next = {};
+  const spread = {};
   for (const key of Object.keys(counts)) {
+    const pos = nodeGeos[key].attributes.position;
+    spread[key] = 0;
+    for (let i = 0; i < pos.count; i++) spread[key] = Math.max(spread[key], Math.hypot(pos.getX(i), pos.getZ(i)));
     meshes[key] = new THREE.InstancedMesh(nodeGeos[key], propMaterial, counts[key]);
     meshes[key].frustumCulled = false;
     next[key] = 0;
@@ -349,6 +353,8 @@ function buildNodes() {
       pos: dir.clone().multiplyScalar(R + n.h - 0.1),
       quat: new THREE.Quaternion().setFromUnitVectors(Y_AXIS, dir).multiply(tmpQ.setFromAxisAngle(Y_AXIS, n.yaw)),
       scale: n.scale,
+      top: NODE_TYPES[n.type].height * n.scale,
+      reach: spread[key] * n.scale,
       hp: NODE_TYPES[n.type].hp,
       grow: 1,
       growTo: 1,
@@ -2794,14 +2800,16 @@ function clearDistance() {
   const cp = Math.cos(me.pitch), sp = Math.sin(me.pitch);
   rightDir.crossVectors(me.c, me.p);
   for (const v of nodeViews) {
-    if (v.hp <= 0 || !v.tree) continue;
+    if (v.hp <= 0 || v.top < 2) continue;
     tmpA.copy(v.dir).sub(me.p);
     const back = -tmpA.dot(me.c) * R, side = Math.abs(tmpA.dot(rightDir)) * R;
-    if (back < 0.6 || side > 1.5) continue;
-    const reach = back / cp;
+    if (side >= v.reach) continue;
+    const enter = back - Math.sqrt(v.reach * v.reach - side * side);
+    if (enter < 0.6) continue;
+    const reach = enter / cp;
     if (reach > limit) continue;
-    tmpB.copy(focus).addScaledVector(me.c, -back).addScaledVector(me.p, sp * reach);
-    if (tmpB.length() < R + v.node.h + TREE_TOP * v.scale) limit = Math.min(limit, Math.max(4, reach - 0.9 / cp));
+    tmpB.copy(focus).addScaledVector(me.c, -enter).addScaledVector(me.p, sp * reach);
+    if (tmpB.length() < R + v.node.h + v.top + 0.3) limit = Math.min(limit, Math.max(4, reach - 0.5 / cp));
   }
   return limit;
 }
