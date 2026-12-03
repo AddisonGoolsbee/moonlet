@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   R, makeWorld, NODE_TYPES, CRITTER_KEYS, EVENTS, SHOT_KIND, BASE_STATS, CARD_BY_ID, CLASSES, PLACES, ABILITY, GRAVITY, SHOT_ALT,
-  DEATH_LEVEL_KEEP, SWIM, CRITTERS, LAUNCH_FADE, MAX_ELEVATION, sizeOf, shotRange, shotAltitude, sunDirection,
+  DEATH_LEVEL_KEEP, SWIM, CRITTERS, LAUNCH_FADE, MAX_ELEVATION, sizeOf, cardText, shotRange, shotAltitude, sunDirection,
 } from '/shared/world.js';
 import { toonMaterial, buildNodeGeometries, buildCritterGeometries, buildPlaceGeometries, Avatar, MoonBoss } from './models.js';
 import { hud } from './hud.js';
@@ -683,7 +683,7 @@ function applyRoster(list) {
 }
 
 function applySnapshot(m) {
-  serverOffset += (m.now - performance.now() - serverOffset) * 0.1;
+  serverOffset = Math.max(m.now - performance.now(), serverOffset - 0.25);
   for (const r of m.p) {
     const id = r[0];
     let a = avatars.get(id);
@@ -743,7 +743,7 @@ function shotColor(owner, kind, flags, out) {
   return out.setHSL((info ? info.hue : 50) / 360, 0.9, flags & 1 ? 0.85 : 0.62);
 }
 
-function addShot(r) {
+function addShot(r, confirmed) {
   const s = {
     id: r[0], owner: r[1], p0: new THREE.Vector3(r[2], r[3], r[4]), d: new THREE.Vector3(r[5], r[6], r[7]),
     sp: r[8], rg: r[9], r: r[10] * (r[13] & 1 ? 1.4 : 1), t0: r[11], kind: r[12], end: Infinity, hit: false, color: new THREE.Color(),
@@ -751,11 +751,11 @@ function addShot(r) {
     lift: r[14] || 0,
     h0: r[15] || 0,
   };
-  if (s.kind === SHOT_KIND.shell) shellWarning(s);
+  if (s.kind === SHOT_KIND.shell && !confirmed) shellWarning(s);
   shotColor(s.owner, s.kind, r[13], s.color);
   shots.set(s.id, s);
   const a = avatars.get(s.owner);
-  if (a) {
+  if (a && !confirmed) {
     a.recoil = 1;
     if (nearness(a.p) > 0) burst(tmpA.copy(a.av.group.position).addScaledVector(a.p, 1.1 * a.size).addScaledVector(s.d, 1.2 * a.size), s.d, s.color, 4, 3.2, 0.9);
   }
@@ -766,6 +766,36 @@ function addShot(r) {
     const v = nearness(s.p0);
     if (s.kind === SHOT_KIND.boss) sfx.thud(v * 0.5);
     else sfx.fire(v * 0.45);
+  }
+}
+
+const volleys = [];
+let ghostId = 0;
+
+function predictVolley(now) {
+  const st = me.stats, tilt = lobTilt(), flat = Math.cos(tilt), t0 = serverNow();
+  const rg = Math.round(shotRange(st) * flat * 100) / 100;
+  const sp = st.shotSpeed * (st.lob ? ABILITY.lob.speed : flat);
+  const kind = st.lob ? SHOT_KIND.shell : st.boulder ? SHOT_KIND.boulder : SHOT_KIND.normal;
+  const count = st.ring > 0 ? st.ring : 1, ids = [];
+  const launch = (angle, barrels) => {
+    for (let b = 0; b < barrels; b++) {
+      const dir = tmpA.copy(me.c).applyAxisAngle(me.p, angle);
+      const side = tmpB.crossVectors(dir, me.p).multiplyScalar(((b - (barrels - 1) / 2) * ABILITY.barrels.gap) / R);
+      const origin = tmpC.copy(me.p).addScaledVector(dir, 0.9 / R).add(side).normalize();
+      tangentize(dir, origin);
+      ids.push(--ghostId);
+      addShot([ghostId, me.id, origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, sp, rg, st.shotRadius, t0, kind, 0, 0, Math.max(0, me.y)]);
+    }
+  };
+  for (let i = 0; i < count; i++) launch((i / count) * Math.PI * 2, st.barrels);
+  if (st.rear) launch(Math.PI, 1);
+  volleys.push({ ids, rg, t0, at: now });
+}
+
+function dropStaleVolleys(now) {
+  while (volleys.length && now - volleys[0].at > 450) {
+    for (const id of volleys.shift().ids) shots.delete(id);
   }
 }
 
@@ -1149,9 +1179,9 @@ scene.add(landing);
 const lobTilt = () => (me.stats.lob === 1 && !me.pilot ? clamp((me.pitch - 0.3) * 1.3, 0, MAX_ELEVATION) : 0);
 
 function updateAim() {
-  aimLine.visible = me.playing && !me.dead;
-  landing.visible = aimLine.visible && (me.stats.lob === 1 || me.pilot);
-  if (!aimLine.visible) return;
+  aimLine.visible = false;
+  landing.visible = me.playing && !me.dead && (me.stats.lob === 1 || me.pilot);
+  if (!landing.visible) return;
   if (landing.visible) {
     const a = (me.pilot ? EVENTS.ship.strikeRange : shotRange(me.stats) * Math.cos(lobTilt())) / R;
     tmpA.copy(me.p).multiplyScalar(Math.cos(a)).addScaledVector(me.c, Math.sin(a));
@@ -1159,27 +1189,6 @@ function updateAim() {
     landing.quaternion.setFromUnitVectors(tmpB.set(0, 0, 1), tmpA);
     landing.scale.setScalar(me.pilot ? EVENTS.ship.strikeSplash : me.stats.splash);
   }
-  const pos = aimGeo.attributes.position;
-  tmpD.crossVectors(me.c, me.p);
-  const flat = me.pilot || me.stats.lob === 1 || me.stats.lap === 1;
-  const reach = flat ? 16 : shotRange(me.stats);
-  if (!flat) {
-    landing.visible = true;
-    const a = reach / R;
-    tmpA.copy(me.p).multiplyScalar(Math.cos(a)).addScaledVector(me.c, Math.sin(a));
-    landing.position.copy(tmpA).multiplyScalar(R + ground(tmpA) + 0.25);
-    landing.quaternion.setFromUnitVectors(tmpB.set(0, 0, 1), tmpA);
-    landing.scale.setScalar(0.5 + me.stats.shotRadius);
-  }
-  for (let i = 0; i <= AIM_SEGMENTS; i++) {
-    const dist = 1.2 + ((Math.min(reach, 60) - 1.2) * i) / AIM_SEGMENTS, a = dist / R;
-    tmpA.copy(me.p).multiplyScalar(Math.cos(a)).addScaledVector(me.c, Math.sin(a));
-    tmpB.copy(tmpA).multiplyScalar(R + ground(tmpA) + (flat ? 0.3 : Math.max(0.2, shotAltitude(dist, reach, 0))));
-    const w = 0.07 * (1 - i / (AIM_SEGMENTS + 4));
-    pos.setXYZ(i * 2, tmpB.x - tmpD.x * w, tmpB.y - tmpD.y * w, tmpB.z - tmpD.z * w);
-    pos.setXYZ(i * 2 + 1, tmpB.x + tmpD.x * w, tmpB.y + tmpD.y * w, tmpB.z + tmpD.z * w);
-  }
-  pos.needsUpdate = true;
 }
 
 function screenPoint(v) {
@@ -1245,7 +1254,7 @@ function applyMe(m) {
   const counts = new Map();
   for (const id of m.cards) counts.set(id, (counts.get(id) || 0) + 1);
   hud.setBuild([...counts].map(([id, count]) => ({ id, name: CARD_BY_ID[id].name, rarity: CARD_BY_ID[id].rarity, count })));
-  if (m.offer) hud.showCards(m.offer.map((id) => ({ id, name: CARD_BY_ID[id].name, desc: CARD_BY_ID[id].desc, rarity: CARD_BY_ID[id].rarity })));
+  if (m.offer) hud.showCards(m.offer.map((id) => ({ id, name: CARD_BY_ID[id].name, desc: cardText(id, counts.get(id) || 0), rarity: CARD_BY_ID[id].rarity })));
   else hud.hideCards();
   if (leveled) {
     sfx.level();
@@ -1317,7 +1326,17 @@ const handlers = {
   s: applySnapshot,
   roster: (m) => applyRoster(m.r),
   sh(m) {
-    for (const r of m.s) addShot(r);
+    const volley = volleys[0];
+    const mine = volley ? m.s.filter((r) => r[1] === me.id && Math.abs(r[9] - volley.rg) < 0.3) : [];
+    if (mine.length) {
+      volleys.shift();
+      for (const id of volley.ids) shots.delete(id);
+    }
+    for (const r of m.s) {
+      const own = mine.includes(r);
+      if (own) r[11] = volley.t0;
+      addShot(r, own);
+    }
   },
   sx(m) {
     const s = shots.get(m.id);
@@ -1705,6 +1724,7 @@ function updateMe(dt, now) {
     if (firing && !soaking && !me.swimming && me.y < 4 && now - me.lastFire >= 1000 / rate) {
       me.lastFire = now;
       send({ t: 'fire', d: [me.c.x, me.c.y, me.c.z].map((v) => Math.round(v * 10000) / 10000), e: Math.round(lobTilt() * 1000) / 1000 });
+      if (!me.pilot) predictVolley(now);
       sfx.fire();
       me.shake = Math.max(me.shake, 0.18);
     }
@@ -1852,6 +1872,7 @@ function tick(now) {
   updateAvatars(dt);
   updateNodes(dt);
   updateCritters(dt);
+  dropStaleVolleys(now);
   updateShots();
   updateMeteors();
   updatePlaces(now);

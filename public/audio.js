@@ -2,7 +2,7 @@ const MAX_VOICES = 24;
 const LOOKAHEAD = 0.15;
 const TICK_MS = 40;
 const MUSIC_GAIN = 0.2;
-const CROSSFADE = 0.45;
+const FADE_TIME_CONSTANT = 0.45;
 const COMP_MAKEUP = 1.51;
 const CLIP_RANGE = 2;
 const CLIP_KNEE = 0.5;
@@ -550,73 +550,73 @@ const BASS_STEP = { x: 0, f: 7, o: 12 };
 
 const MOODS = {
   menu: {
-    bpm: 66, swing: 0, key: 60, bars: 2, gain: 0.21,
+    bpm: 66, swing: 0, key: 60, bars: 2, gain: 0.23,
     chords: [[0, MAJ7], [5, MAJ7], [0, MAJ9], [5, MAJ7]],
-    pad: { wave: 'triangle', vol: 0.5, atk: 1.2, rel: 2, det: 6, lp: 900 },
+    pad: { wave: 'triangle', vol: 0.6, atk: 1.2, rel: 2, det: 6, lp: 900 },
     lead: {
-      mode: 'arp', patch: 'bell', oct: 12, span: 2, rise: 0, vol: 0.22,
+      mode: 'arp', patch: 'bell', oct: 0, span: 2, rise: 0, vol: 0.26,
       rhythms: ['x.......x.....x.', 'x.....x.....x...', '....x.......x.x.', 'x...........x...'],
       shapes: [[1], [2, -1], [-1]],
     },
-    bass: { pattern: 'x...............', wave: 'sine', vol: 0.3, len: 14, hold: 0.5, lp: 400 },
+    bass: { pattern: 'x...............', wave: 'triangle', vol: 0.16, len: 14, hold: 0.5, lp: 300 },
     drums: [],
     sparkle: 0.5,
   },
   day: {
-    bpm: 112, swing: 0.3, key: 60, scale: MAJOR_PENTA, bars: 1, gain: 0.29,
+    bpm: 112, swing: 0.3, key: 60, scale: MAJOR_PENTA, bars: 1, gain: 0.3,
     chords: [[0, MAJ], [-3, MIN7], [5, MAJ7], [7, MAJ]],
-    pad: { wave: 'triangle', vol: 0.3, atk: 0.15, rel: 0.6, det: 5, lp: 1400 },
+    pad: { wave: 'triangle', vol: 0.42, atk: 0.15, rel: 0.6, det: 5, lp: 1400 },
     lead: {
-      mode: 'tune', patch: 'pluck', oct: 12, vol: 0.3,
+      mode: 'tune', patch: 'pluck', oct: 12, vol: 0.34,
       rhythms: ['x..xx.x.x..x....', 'x..xx..xx.x.x...', 'x.x.x..xx..xx...', 'x..x..x.x..xx.x.'],
     },
-    bass: { pattern: 'x.....o.x..f..o.', wave: 'triangle', vol: 0.3, len: 2.5, hold: 0.3, lp: 700 },
+    bass: { pattern: 'x.....o.x..f..o.', wave: 'triangle', vol: 0.24, len: 2.5, hold: 0.3, lp: 700 },
     drums: [
       ['kick', 'x.......x.x.....', 0.5],
       ['snare', '....x.......x...', 0.14],
-      ['hat', '..x...x...x...x.', 0.1, 0.12],
-      ['shaker', 'x..x..x.x..x..x.', 0.07],
+      ['hat', '..x...x...x...x.', 0.14, 0.12],
+      ['shaker', 'x..x..x.x..x..x.', 0.1],
     ],
     fill: 'snare', sparkle: 0.3,
   },
   night: {
-    bpm: 80, swing: 0.12, key: 57, scale: MINOR_PENTA, bars: 1, gain: 0.22,
+    bpm: 80, swing: 0.12, key: 57, scale: MINOR_PENTA, bars: 1, gain: 0.25,
     chords: [[0, MIN7], [-4, MAJ7], [5, MIN7], [-5, MIN7]],
-    pad: { wave: 'triangle', vol: 0.4, atk: 0.6, rel: 1.2, det: 7, lp: 800 },
+    pad: { wave: 'triangle', vol: 0.5, atk: 0.6, rel: 1.2, det: 7, lp: 800 },
     lead: {
-      mode: 'tune', patch: 'bell', oct: 12, vol: 0.18,
+      mode: 'tune', patch: 'bell', oct: 12, vol: 0.2,
       rhythms: ['x.....x...x.....', 'x...x.......x...', '..x.....x.x.....', 'x.......x.....x.'],
     },
-    bass: { pattern: 'x.........x.....', wave: 'sine', vol: 0.3, len: 6, hold: 0.4, lp: 400 },
+    bass: { pattern: 'x.........x.....', wave: 'triangle', vol: 0.18, len: 6, hold: 0.4, lp: 300 },
     drums: [
       ['kick', 'x.........o.....', 0.3],
-      ['shaker', '....x.......x...', 0.05, 0.06],
+      ['shaker', '....x.......x...', 0.07, 0.06],
     ],
     crickets: 0.8, sparkle: 0.2,
   },
   danger: {
-    bpm: 152, swing: 0, key: 62, bars: 1, gain: 0.33,
+    bpm: 152, swing: 0, key: 62, bars: 1, gain: 0.43,
     chords: [[0, MIN], [0, MIN], [-4, MAJ], [-2, MAJ]],
     pad: { wave: 'sawtooth', vol: 0.22, atk: 0.05, rel: 0.3, det: 10, lp: 700 },
     lead: {
-      mode: 'arp', patch: 'chip', oct: 12, span: 2, rise: 0, vol: 0.2,
+      mode: 'arp', patch: 'chip', oct: 0, span: 2, rise: 0, vol: 0.26,
       rhythms: ['x.xx.xx.x.xx.xx.', 'xx.xx.x.xx.xx.x.', 'x.x.xx.xx.x.xxx.'],
       shapes: [[1], [2, -1], [-1], [1, 1, -2]],
     },
-    bass: { pattern: 'x.x.x.x.x.x.x.xo', wave: 'sawtooth', vol: 0.32, len: 1.6, hold: 0.4, lp: [900, 250] },
+    bass: { pattern: 'x.x.x.x.x.x.x.xo', wave: 'sawtooth', vol: 0.26, len: 1.6, hold: 0.4, lp: [900, 250] },
     drums: [
-      ['kick', 'x...x...x...x.x.', 0.6],
+      ['kick', 'x...x...x...x.x.', 0.5],
       ['snare', '....x.......x..o', 0.25],
-      ['hat', 'x.x.x.x.x.x.x.x.', 0.1, 0.4],
+      ['hat', 'x.x.x.x.x.x.x.x.', 0.13, 0.4],
     ],
     fill: 'snare', sparkle: 0,
   },
   boss: {
-    bpm: 92, swing: 0.15, key: 52, scale: DARK_PENTA, bars: 1, gain: 0.28,
+    bpm: 92, swing: 0.15, key: 52, scale: DARK_PENTA, bars: 1, gain: 0.31,
     chords: [[0, MIN], [1, MAJ], [0, MIN], [-2, MIN]],
-    pad: { wave: 'sawtooth', vol: 0.25, atk: 0.2, rel: 0.5, det: 12, lp: 500 },
+    pad: { wave: 'sawtooth', vol: 0.3, atk: 0.2, rel: 0.5, det: 12, lp: 500 },
     lead: {
-      mode: 'tune', patch: 'growl', oct: 12, vol: 0.2,
+      mode: 'tune', patch: 'growl', oct: 12, vol: 0.26,
       rhythms: ['x.....x.....x...', 'x.......x...x.x.', 'x...x.......x...'],
     },
     bass: { pattern: 'x.....x.x.....xo', wave: 'sawtooth', vol: 0.4, len: 2.5, hold: 0.4, lp: [500, 150] },
@@ -629,30 +629,30 @@ const MOODS = {
     fill: 'kick', sparkle: 0,
   },
   eclipse: {
-    bpm: 56, swing: 0, key: 61, bars: 2, gain: 0.16,
+    bpm: 56, swing: 0, key: 61, bars: 2, gain: 0.175,
     chords: [[0, MINMAJ7], [6, MINMAJ7], [0, MINMAJ7], [3, DIM7]],
-    pad: { wave: 'triangle', vol: 0.3, atk: 2, rel: 2.5, det: 28, lp: 800 },
+    pad: { wave: 'triangle', vol: 0.4, atk: 2, rel: 2.5, det: 28, lp: 800 },
     lead: {
-      mode: 'arp', patch: 'glass', oct: 12, span: 2, rise: 0, vol: 0.14,
+      mode: 'arp', patch: 'glass', oct: 12, span: 1, rise: 0, vol: 0.2,
       rhythms: ['x...........x...', '......x.........', 'x.......x.....x.', '..........x.....'],
       shapes: [[2, -1], [-1], [3, -2]],
     },
     drums: [['kick', 'x...............................', 0.3]],
-    drone: 0.35, sparkle: 0.15,
+    drone: 0.28, sparkle: 0.15,
   },
   ship: {
-    bpm: 124, swing: 0, key: 62, bars: 1, gain: 0.22,
+    bpm: 124, swing: 0, key: 62, bars: 1, gain: 0.3,
     chords: [[0, MAJ7], [2, MAJ], [4, MIN7], [7, MAJ]],
     pad: { wave: 'triangle', vol: 0.3, atk: 0.3, rel: 0.8, det: 9, lp: [700, 2200] },
     lead: {
-      mode: 'arp', patch: 'chip', oct: 12, span: 3, rise: 2, vol: 0.22,
+      mode: 'arp', patch: 'chip', oct: 0, span: 2, rise: 1, vol: 0.26,
       rhythms: ['x.x.x.x.x.x.x.x.', 'x.xxx.x.x.xxx.x.', 'x.x.x.xxx.x.x.xx'],
       shapes: [[1], [2, -1], [1, 1, 1, -2]],
     },
-    bass: { pattern: 'x.......x.....o.', wave: 'triangle', vol: 0.3, len: 6, hold: 0.5, lp: 500 },
+    bass: { pattern: 'x.......x.....o.', wave: 'triangle', vol: 0.22, len: 6, hold: 0.5, lp: 500 },
     drums: [
       ['kick', 'x.......x.......', 0.45],
-      ['hat', '..x...x...x...x.', 0.07, 0.1],
+      ['hat', '..x...x...x...x.', 0.1, 0.1],
     ],
     riser: 0.12, sparkle: 0.4,
   },
@@ -786,17 +786,17 @@ function musicEngine(kit, bus, echo) {
     return out;
   }
 
-  function padChord(v, dur) {
+  function padChord(v, span) {
     const p = m.pad, floor = m.key - 5;
     for (const t of tones) {
       for (const det of [-p.det, p.det]) {
-        tone(v, p.wave, hz(fold(t, floor)), dur, p.vol / tones.length, { atk: p.atk, hold: dur - p.atk - p.rel, det, lp: p.lp });
+        tone(v, p.wave, hz(fold(t, floor)), span + p.rel, p.vol / tones.length, { atk: p.atk, hold: span - p.atk, det, lp: p.lp });
       }
     }
   }
 
-  function drone(v, dur) {
-    const f = hz(fold(tones[0], 36)), shape = { atk: 1.2, hold: dur - 2.6 };
+  function drone(v, span) {
+    const f = hz(fold(tones[0], 36)), dur = span + 2.5, shape = { atk: 1.5, hold: span - 1.5 };
     tone(v, 'sine', f, dur, m.drone, { ...shape, det: -14 });
     tone(v, 'sine', f, dur, m.drone, { ...shape, det: 14 });
     tone(v, 'triangle', f * 1.5, dur, m.drone * 0.25, { ...shape, det: 9 });
@@ -826,8 +826,8 @@ function musicEngine(kit, bus, echo) {
     tones = chordTones(m, Math.floor(bar / m.bars));
     line = m.lead.mode === 'tune' ? tuneBar(bar) : arpBar(bar);
     if (bar % m.bars === 0) {
-      padChord(v, span + m.pad.rel * 0.5);
-      if (m.drone) drone(v, span + 1.3);
+      padChord(v, span);
+      if (m.drone) drone(v, span);
     }
     if (rand() < m.sparkle) sparkle(v);
     if (m.crickets && rand() < m.crickets) crickets(v);
@@ -849,7 +849,7 @@ function musicEngine(kit, bus, echo) {
     if (offset === undefined) return;
     const f = hz(fold(tones[0], 36) + offset), dur = b.len * stepDur, shape = { atk: 0.008, hold: dur * b.hold };
     tone(v, b.wave, f, dur, b.vol, { ...shape, lp: b.lp });
-    tone(v, 'sine', f, dur, b.vol * 0.8, shape);
+    tone(v, 'sine', f, dur, b.vol * 0.5, shape);
   }
 
   function playDrums(v, s, bar) {
@@ -873,13 +873,13 @@ function musicEngine(kit, bus, echo) {
   function setMood(mood, when) {
     if (mood === name) return;
     if (!MOODS[mood]) throw new Error(`audio: unknown music mood "${mood}"`);
-    if (deck) deck.gain.setTargetAtTime(0, when, CROSSFADE);
+    if (deck) deck.gain.setTargetAtTime(0, when, FADE_TIME_CONSTANT);
     name = mood;
     m = MOODS[mood];
     stepDur = 15 / m.bpm;
     deck = ctx.createGain();
     deck.gain.setValueAtTime(0, when);
-    deck.gain.setTargetAtTime(m.gain, when, CROSSFADE);
+    deck.gain.setTargetAtTime(m.gain, when, FADE_TIME_CONSTANT);
     deck.connect(bus);
     echo.delay.delayTime.setTargetAtTime(3 * stepDur, when, 0.2);
     step = 0;
