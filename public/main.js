@@ -1323,11 +1323,11 @@ function updateShip(dt, now) {
   ship.mesh.rotateY(now / 900);
 }
 
-const TOUR = { altitude: 15, scale: 1.5, speed: 11, turn: 0.55, look: 1.4, near: 14, reach: 24, linger: 16000, entry: 2.5 };
+const TOUR = { altitude: 15, scale: 1.5, speed: 11, maxSpeed: 22, accel: 8, turn: 0.7, reach: 24, dist: 15, pitch: 0.4, entry: 2.5 };
 const tour = {
-  on: false, id: 0, mesh: null, follow: null, nextAim: 0, sentAt: 0, blend: 0,
-  p: new THREE.Vector3(0, 1, 0), f: new THREE.Vector3(0, 0, 1), view: new THREE.Vector3(0, 0, 1), aim: new THREE.Vector3(0, 1, 0),
-  lookDir: new THREE.Vector3(0, 1, 0), from: new THREE.Vector3(), cam: new THREE.Vector3(), look: new THREE.Vector3(),
+  on: false, id: 0, mesh: null, sentAt: 0, blend: 0, speed: 0, steer: 0, yaw: 0, pitch: 0, dist: 0, drag: null,
+  p: new THREE.Vector3(0, 1, 0), f: new THREE.Vector3(0, 0, 1), view: new THREE.Vector3(0, 0, 1),
+  from: new THREE.Vector3(), cam: new THREE.Vector3(), look: new THREE.Vector3(), aim: new THREE.Vector3(),
 };
 const visitors = new Map();
 const beamGeo = new THREE.ConeGeometry(2.6, 9, 20, 1, true);
@@ -1379,46 +1379,20 @@ function updateVisitors(dt, now) {
   }
 }
 
-function turnToward(f, p, goal, max) {
-  tmpD.crossVectors(p, f);
-  tmpC.copy(goal).sub(p);
-  const turn = clamp(Math.atan2(tmpC.dot(tmpD), tmpC.dot(f)), -max, max);
-  f.multiplyScalar(Math.cos(turn)).addScaledVector(tmpD, Math.sin(turn));
-  tangentize(f, p);
-}
-
-function pickSight(now) {
-  const last = tour.follow;
-  tour.nextAim = now + TOUR.linger;
-  tour.follow = null;
-  if (boss.state === 1 || boss.state === 2) {
-    tour.aim.copy(boss.dir);
-    return;
-  }
-  let best = -Infinity;
-  for (const a of avatars.values()) {
-    if (a.dead) continue;
-    let crowd = Math.random() * 2 - (a === last ? 3 : 0);
-    for (const b of avatars.values()) if (b !== a && !b.dead && a.p.distanceTo(b.p) * R < 30) crowd++;
-    if (crowd > best) {
-      best = crowd;
-      tour.follow = a;
-    }
-  }
-  if (!tour.follow) tour.aim.randomDirection();
-}
-
 function startTour() {
   if (!world || me.playing || tour.on) return;
   sound.unlock();
   tour.on = true;
   tour.blend = 0;
-  tour.nextAim = 0;
+  tour.speed = TOUR.speed;
+  tour.steer = 0;
+  tour.yaw = 0;
+  tour.pitch = TOUR.pitch;
+  tour.dist = TOUR.dist;
   tour.from.copy(camera.position);
   tour.p.copy(camera.position).normalize();
   anyTangent(tour.p, tour.f);
   tour.view.copy(tour.f);
-  tour.lookDir.copy(tour.p);
   hud.hideStart();
   hud.setTouring(true);
 }
@@ -1426,7 +1400,7 @@ function startTour() {
 function leaveTour() {
   if (!tour.on) return;
   tour.on = false;
-  tour.follow = null;
+  tour.drag = null;
   send({ t: 'tour' });
   attract = Math.atan2(tour.p.z, tour.p.x);
   hud.setTouring(false);
@@ -1436,15 +1410,15 @@ function leaveTour() {
 function updateTour(dt, now) {
   tour.mesh.visible = tour.on;
   if (!tour.on) return;
-  if (now >= tour.nextAim || (tour.follow && (tour.follow.dead || avatars.get(tour.follow.id) !== tour.follow))) pickSight(now);
-  const goal = tour.follow ? tour.follow.p : tour.aim;
-  if (goal.distanceTo(tour.p) * R > TOUR.near) turnToward(tour.f, tour.p, goal, TOUR.turn * dt);
-  tour.p.addScaledVector(tour.f, (TOUR.speed * dt) / R).normalize();
+  const held = (...codes) => (codes.some((c) => keys.has(c)) ? 1 : 0);
+  tour.steer += (held('KeyA', 'ArrowLeft') - held('KeyD', 'ArrowRight') - tour.steer) * Math.min(1, dt * 4);
+  tour.speed = clamp(tour.speed + (held('KeyW', 'ArrowUp') - held('KeyS', 'ArrowDown')) * TOUR.accel * dt, 0, TOUR.maxSpeed);
+  const turn = tour.steer * TOUR.turn * dt;
+  tmpD.crossVectors(tour.p, tour.f);
+  tour.f.multiplyScalar(Math.cos(turn)).addScaledVector(tmpD, Math.sin(turn));
+  tour.p.addScaledVector(tour.f, (tour.speed * dt) / R).normalize();
   tangentize(tour.f, tour.p);
-  tangentize(tour.view, tour.p);
-  if (goal.distanceTo(tour.p) * R > 3) turnToward(tour.view, tour.p, goal, TOUR.look * dt);
-  tmpA.copy(tour.p).addScaledVector(tour.view, Math.min(goal.distanceTo(tour.p) * R, TOUR.reach) / R).normalize();
-  tour.lookDir.lerp(tmpA, 1 - Math.exp(-3 * dt)).normalize();
+  tangentize(tour.view.lerp(tour.f, 1 - Math.exp(-3 * dt)), tour.p);
   placeSaucer(tour.mesh, tour.p, now, 0);
   if (now - tour.sentAt < 100) return;
   tour.sentAt = now;
@@ -1455,8 +1429,11 @@ function updateTour(dt, now) {
 function tourCamera(dt) {
   tour.blend = Math.min(1, tour.blend + dt / TOUR.entry);
   const ease = smooth(0, 1, tour.blend);
-  tour.cam.copy(tour.mesh.position).addScaledVector(tour.view, -14).addScaledVector(tour.p, 6);
-  tour.look.copy(tour.lookDir).multiplyScalar(R + ground(tour.lookDir));
+  tmpD.crossVectors(tour.p, tour.view);
+  tour.aim.copy(tour.view).multiplyScalar(Math.cos(tour.yaw)).addScaledVector(tmpD, Math.sin(tour.yaw));
+  tour.cam.copy(tour.mesh.position).addScaledVector(tour.aim, -Math.cos(tour.pitch) * tour.dist).addScaledVector(tour.p, Math.sin(tour.pitch) * tour.dist);
+  tmpA.copy(tour.p).addScaledVector(tour.aim, TOUR.reach / R).normalize();
+  tour.look.copy(tmpA).multiplyScalar(R + ground(tmpA));
   camera.position.lerpVectors(tour.from, tour.cam, ease);
   camera.up.lerpVectors(Y_AXIS, tour.p, ease).normalize();
   camera.lookAt(tmpA.copy(tour.look).multiplyScalar(ease));
@@ -2256,7 +2233,12 @@ const keys = new Set();
 let mouseFire = false, yawDelta = 0;
 const PICK_KEYS = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3, Digit5: 4 };
 window.addEventListener('keydown', (e) => {
-  if (e.code === 'Escape' && tour.on) return leaveTour();
+  if (tour.on) {
+    if (e.code === 'Escape') return leaveTour();
+    if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+    keys.add(e.code);
+    return;
+  }
   if (e.target.tagName === 'INPUT' || !me.playing) return;
   if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
   press(e.code, e.repeat);
@@ -2410,6 +2392,26 @@ window.addEventListener('mousemove', (e) => {
   me.pitch = clamp(me.pitch + e.movementY * 0.002, 0.08, 1.25);
 });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+canvas.addEventListener('pointerdown', (e) => {
+  if (tour.on) tour.drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+});
+window.addEventListener('pointermove', (e) => {
+  if (!tour.drag || tour.drag.id !== e.pointerId) return;
+  tour.yaw -= (e.clientX - tour.drag.x) * 0.005;
+  tour.pitch = clamp(tour.pitch + (e.clientY - tour.drag.y) * 0.004, -0.15, 1.35);
+  tour.drag.x = e.clientX;
+  tour.drag.y = e.clientY;
+});
+const endDrag = (e) => {
+  if (tour.drag?.id === e.pointerId) tour.drag = null;
+};
+window.addEventListener('pointerup', endDrag);
+window.addEventListener('pointercancel', endDrag);
+canvas.addEventListener('wheel', (e) => {
+  if (!tour.on) return;
+  e.preventDefault();
+  tour.dist = clamp(tour.dist * Math.exp(e.deltaY * 0.001), 7, 45);
+}, { passive: false });
 
 const moveDir = new THREE.Vector3(), rightDir = new THREE.Vector3(), nextP = new THREE.Vector3(), pullDir = new THREE.Vector3();
 

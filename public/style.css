@@ -2632,6 +2632,23 @@ body:not(.is-playing) .pointer {
   opacity: .7;
 }
 
+.touring__touch,
+.is-touch .touring__keys {
+  display: none;
+}
+
+.is-touch .touring__touch {
+  display: inline;
+}
+
+.is-touring #game {
+  cursor: grab;
+}
+
+.is-touring #game:active {
+  cursor: grabbing;
+}
+
 .touring__leave {
   display: inline-flex;
   flex: none;
