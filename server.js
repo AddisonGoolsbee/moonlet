@@ -96,6 +96,7 @@ const TOUCH_GAP_S = 0.8;
 const JINK_S = 0.3;
 const BURST_GAP_S = 0.15;
 const SPIT_BAND = [10, 16];
+const CHARGER_GAP = 0.6;
 const MINION_LEASH = 8;
 const WARDEN_LEASH = 12;
 const WARDEN_GAP = 3.5;
@@ -1854,11 +1855,16 @@ function critterTick(critter, now, dt) {
   if (def.fuse && fuse(critter, prey, now)) return;
   if (def.charge && rush(critter, prey, now, dt)) return;
   if (line && (def.touch > 0 || def.fuse || def.charge)) {
-    if (def.touch > 0 && dist(critter.p, prey.p) < def.radius + radiusOf(prey)) {
+    const gap = dist(critter.p, prey.p) - def.radius - radiusOf(prey);
+    if (def.touch > 0 && gap < 0) {
       critter.f = line;
       return bite(critter, prey, def.touch * (mad ? ENRAGE.touch : 1), now);
     }
-    dir = line;
+    if (def.charge && gap < CHARGER_GAP) {
+      critter.f = line;
+      if (gap >= 0) return;
+    }
+    dir = def.charge && gap < 0 ? flip(line) : line;
   } else if (line && def.shoot) {
     const gap = dist(critter.p, prey.p);
     critter.f = line;
