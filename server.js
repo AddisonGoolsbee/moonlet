@@ -3215,10 +3215,13 @@ function resetArena() {
   for (const post of sentinelPosts) Object.assign(post, { critter: null, left: 0 });
   for (const node of nodes) Object.assign(node, { hp: node.def.hp, lucky: arena.world && rollLucky(node), fuse: null, respawnAt: 0 });
   boss = null;
+  moonFreeAt = 0;
   ship = null;
   meteor = null;
   timed = null;
   goldenId = 0;
+  bubbles = [];
+  geyserRest.fill(0);
   sea = 0;
   falling.length = 0;
   Object.assign(reign, { id: 0, base: 0, stage: 0, pods: [], woke: false });
