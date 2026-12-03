@@ -247,6 +247,8 @@ export function shotPosition(p0, d, distance, out) {
   return out;
 }
 
+export const spreadOf = (id, volley, k) => hash3(id, volley, k, 7919) * 2 - 1;
+
 export function mulberry32(a) {
   return function () {
     a |= 0;

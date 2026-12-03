@@ -6,7 +6,7 @@ import {
   R, TICK_MS, JUMP_DODGE, PLAYER_RADIUS, LEVEL_CAP, EVOLVE_LEVELS, POPULATION, PROTECT_MS, RESPAWN_MS,
   DEATH_LEVEL_KEEP, RARITY_WEIGHTS, UNDERDOG, SHOT_CANCEL, REIGN, ASCEND, DEATH_SCORE_KEEP, STOMP_RADIUS, STOMP_FALLOFF, STOMP_HOP, SWIM, SPAWN_CLEARANCE, LUCKY, maxHpAt, xpNeed, xpTotal, bounty, sizeOf, paceOf, sunDirection, isNight, NODE_TYPES,
   CRITTERS, CRITTER_KEYS, ENRAGE, ABILITY, PLACES, EVENTS, SHOT_KIND, CLASSES, CLASS_KEYS, evolutionsOf,
-  classForLevel, CARDS, deriveStats, shotRange, shotPosition, shotAltitude, LAUNCH_FADE, MAX_ELEVATION, PLAYER_HEIGHT, GRAVITY, JUMP_COOLDOWN, AIR_DODGE, mulberry32, makeWorld, configureWorld, BASE_LIFT,
+  classForLevel, CARDS, deriveStats, shotRange, shotPosition, shotAltitude, spreadOf, LAUNCH_FADE, MAX_ELEVATION, PLAYER_HEIGHT, GRAVITY, JUMP_COOLDOWN, AIR_DODGE, mulberry32, makeWorld, configureWorld, BASE_LIFT,
 } from './shared/world.js';
 import { ROOM_CODE } from './shared/rooms.js';
 import { roomApi, enterRoom } from './rooms.js';
@@ -598,7 +598,7 @@ function onMessage(conn, text) {
   if (msg.t === 'leave') return onLeave(conn, pl);
   switch (msg.t) {
     case 'm': return onMove(pl, msg.d, now);
-    case 'fire': return onFire(pl, msg.d, msg.e, msg.c, now);
+    case 'fire': return onFire(pl, msg.d, msg.e, msg.c, now, msg.n);
     case 'respawn': return onRespawn(pl, now);
     case 'pick': return onPick(pl, msg.i);
     case 'evolve': return onEvolve(pl, msg.c);
@@ -694,9 +694,10 @@ function snapBack(pl, now) {
 
 const zipping = (pl, p, now) => now < pl.zipUntil && dist(p, pl.zip.to) <= dist(pl.zip.from, pl.zip.to) + MOVE_LIMIT;
 
-function onFire(pl, d, e, c, now) {
+function onFire(pl, d, e, c, now, n) {
   if (!Array.isArray(d) || d.length !== 3 || !d.every((v) => Number.isFinite(v)) || !Number.isFinite(e)) return;
-  if (c !== undefined && !Number.isFinite(c)) return;
+  if ((c !== undefined && !Number.isFinite(c)) || (n !== undefined && !Number.isSafeInteger(n))) return;
+  pl.fireN = n;
   const aim = tangent(pl.p, d);
   if (aim) fire(pl, aim, Math.min(MAX_ELEVATION, Math.max(0, e)), now, Math.min(1, Math.max(0, c ?? 0)));
 }
@@ -721,7 +722,7 @@ function onEvolve(pl, c) {
   if (typeof c === 'string' && pl.evo && pl.evo.includes(c)) evolve(pl, c);
 }
 
-const shotView = (s) => [s.id, s.owner, ...s.p0, ...s.d, s.sp, s.rg, s.r, s.t0, s.kind, s.flags, s.lift, s.h0];
+const shotView = (s) => [s.id, s.owner, ...s.p0, ...s.d, s.sp, s.rg, s.r, s.t0, s.kind, s.flags, s.lift, s.h0, r2(s.damage)];
 const critterView = (c) => [c.id, c.ti, r4(c.p[0]), r4(c.p[1]), r4(c.p[2]), r4(c.f[0]), r4(c.f[1]), r4(c.f[2]), Math.ceil(c.hp), c.owner];
 const bossView = () => boss && [boss.state, r4(boss.p[0]), r4(boss.p[1]), r4(boss.p[2]), Math.ceil(boss.hp), boss.maxHp, boss.pilot];
 const shipView = () => ship && [ship.state, r4(ship.p[0]), r4(ship.p[1]), r4(ship.p[2]), ship.pilot, Math.ceil(ship.fuel)];
@@ -1359,17 +1360,17 @@ function fire(pl, aim, e, now, c) {
     const side = cross(pl.p, dir);
     for (let b = 0; b < stats.barrels; b++) {
       const origin = advance(pl.p, side, ((b - (stats.barrels - 1) / 2) * ABILITY.barrels.gap) / R);
-      shoot(origin, rotate(origin, tangent(origin, dir), (Math.random() * 2 - 1) * stats.spread));
+      shoot(origin, rotate(origin, tangent(origin, dir), spreadOf(pl.id, pl.volleys, made.length) * stats.spread));
     }
   }
   if (stats.rear > 0) shoot(pl.p, flip(aim));
-  broadcast({ t: 'sh', s: made.map(shotView) });
+  broadcast({ t: 'sh', s: made.map(shotView), n: pl.fireN, v: pl.volleys });
 }
 
-function endShot(shot, travelled, hit) {
+function endShot(shot, travelled, hit, by) {
   shot.done = true;
   shots.delete(shot.id);
-  broadcast({ t: 'sx', id: shot.id, dist: r2(travelled), hit });
+  broadcast({ t: 'sx', id: shot.id, dist: r2(travelled), hit, by: by?.id, left: by && r2(by.damage) });
 }
 
 function burst(shot, target, origin, travelled) {
@@ -1379,13 +1380,13 @@ function burst(shot, target, origin, travelled) {
   for (let i = 0; i < count; i++) {
     const child = addShot({
       owner: shot.owner, p0: origin, d: rotate(origin, heading, count > 1 ? angle * ((2 * i) / (count - 1) - 1) : 0),
-      sp: shot.sp, slow: shot.slow, rg: range, r: shot.r, t0: Math.round(shot.t0 + (travelled / shot.sp) * 1000),
+      sp: shot.sp, slow: shot.slow, rg: range, r: shot.r, t0: timeAt(shot, travelled),
       kind: SHOT_KIND.normal, flags: 0, damage: shot.damage * damage, pierce: shot.pierce, splash: 0, blast: shot.blast,
     });
     child.seen = [target];
     made.push(child);
   }
-  broadcast({ t: 'sh', s: made.map(shotView) });
+  broadcast({ t: 'sh', s: made.map(shotView), from: shot.id });
 }
 
 function shove(target, push, n) {
@@ -1436,26 +1437,26 @@ function smoulder(target, dt, hurt) {
 
 const slowed = (target, now) => (now < target.slowUntil ? Math.max(SLOW_FLOOR, 1 - target.slowBy) : 1);
 
-function bounceShell(shot, pl, owner, now) {
+function bounceShell(shot, pl, owner) {
   const back = tangent(pl.p, owner.p) ?? randomTangent(pl.p), split = pl.stats.prism > 0 && !shot.fanned;
   const spec = {
-    owner: pl.id, p0: pl.p, sp: shot.sp / shot.slow, rg: r2(Math.min(shot.rg, Math.max(SHELL_BOUNCE_MIN, dist(pl.p, owner.p)))), r: shot.r, t0: now, flags: shot.flags, pierce: 0,
+    owner: pl.id, p0: pl.p, sp: shot.sp / shot.slow, rg: r2(Math.min(shot.rg, Math.max(SHELL_BOUNCE_MIN, dist(pl.p, owner.p)))), r: shot.r, t0: timeAt(shot, shot.rg), flags: shot.flags, pierce: 0,
     splash: shot.splash, kind: SHOT_KIND.shell, damage: shot.damage0 * (split ? PRISM_DAMAGE : 1), fanned: shot.fanned || split,
   };
   const made = (split ? [-PRISM_FAN, 0, PRISM_FAN] : [0]).map((turn) => launch(pl.p, turn === 0 ? back : rotate(pl.p, back, turn), SHOT_LEAD, spec));
-  broadcast({ t: 'sh', s: made.map(shotView) });
+  broadcast({ t: 'sh', s: made.map(shotView), from: shot.id });
 }
 
-function deflect(shot, pl, pos, travelled, now) {
+function deflect(shot, pl, pos, travelled) {
   endShot(shot, travelled, 1);
   const origin = unit(pos), back = tangent(origin, flip(carry(shot.p0, shot.d, travelled / R)));
   const split = pl.stats.prism > 0 && !shot.fanned;
   const spec = {
-    owner: pl.id, p0: origin, sp: shot.sp, slow: shot.slow, rg: shot.rg, r: shot.r, t0: now, flags: shot.flags, pierce: 0, splash: 0, blast: shot.blast, fanned: shot.fanned || split,
+    owner: pl.id, p0: origin, sp: shot.sp, slow: shot.slow, rg: shot.rg, r: shot.r, t0: timeAt(shot, travelled), flags: shot.flags, pierce: 0, splash: 0, blast: shot.blast, fanned: shot.fanned || split,
     kind: shot.kind === SHOT_KIND.boulder ? SHOT_KIND.boulder : SHOT_KIND.normal, damage: shot.damage0 * (split ? PRISM_DAMAGE : 1),
   };
   const made = (split ? [-PRISM_FAN, 0, PRISM_FAN] : [0]).map((turn) => addShot({ ...spec, d: turn === 0 ? back : rotate(origin, back, turn) }));
-  broadcast({ t: 'sh', s: made.map(shotView) });
+  broadcast({ t: 'sh', s: made.map(shotView), from: shot.id });
 }
 
 function strike(shot, target, pos, travelled, owner, now) {
@@ -1545,7 +1546,7 @@ function impact(shot, owner, { d, target, kind }, now) {
   if (kind === 'node') hurtNode(target, shot.damage, owner, now);
   else if (kind === 'boss') leech(owner, hurtBoss(shot.damage, owner, now));
   else if (kind === 'player' && shielded(target, now)) {
-    deflect(shot, target, pos, d, now);
+    deflect(shot, target, pos, d);
     return true;
   } else {
     const dealt = kind === 'critter' ? hurtCritter(target, shot.damage, owner) : hurtPlayer(target, shot.damage, owner, now, shot.flags);
@@ -1582,6 +1583,7 @@ function blast(pos, reach, damage, owner, now, powered, spared) {
 }
 
 const reachOf = (shot, now) => Math.min(shot.rg, (shot.sp * (now - shot.t0)) / 1000);
+const timeAt = (shot, travelled) => Math.round(shot.t0 + (travelled / shot.sp) * 1000);
 const scratch = [0, 0, 0];
 
 const clashIndex = (v) => Math.min(CLASH_CELLS - 1, Math.max(0, Math.floor(((v + 1) * CLASH_CELLS) / 2)));
@@ -1597,12 +1599,12 @@ function clash(a, b) {
   if (Math.abs(altitudeOf(a, da) - altitudeOf(b, db)) > a.r + b.r) return;
   const rockA = a.kind === SHOT_KIND.boulder, rockB = b.kind === SHOT_KIND.boulder;
   if (rockA && rockB) return;
-  if (rockA || rockB) return endShot(rockA ? b : a, rockA ? db : da, 1);
+  if (rockA || rockB) return endShot(rockA ? b : a, rockA ? db : da, 2, rockA ? a : b);
   const [weak, dw, strong, ds] = a.damage <= b.damage ? [a, da, b, db] : [b, db, a, da];
   if (strong.damage < SHOT_CANCEL.ratio * weak.damage) return;
   strong.damage -= weak.damage;
-  endShot(weak, dw, 1);
-  if (strong.damage <= 0 || strong.damage < SHOT_CANCEL.survive * strong.damage0) endShot(strong, ds, 1);
+  endShot(weak, dw, 2, strong);
+  if (strong.damage <= 0 || strong.damage < SHOT_CANCEL.survive * strong.damage0) endShot(strong, ds, 2);
 }
 
 function cancelShots(now) {
@@ -1688,7 +1690,7 @@ function sweepShots(now) {
       const landing = unit(shotPosition(shot.p0, shot.d, shot.rg, scratch));
       const guard = owner.stats && [...players.values()].find((pl) => pl !== owner && pl.stats.reflect > 0 && shielded(pl, now) && dist(pl.p, landing) <= shot.splash + pl.radius);
       if (guard) {
-        bounceShell(shot, guard, owner, now);
+        bounceShell(shot, guard, owner);
         continue;
       }
       blast(landing, shot.splash, shot.damage, owner, now, shot.flags);

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   R, makeWorld, NODE_TYPES, CRITTER_KEYS, EVENTS, SHOT_KIND, BASE_STATS, CARD_BY_ID, CLASSES, PLACES, ABILITY, GRAVITY, SHOT_ALT,
-  DEATH_LEVEL_KEEP, RESPAWN_MS, AIR_DODGE, PLAYER_HEIGHT, PLAYER_RADIUS, SWIM, CRITTERS, LAUNCH_FADE, MAX_ELEVATION, PROTECT_MS, JUMP_COOLDOWN, REIGN, ASCEND, sizeOf, paceOf, cardText, shotRange, shotAltitude, sunDirection, configureWorld,
+  DEATH_LEVEL_KEEP, RESPAWN_MS, AIR_DODGE, PLAYER_HEIGHT, PLAYER_RADIUS, SWIM, CRITTERS, LAUNCH_FADE, MAX_ELEVATION, PROTECT_MS, JUMP_COOLDOWN, REIGN, ASCEND, SHOT_CANCEL, sizeOf, paceOf, cardText, shotRange, shotAltitude, spreadOf, sunDirection, configureWorld,
 } from '/shared/world.js';
 import { ROOM_CODE } from '/shared/rooms.js';
 import { toonMaterial, buildNodeGeometries, buildCritterGeometries, buildPlaceGeometries, Avatar, MoonBoss } from './models.js';
@@ -706,6 +706,7 @@ const me = {
   hp: 100,
   maxHp: 100,
   stats: { ...BASE_STATS },
+  volley: 0,
   cls: 'sprout',
   offer: null,
   evo: null,
@@ -897,6 +898,7 @@ function addShot(r, confirmed) {
     lift: r[14] || 0,
     h0: r[15] || 0,
     reach: r[10], checked: 0, stop: Infinity, stopAt: 0, shown: false, target: null, skip: new Set(), passed: [], blocks: null, bi: 0,
+    damage: r[16], damage0: r[16], ct: -Infinity, cut: 0, shift: 0, fix: null, fixAt: 0, fixMs: 0, lag: 0, lagAt: 0,
   };
   s.blocks = s.owner > 0 && s.kind !== SHOT_KIND.shell ? nodeBlocks(s) : [];
   if (s.kind === SHOT_KIND.shell && !confirmed) shellWarning(s);
@@ -946,6 +948,11 @@ function nodeBlocks(s) {
 
 const shotPos = new THREE.Vector3(), SURE = 0.75, SHOT_STEP = 0.6;
 
+function shotAt(s, dist, out) {
+  const a = dist / R;
+  return out.copy(s.p0).multiplyScalar(Math.cos(a)).addScaledVector(s.d, Math.sin(a));
+}
+
 function predictHit(s, to) {
   while (s.bi < s.blocks.length && (s.blocks[s.bi].v.hp <= 0 || s.skip.has(s.blocks[s.bi].v))) s.bi++;
   const block = s.blocks[s.bi];
@@ -984,7 +991,7 @@ function predictHit(s, to) {
   s.shown = !target.av;
 }
 
-const gone = (t) => (t.av ? t.dead : t.node ? t.hp <= 0 : t.dying || critters.get(t.id) !== t);
+const gone = (t) => (t.av ? t.dead : t.node ? t.hp <= 0 : t.p0 ? false : t.dying || critters.get(t.id) !== t);
 
 function passTarget(s, dist) {
   if (s.target) s.skip.add(s.target);
@@ -995,27 +1002,37 @@ function passTarget(s, dist) {
 }
 
 const volleys = [];
-let ghostId = 0;
+let ghostId = 0, fireSeq = 0;
+const shifts = new Map();
+const aimDir = new THREE.Vector3(), barrelSide = new THREE.Vector3(), barrelAt = new THREE.Vector3(), barrelDir = new THREE.Vector3(), muzzle = new THREE.Vector3();
+const SHOT_LEAD = 0.9 / R;
 
-function predictVolley(now, c) {
-  const st = me.stats, tilt = lobTilt(), flat = Math.cos(tilt), t0 = serverNow();
+function predictVolley(now, c, n) {
+  const st = me.stats, tilt = lobTilt(), flat = Math.cos(tilt), t0 = serverNow(), v = me.volley + volleys.length + 1;
   const rg = Math.round(shotRange(st) * flat * 100) / 100;
   const sp = Math.round(st.shotSpeed * (st.lob ? ABILITY.lob.speed : flat) * (1 + ABILITY.charge.speed * c) * 100) / 100;
   const kind = st.lob ? SHOT_KIND.shell : st.boulder ? SHOT_KIND.boulder : SHOT_KIND.normal;
+  const charged = st.overcharge > 0 && v % st.overcharge === 0, h0 = Math.round(Math.max(0, me.y) * 100) / 100;
+  const damage = st.damage * (charged ? ABILITY.overcharge.scale : 1) * (1 + ABILITY.charge.damage * c);
   const count = st.ring > 0 ? st.ring : 1, ids = [];
-  const launch = (angle, barrels) => {
-    for (let b = 0; b < barrels; b++) {
-      const dir = tmpA.copy(me.c).applyAxisAngle(me.p, angle);
-      const side = tmpB.crossVectors(dir, me.p).multiplyScalar(((b - (barrels - 1) / 2) * ABILITY.barrels.gap) / R);
-      const origin = tmpC.copy(me.p).addScaledVector(dir, 0.9 / R).add(side).normalize();
-      tangentize(dir, origin);
-      ids.push(--ghostId);
-      addShot([ghostId, me.id, origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, sp, rg, st.shotRadius * (1 + ABILITY.charge.size * c), t0, kind, c >= 0.5 ? 1 : 0, 0, Math.max(0, me.y)]);
-    }
+  const shoot = (origin, dir) => {
+    const p0 = muzzle.copy(origin).multiplyScalar(Math.cos(SHOT_LEAD)).addScaledVector(dir, Math.sin(SHOT_LEAD)).normalize();
+    const d = dir.multiplyScalar(Math.cos(SHOT_LEAD)).addScaledVector(origin, -Math.sin(SHOT_LEAD));
+    ids.push(--ghostId);
+    const row = [ghostId, me.id, p0.x, p0.y, p0.z, d.x, d.y, d.z, sp, rg, st.shotRadius * (1 + ABILITY.charge.size * c), t0, kind, charged || c >= 0.5 ? 1 : 0, 0, h0, damage];
+    addShot(row).shift = -rtt;
   };
-  for (let i = 0; i < count; i++) launch((i / count) * Math.PI * 2, st.barrels);
-  if (st.rear) launch(Math.PI, 1);
-  volleys.push({ ids, rg, t0, at: now, kind });
+  for (let i = 0; i < count; i++) {
+    aimDir.copy(me.c).applyAxisAngle(me.p, (i / count) * Math.PI * 2);
+    barrelSide.crossVectors(me.p, aimDir);
+    for (let b = 0; b < st.barrels; b++) {
+      const o = ((b - (st.barrels - 1) / 2) * ABILITY.barrels.gap) / R;
+      barrelAt.copy(me.p).multiplyScalar(Math.cos(o)).addScaledVector(barrelSide, Math.sin(o)).normalize();
+      shoot(barrelAt, tangentize(barrelDir.copy(aimDir), barrelAt).applyAxisAngle(barrelAt, spreadOf(me.id, v, ids.length) * st.spread));
+    }
+  }
+  if (st.rear) shoot(me.p, barrelDir.copy(me.c).negate());
+  volleys.push({ ids, t0, at: now, n });
 }
 
 function dropStaleVolleys(now) {
@@ -1050,8 +1067,111 @@ function shotSplat(s) {
   play(wet ? 'splash' : 'splat', nearness(tmpB) * 0.5);
 }
 
-const STOP_SLACK = 150;
+const STOP_SLACK = 150, FIX_MS = 160, CATCH_MS = 140, CLASH_BACK = 60, CLASH_AHEAD = 100;
 let rtt = 150;
+
+const CLASH_N = Math.floor((2 * R) / 9), clashCells = new Map(), clashDir = new THREE.Vector3(), clashPos = new THREE.Vector3();
+const clashIndex = (v) => Math.min(CLASH_N - 1, Math.max(0, Math.floor(((v + 1) * CLASH_N) / 2)));
+const lastClash = { at: -Infinity, dir: new THREE.Vector3() };
+let clashFrame = 0;
+
+function clashCell(s, dist) {
+  shotAt(s, dist, clashPos);
+  const x = clashIndex(clashPos.x), y = clashIndex(clashPos.y), z = clashIndex(clashPos.z), key = x + CLASH_N * (y + CLASH_N * z), cell = clashCells.get(key);
+  if (cell?.includes(s)) return;
+  if (cell) cell.push(s);
+  else clashCells.set(key, [s]);
+}
+
+function predictClashes(now) {
+  clashCells.clear();
+  clashFrame++;
+  for (const s of shots.values()) {
+    const dist = Math.min(s.rg, s.end, s.stop, (s.sp * (now - s.t0)) / 1000);
+    if (s.kind === SHOT_KIND.shell || dist <= 0) continue;
+    clashCell(s, dist);
+    if (s.shift) clashCell(s, Math.max(0, dist + (s.sp * s.shift) / 1000));
+  }
+  for (const [key, group] of clashCells) {
+    const gx = key % CLASH_N, gy = Math.floor(key / CLASH_N) % CLASH_N, gz = Math.floor(key / CLASH_N / CLASH_N);
+    for (const s of group) {
+      for (let x = gx - 1; x <= gx + 1; x++) {
+        for (let y = gy - 1; y <= gy + 1; y++) {
+          for (let z = gz - 1; z <= gz + 1; z++) {
+            const near = clashCells.get(x + CLASH_N * (y + CLASH_N * z));
+            if (!near || x < 0 || y < 0 || z < 0 || x >= CLASH_N || y >= CLASH_N || z >= CLASH_N) continue;
+            for (const o of near) {
+              if (s.cut === clashFrame) break;
+              if (o.id > s.id && o.owner !== s.owner && o.cut !== clashFrame) clashPair(s, o, now);
+            }
+          }
+        }
+      }
+    }
+  }
+  for (const s of shots.values()) s.ct = now;
+}
+
+const clashA = new THREE.Vector3(), clashB = new THREE.Vector3(), clashC = new THREE.Vector3(), clashD = new THREE.Vector3();
+
+function meet(a, b, now, ka, kb) {
+  const lo = Math.max(Math.min(a.ct, b.ct), a.t0 - ka, b.t0 - kb), capA = Math.min(a.rg, a.end, a.stop), capB = Math.min(b.rg, b.end, b.stop);
+  const a0 = (a.sp * (lo - a.t0 + ka)) / 1000, b0 = (b.sp * (lo - b.t0 + kb)) / 1000;
+  if (lo >= now || a0 >= capA || b0 >= capB) return null;
+  const a1 = Math.min(capA, (a.sp * (now - a.t0 + ka)) / 1000), b1 = Math.min(capB, (b.sp * (now - b.t0 + kb)) / 1000);
+  const u = shotAt(a, a0, clashA).sub(shotAt(b, b0, clashB));
+  const v = shotAt(a, a1, clashC).sub(shotAt(a, a0, clashD)).sub(shotAt(b, b1, clashD)).add(shotAt(b, b0, clashB));
+  const vv = v.lengthSq(), t = vv > 0 ? clamp(-u.dot(v) / vv, 0, 1) : 0, reach = (a.reach + b.reach) / R;
+  if (u.addScaledVector(v, t).lengthSq() > reach * reach) return null;
+  const da = a0 + (a1 - a0) * t, db = b0 + (b1 - b0) * t;
+  return Math.abs(hitAlt(a, da) - hitAlt(b, db)) > a.reach + b.reach ? null : [da, db];
+}
+
+function serverClash(a, b, now) {
+  const reach = (a.reach + b.reach) / R, step = (500 * (a.reach + b.reach)) / (a.sp + b.sp);
+  for (let t = now - CLASH_BACK; t <= now - Math.min(a.shift, b.shift) + CLASH_AHEAD; t += step) {
+    const da = (a.sp * (t - a.t0 + a.shift)) / 1000, db = (b.sp * (t - b.t0 + b.shift)) / 1000;
+    if (da < 0 || db < 0 || da > Math.min(a.rg, a.end) || db > Math.min(b.rg, b.end)) continue;
+    if (shotAt(a, da, clashA).distanceToSquared(shotAt(b, db, clashB)) <= reach * reach && Math.abs(hitAlt(a, da) - hitAlt(b, db)) <= a.reach + b.reach) return true;
+  }
+  return false;
+}
+
+function clashPair(a, b, now) {
+  if (a.target === b || b.target === a) return;
+  const seen = meet(a, b, now, 0, 0), at = a.shift === b.shift ? seen : seen && serverClash(a, b, now) ? seen : meet(a, b, now, a.shift, b.shift);
+  if (!at) return;
+  const [da, db] = at, rockA = a.kind === SHOT_KIND.boulder, rockB = b.kind === SHOT_KIND.boulder;
+  if (rockA && rockB) return;
+  if (!rockA && !rockB) {
+    const [weak, dw, strong, ds] = a.damage <= b.damage ? [a, da, b, db] : [b, db, a, da];
+    if (strong.damage < SHOT_CANCEL.ratio * weak.damage) return;
+    strong.damage -= weak.damage;
+    cancelShot(weak, dw, strong);
+    if (strong.damage <= 0 || strong.damage < SHOT_CANCEL.survive * strong.damage0) cancelShot(strong, ds, weak);
+  } else cancelShot(rockA ? b : a, rockA ? db : da, rockA ? a : b);
+  shotAt(a, da, clashDir).add(shotAt(b, db, clashPos)).normalize();
+  clashEffect(clashDir, (drawAlt(a, da) + drawAlt(b, db)) / 2, a, b);
+}
+
+function cancelShot(s, dist, by) {
+  Object.assign(s, { stop: dist, stopAt: performance.now(), target: by, shown: true, cut: clashFrame });
+}
+
+function clashEffect(dir, alt, a, b) {
+  const now = performance.now();
+  if (now - lastClash.at < 90 && lastClash.dir.distanceTo(dir) * R < 2) return;
+  lastClash.at = now;
+  lastClash.dir.copy(dir);
+  const pos = clashPos.copy(dir).multiplyScalar(R + ground(dir) + alt);
+  flashEffect(pos, 0.5, 2.4, 0.2, '#ffffff');
+  flashEffect(pos, 0.4, 1.5, 0.34, a.color);
+  ringEffect(dir, R + ground(dir) + alt, 0.5, 3.6, 0.32, '#fff3b0', false);
+  burst(pos, dir, '#ffffff', 12, 10, 1.1);
+  burst(pos, dir, a.color, 8, 7);
+  burst(pos, dir, b.color, 8, 7);
+  play('clash', nearness(dir) * 0.8);
+}
 
 function drawAlt(s, dist) {
   if (s.kind === SHOT_KIND.shell) return SHOT_ALT + (s.strike ? (1 - dist / s.rg) * EVENTS.ship.altitude : Math.sin((Math.PI * dist) / s.rg) * s.rg * ABILITY.lob.arc);
@@ -1060,29 +1180,36 @@ function drawAlt(s, dist) {
 }
 
 function updateShots() {
-  const now = serverNow();
+  const now = serverNow(), wall = performance.now();
   let n = 0;
+  predictClashes(now);
   for (const s of shots.values()) {
     const age = (now - s.t0) / 1000;
     const shell = s.kind === SHOT_KIND.shell, round = shell || s.kind === SHOT_KIND.boulder || s.kind === SHOT_KIND.ember;
     const dist = s.sp * age, last = Math.min(s.rg, s.end);
     if (dist >= last) {
       const fresh = (dist - last) / s.sp < 0.5;
-      if (fresh && (s.hit || shell) && !(s.shown && Math.abs(last - s.stop) < 2)) shotImpact(s, last, true);
+      if (fresh && s.hit === 2 && !(s.shown && Math.abs(last - s.stop) < 2)) clashEffect(shotAt(s, last, clashDir), drawAlt(s, last), s, s);
+      else if (fresh && (s.hit || shell) && !(s.shown && Math.abs(last - s.stop) < 2)) shotImpact(s, last, true);
       else if (fresh && s.end === Infinity && s.stop === Infinity) shotSplat(s);
       shots.delete(s.id);
       continue;
     }
     if (!shell && s.stop === Infinity && dist > s.checked) predictHit(s, dist);
     if (dist >= s.stop) {
-      if (!gone(s.target) && performance.now() - s.stopAt < (s.owner === me.id ? rtt : 0) + STOP_SLACK) continue;
+      if (!gone(s.target) && wall - s.stopAt < STOP_SLACK - s.shift) continue;
       passTarget(s, dist);
     }
     if (n >= SHOT_MAX || age < 0) continue;
-    const a = dist / R;
+    const lag = s.lag * (1 - (wall - s.lagAt) / CATCH_MS), drawn = lag > 0 ? dist - lag : dist, a = drawn / R;
     tmpA.copy(s.p0).multiplyScalar(Math.cos(a)).addScaledVector(s.d, Math.sin(a));
     tmpB.copy(s.p0).multiplyScalar(-Math.sin(a)).addScaledVector(s.d, Math.cos(a));
-    tmpC.copy(tmpA).multiplyScalar(R + ground(tmpA) + drawAlt(s, dist));
+    if (s.fix) {
+      const k = 1 - (wall - s.fixAt) / s.fixMs;
+      if (k > 0) tmpA.addScaledVector(s.fix, k).normalize();
+      else s.fix = null;
+    }
+    tmpC.copy(tmpA).multiplyScalar(R + ground(tmpA) + drawAlt(s, drawn));
     tmpD.crossVectors(tmpA, tmpB);
     tmpQ.setFromRotationMatrix(tmpM.makeBasis(tmpD, tmpA, tmpB));
     const fat = shell ? 0.9 : s.r;
@@ -1322,6 +1449,16 @@ function ringEffect(dir, altitude, from, to, seconds, color, hold) {
   mesh.scale.setScalar(from);
   scene.add(mesh);
   rings.push({ mesh, from, to, t: 0, seconds, hold });
+}
+
+const flashGeo = new THREE.IcosahedronGeometry(1, 2);
+
+function flashEffect(pos, from, to, seconds, color) {
+  const mesh = new THREE.Mesh(flashGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending }));
+  mesh.position.copy(pos);
+  mesh.scale.setScalar(from);
+  scene.add(mesh);
+  rings.push({ mesh, from, to, t: 0, seconds, hold: false });
 }
 
 function shellWarning(s) {
@@ -1887,6 +2024,7 @@ const handlers = {
   },
   you(m) {
     me.id = m.id;
+    me.volley = 0;
     me.p.set(m.p[0], m.p[1], m.p[2]).normalize();
     anyTangent(me.p, me.f);
     me.c.copy(me.f);
@@ -1906,23 +2044,40 @@ const handlers = {
   s: applySnapshot,
   roster: (m) => applyRoster(m.r),
   sh(m) {
-    const mine = m.s.filter((r) => r[1] === me.id);
-    const at = mine.length ? volleys.findIndex((v) => v.ids.length === mine.length && v.kind === mine[0][12] && mine.every((r) => Math.abs(r[9] - v.rg) < 0.3)) : -1;
-    const volley = volleys[at], ghosts = volley ? volley.ids.map((id) => shots.get(id)) : [];
+    const own = m.n !== undefined && m.s[0][1] === me.id, at = own ? volleys.findIndex((v) => v.n === m.n) : -1;
+    const volley = volleys[at], ghosts = volley ? volley.ids.map((id) => shots.get(id)) : [], bounced = m.from !== undefined;
+    if (own) me.volley = m.v;
     if (volley) rtt += (performance.now() - volley.at - rtt) * 0.2;
     for (const v of volleys.splice(0, at + 1)) for (const id of v.ids) shots.delete(id);
-    for (const r of m.s) {
-      const k = volley ? mine.indexOf(r) : -1;
-      if (k >= 0) r[11] = volley.t0;
-      const s = addShot(r, k >= 0), g = ghosts[k];
-      if (g) Object.assign(s, { checked: g.checked, stop: g.stop, stopAt: g.stopAt, shown: g.shown, target: g.target, skip: g.skip, passed: g.passed });
-    }
+    const now = serverNow();
+    m.s.forEach((r, k) => {
+      const shift = volley ? volley.t0 - r[11] : bounced ? shifts.get(m.from) || 0 : 0, g = ghosts[k];
+      r[11] += shift;
+      const s = addShot(r, Boolean(volley));
+      s.shift = shift;
+      if (shift) shifts.set(s.id, shift);
+      if (shifts.size > 512) shifts.delete(shifts.keys().next().value);
+      const dist = Math.min(s.rg, (s.sp * (now - s.t0)) / 1000);
+      if (g) {
+        Object.assign(s, { checked: g.checked, stop: g.stop, stopAt: g.stopAt, shown: g.shown, target: g.target, skip: g.skip, passed: g.passed, ct: g.ct });
+        s.damage -= g.damage0 - g.damage;
+        if (dist > 0) {
+          s.fix = shotAt(g, dist, new THREE.Vector3()).sub(shotAt(s, dist, tmpA));
+          s.fixAt = performance.now();
+          s.fixMs = FIX_MS;
+        }
+      } else if (bounced && dist > 0) {
+        s.lag = dist;
+        s.lagAt = performance.now();
+      }
+    });
   },
   sx(m) {
-    const s = shots.get(m.id);
+    const s = shots.get(m.id), by = m.by !== undefined && shots.get(m.by);
+    if (by) by.damage = m.left;
     if (!s) return;
     s.end = m.dist;
-    s.hit = m.hit === 1;
+    s.hit = m.hit;
     if (s.shown && Math.abs(m.dist - s.stop) < 2) shots.delete(s.id);
   },
   sp(m) {
@@ -2092,10 +2247,15 @@ const handlers = {
   sw(m) {
     const s = shots.get(m.id);
     if (!s) return;
-    const travelled = (s.sp * (m.at - s.t0)) / 1000;
+    const travelled = (s.sp * (m.at - s.t0 + s.shift)) / 1000, now = serverNow(), was = shotAt(s, Math.min(s.rg, (s.sp * (now - s.t0)) / 1000), new THREE.Vector3());
     s.slowed = m.sp < s.sp || (s.slowed && m.sp === s.sp);
     s.sp = m.sp;
-    s.t0 = m.at - (travelled / m.sp) * 1000;
+    s.t0 = m.at - (travelled / m.sp) * 1000 + s.shift;
+    if (s.shift) {
+      s.fix = was.sub(shotAt(s, Math.min(s.rg, (s.sp * (now - s.t0)) / 1000), tmpA));
+      s.fixAt = performance.now();
+      s.fixMs = Math.max(FIX_MS, ((s.fix.length() * R) / s.sp) * 1000);
+    }
     s.color.copy(s.tint);
     if (s.slowed) s.color.lerp(SLOWED_SHOT, 0.6);
   },
@@ -2893,8 +3053,9 @@ function updateMe(dt, now) {
       const c = Math.round(me.charge * 100) / 100;
       me.charge = 0;
       me.lastFire = now;
-      send({ t: 'fire', d: [me.c.x, me.c.y, me.c.z].map((v) => Math.round(v * 10000) / 10000), e: Math.round(lobTilt() * 1000) / 1000, c });
-      if (!me.pilot) predictVolley(now, c);
+      sendPosition(now, true);
+      send({ t: 'fire', d: [me.c.x, me.c.y, me.c.z].map((v) => Math.round(v * 10000) / 10000), e: Math.round(lobTilt() * 1000) / 1000, c, n: ++fireSeq });
+      if (!me.pilot) predictVolley(now, c, fireSeq);
       sfx.fire(1, me.pilot ? 'lobber' : me.cls);
       me.shake = Math.max(me.shake, 0.18);
     }
@@ -3139,8 +3300,8 @@ function updateSky(dt) {
 }
 
 let lastSend = 0;
-function sendPosition(now) {
-  if (!me.playing || me.dead || me.warp === 1 || now - lastSend < 66) return;
+function sendPosition(now, force) {
+  if (!me.playing || me.dead || me.warp === 1 || (!force && now - lastSend < 66)) return;
   lastSend = now;
   const r = (v) => Math.round(v * 10000) / 10000;
   send({ t: 'm', d: [r(me.p.x), r(me.p.y), r(me.p.z), r(me.f.x), r(me.f.y), r(me.f.z), r(me.y), me.moving ? 1 : 0] });

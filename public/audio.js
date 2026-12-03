@@ -204,6 +204,13 @@ const FX = {
     noise(v, 'highpass', 5200, 0.26, 0.16, { at: 0.04, atk: 0.02 });
     tone(v, 'sine', [520, 170], 0.12, 0.26);
   },
+  clash(v) {
+    noise(v, 'bandpass', [7000, 2200], 0.1, 0.8, { q: 3 });
+    tone(v, 'square', [2400, 380], 0.09, 0.08, { lp: 5000 });
+    tone(v, 'triangle', [1100, 210], 0.16, 0.34);
+    tone(v, 'sine', [3300, 2900], 0.22, 0.09, { at: 0.01 });
+    noise(v, 'lowpass', [1800, 300], 0.12, 0.3, { at: 0.02 });
+  },
   hitTree(v) {
     tone(v, 'triangle', [330, 170], 0.09, 0.42);
     tone(v, 'sine', [660, 500], 0.04, 0.12);
