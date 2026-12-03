@@ -20,7 +20,6 @@ export const CARD_ICONS = {
   splitter: '<path d="M3 12h7M10 12l9-7M10 12h11M10 12l9 7"/>',
   blast: '<path d="M12 2l2 6 6-2-3 6 5 3-6 1 1 6-5-4-5 4 1-6-6-1 5-3-3-6 6 2z"/>',
   lucky: '<rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1.3"/><circle cx="15" cy="9" r="1.3"/><circle cx="9" cy="15" r="1.3"/><circle cx="15" cy="15" r="1.3"/>',
-  armor: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>',
   execute: '<circle cx="12" cy="10" r="7"/><circle cx="9.5" cy="10" r="1.5"/><circle cx="14.5" cy="10" r="1.5"/><path d="M9 17v4M12 17v4M15 17v4"/>',
   glass: '<path d="M6 3h12l3 6-9 12L3 9z"/><path d="M3 9h18M9 3l3 6 3-6M12 9v12"/>',
   adrenaline: '<path d="M2 12h4l2-5 4 10 3-7 2 2h5"/>',

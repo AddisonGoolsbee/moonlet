@@ -931,7 +931,7 @@ function hurtPlayer(pl, damage, source, now, powered) {
   if (source.id === -1 && timedIs('tiny')) damage *= EVENTS.tiny.damage;
   if (source.stats?.execute && pl.hp < ABILITY.execute.below * pl.maxHp) damage *= 1 + source.stats.execute;
   if (source.stats) passPotato(source, pl, now);
-  const dealt = Math.min(pl.hp, damage * underdog(source, pl) * (1 - Math.min(pl.stats.resist, 0.5)));
+  const dealt = Math.min(pl.hp, damage * pl.stats.fragile * underdog(source, pl) * (1 - Math.min(pl.stats.resist, 0.5)));
   pl.hp -= dealt;
   pl.lastHurt = now;
   reveal(pl, now);
@@ -1198,7 +1198,7 @@ function fire(pl, aim, e, now, c) {
     if (idle > RAMP_RESET_MS) pl.heat = 0;
     else if (idle < RAMP_HOLD_MS) pl.heat = Math.min(1, pl.heat + idle / 1000 / ABILITY.ramp.time);
   }
-  const rate = stats.fireRate * (stats.ramp > 0 ? 1 + (stats.ramp - 1) * pl.heat : 1) * (stats.adrenaline && pl.hp < ABILITY.adrenaline.below * pl.maxHp ? ABILITY.adrenaline.fire : 1);
+  const rate = stats.fireRate * (stats.ramp > 0 ? 1 + (stats.ramp - 1) * pl.heat : 1);
   pl.fireAt = Math.max(pl.fireAt, now - FIRE_SLACK_MS) + 1000 / rate;
   pl.firedAt = now;
   pl.stillSince = now;

@@ -110,7 +110,7 @@ export const ABILITY = {
   overcharge: { scale: 2 },
   reflect: { cooldown: 7 },
   charge: { time: 1, damage: 1, size: 0.6, speed: 1, run: 0.2 },
-  adrenaline: { below: 0.4, fire: 1.25, run: 1.2 },
+  adrenaline: { below: 0.3, run: 1.2 },
   execute: { below: 0.35 },
   pound: { slam: 28 },
   burn: { seconds: 3, ticks: 6 },
@@ -152,7 +152,7 @@ export const SHOT_KIND = { normal: 0, shell: 1, boss: 2, critter: 3, boulder: 4 
 export const BASE_STATS = {
   damage: 22, fireRate: 2.4, shotSpeed: 28, range: 23, shotRadius: 0.5, pierce: 0, barrels: 1, rear: 0, split: 0, blast: 0,
   maxHp: 200, regenDelay: 20, regenRate: 0.15, moveSpeed: 7.5, jump: 7.5, view: 1,
-  stomp: 0, stompBoost: 1, pound: 0, execute: 0, adrenaline: 0, lifesteal: 0, xpGain: 1, resist: 0, crit: 0, keep: 0, overcharge: 0,
+  stomp: 0, stompBoost: 1, fragile: 1, pound: 0, execute: 0, adrenaline: 0, lifesteal: 0, xpGain: 1, resist: 0, crit: 0, keep: 0, overcharge: 0,
   reflect: 0, prism: 0, dome: 0, charge: 0, burn: 0, slow: 0, knock: 0,
   spread: 0, ring: 0, ramp: 0, fireSlow: 1, dash: 0, drones: 0, raise: 0, goo: 0, turrets: 0, lob: 0, splash: 0, lap: 0, stealth: 0, boulder: 0,
 };
@@ -210,10 +210,9 @@ export const CARDS = [
   { id: 'splitter', name: 'Splitter', rarity: 2, max: 1, base: 0, step: 0, text: () => 'Shots burst into 3 on their first hit', apply: (s) => { s.split = 1; } },
   { id: 'blast', name: 'Popcorn Rounds', rarity: 2, max: 1, base: 0, step: 0, text: () => 'Shots burst on impact, hurting everything within 2.5', apply: (s) => { s.blast = 2.5; } },
   { id: 'lucky', name: 'Lucky Shot', rarity: 2, max: 2, base: 0.2, step: 0.05, text: (v) => `${pct(v)} of your shots deal double damage`, apply: (s, v) => { s.crit += v; } },
-  { id: 'armor', name: 'Armor Plating', rarity: 1, max: 2, base: 0.1, step: 0.02, text: (v) => `Take ${pct(v)} less damage`, apply: (s, v) => { s.resist += v; } },
   { id: 'execute', name: 'Executioner', rarity: 1, max: 1, base: 0, step: 0, text: () => '+50% damage to anything under 35% health', apply: (s) => { s.execute = 0.5; } },
-  { id: 'glass', name: 'Glass Cannon', rarity: 2, max: 1, base: 0, step: 0, text: () => '+35% damage, but 20% less max health', apply: (s) => { s.damage *= 1.35; s.stompBoost *= 1.35; s.maxHp *= 0.8; } },
-  { id: 'adrenaline', name: 'Adrenaline', rarity: 2, max: 1, base: 0, step: 0, text: () => 'Under 40% health: +25% fire rate and +20% speed', apply: (s) => { s.adrenaline = 1; } },
+  { id: 'glass', name: 'Glass Cannon', rarity: 2, max: 1, base: 0, step: 0, text: () => 'Deal 30% more damage, but take 30% more', apply: (s) => { s.damage *= 1.3; s.stompBoost *= 1.3; s.fragile *= 1.3; } },
+  { id: 'adrenaline', name: 'Adrenaline', rarity: 2, max: 1, base: 0, step: 0, text: () => 'Under 30% health you run 20% faster', apply: (s) => { s.adrenaline = 1; } },
 ];
 export const CARD_BY_ID = Object.fromEntries(CARDS.map((c) => [c.id, c]));
 const cardValue = (card, copy) => card.base - card.step * (copy - 1);
