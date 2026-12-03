@@ -2197,8 +2197,8 @@ function capturePointer() {
   if (lock) lock.catch(() => {});
 }
 
+for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, () => sound.unlock());
 hud.onPlay((name) => {
-  sound.unlock();
   if (touch.on && document.fullscreenEnabled && !document.fullscreenElement) {
     document.documentElement.requestFullscreen().then(() => screen.orientation.lock('landscape')).catch(() => {});
   }
