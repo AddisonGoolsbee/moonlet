@@ -1284,12 +1284,14 @@ function updateMeteors() {
     if (!m.pod) m.rock.rotation.set(now / 300, now / 210, 0);
     if (Math.random() < 0.5) burst(m.rock.position, m.dir, '#ff9a3d', 1, 2);
     if (now < m.at) continue;
-    tmpA.copy(m.dir).multiplyScalar(m.base + 0.5);
-    burst(tmpA, m.dir, '#ff7a2e', m.big ? 70 : 22, m.big ? 18 : 9, m.big ? 3 : 1.6);
-    burst(tmpA, m.dir, '#8d939c', m.big ? 40 : 12, m.big ? 12 : 6, m.big ? 2.4 : 1.3);
-    const v = m.big ? Math.max(0.5, nearness(m.dir)) : nearness(m.dir);
-    play(m.big ? 'meteorFinale' : 'meteorImpact', v);
-    me.shake = Math.max(me.shake, v * (m.big ? 4 : 2.2));
+    if (now - m.at < 500) {
+      tmpA.copy(m.dir).multiplyScalar(m.base + 0.5);
+      burst(tmpA, m.dir, '#ff7a2e', m.big ? 70 : 22, m.big ? 18 : 9, m.big ? 3 : 1.6);
+      burst(tmpA, m.dir, '#8d939c', m.big ? 40 : 12, m.big ? 12 : 6, m.big ? 2.4 : 1.3);
+      const v = m.big ? Math.max(0.5, nearness(m.dir)) : nearness(m.dir);
+      play(m.big ? 'meteorFinale' : 'meteorImpact', v);
+      me.shake = Math.max(me.shake, v * (m.big ? 4 : 2.2));
+    }
     for (const mesh of [m.ring, m.disc]) {
       scene.remove(mesh);
       mesh.material.dispose();
@@ -2346,7 +2348,18 @@ function updateTouch(dt) {
   if (jumpBtn.textContent !== jump) jumpBtn.textContent = jump;
 }
 window.addEventListener('keyup', (e) => keys.delete(e.code));
-window.addEventListener('blur', () => { keys.clear(); mouseFire = false; });
+function releaseInput() {
+  keys.clear();
+  mouseFire = false;
+  touch.move = touch.look = null;
+  touch.x = touch.z = touch.turn = touch.tilt = 0;
+  stickRelease(moveStick);
+  stickRelease(aimStick);
+}
+window.addEventListener('blur', releaseInput);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) releaseInput();
+});
 canvas.addEventListener('mousedown', (e) => {
   if (!me.playing) return;
   if (document.pointerLockElement !== canvas) {
