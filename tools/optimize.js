@@ -4,6 +4,7 @@
 // moves all numbers at once to the model's best point inside a trust region, and keeps the move only if a fresh-seed confirmation run agrees.
 // node tools/optimize.js run [--state tools/optimize-state.json] [--hours 3]     resumes from the state file if it exists
 // node tools/optimize.js report [--state ...]                                    every iteration with predicted and measured results, and the changed values
+// node tools/optimize.js prune [--state ...] [--below 0.03]                     undoes changes smaller than 3% if a paired confirmation run shows it costs nothing
 // node tools/optimize.js apply [--state ...]                                     writes the current values into shared/world.js
 import fs from 'node:fs';
 import { CLASSES, ABILITY, CRITTERS, BASE_STATS, mulberry32 } from '../shared/world.js';
@@ -31,6 +32,7 @@ const OUTSIDE_WEIGHT = 3;
 const REACH = 1.5;
 const RIDGE = 0.002;
 const DELTA = { start: 0.12, min: 0.04, shrink: 0.7 };
+const PRUNE_SLACK = 0.1;
 const MULTIPLIED = new Set(['damage', 'fireRate', 'shotSpeed', 'range', 'shotRadius', 'maxHp', 'moveSpeed', 'jump', 'view']);
 
 // Every tunable number, its bounds and the classes it touches. Bounds keep each line's identity: Longshot line slow and far, Sprayer line fast and short,
@@ -268,9 +270,23 @@ if (command === 'run') {
   }
   if (state.audits.at(-1).iteration !== state.iteration) await audit(state);
   save(state);
+} else if (command === 'prune') {
+  const state = loadState(), below = Number(flag('below', 0.03)), salt = 7000 + state.iteration;
+  const pruned = Object.fromEntries(SPEC.map((p) => [p.key, Math.abs(state.values[p.key] / initial(p.key) - 1) < below ? initial(p.key) : state.values[p.key]]));
+  const both = await play([...fullSpecs(state.values, salt, 'full', AUDIT_GAMES, FFAS), ...fullSpecs(pruned, salt, 'pruned', AUDIT_GAMES, FFAS)], true);
+  const full = objective(tally(both, 'full')), lean = objective(tally(both, 'pruned')), reverted = SPEC.filter((p) => pruned[p.key] !== state.values[p.key]).length;
+  const keepLean = lean.total <= full.total + PRUNE_SLACK;
+  say(`prune ${reverted} changes under ${below * 100}%: full ${fmt(full)}; pruned ${fmt(lean)}: ${keepLean ? 'kept pruned' : 'kept full'}`);
+  state.log.push({ iteration: state.iteration, kind: 'prune', reverted, full, lean, kept: keepLean ? 'pruned' : 'full' });
+  if (keepLean) state.values = pruned;
+  save(state);
 } else if (command === 'report') {
   const state = loadState();
   for (const e of state.log) {
+    if (e.kind === 'prune') {
+      console.log(`prune: reverted ${e.reverted} small changes, full ${fmt(e.full)}, pruned ${fmt(e.lean)}, kept ${e.kept}`);
+      continue;
+    }
     console.log(`iteration ${e.iteration} step ${(e.delta * 100).toFixed(0)}% ${e.accepted ? 'accepted' : 'rejected'}: model ${e.predicted.from.toFixed(3)} -> ${e.predicted.to.toFixed(3)}, measured ${fmt(e.before)} -> ${fmt(e.after)}`);
     if (e.accepted) for (const c of e.changes) console.log(`  ${c.key} ${c.from} -> ${c.to}`);
   }
