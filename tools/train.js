@@ -265,11 +265,11 @@ async function train() {
 
 async function evaluate() {
   const a = readBrain(arg('a')), b = arg('b') ? readBrain(arg('b')) : null;
-  const skill = { aim: num('aim', 3), dodge: num('dodge', 0.3) }, other = { aim: num('aim-b', skill.aim), dodge: num('dodge-b', skill.dodge) };
+  const skill = { aim: num('aim', 3), dodge: num('dodge', 0.3), wits: num('wits', 1) }, other = { aim: num('aim-b', skill.aim), dodge: num('dodge-b', skill.dodge), wits: num('wits-b', 1) };
   const pools = await openPools();
   const began = performance.now();
   const { duel, ffa } = await compare(pools, a, b, { games: num('games', 12), minutes: num('minutes', 8), sharp: num('sharp', 1), skills: [skill, other] });
-  const told = (side) => `aim error ${side.aim} degrees, notices ${side.dodge * 100}% of shots`;
+  const told = (side) => `aim error ${side.aim} degrees, notices ${side.dodge * 100}% of shots, brain in charge ${side.wits * 100}% of the time`;
   console.log(`${arg('a')} (A, ${told(skill)}) against ${arg('b') ?? 'the scripted bots'} (B, ${told(other)}), sharpness ${num('sharp', 1)}`);
   console.log(`mirror duels, same class and level each side, ${duel.games} games: A wins ${Math.round(duel.rate * 100)}% (a draw counts as half)`);
   for (const [level, row] of Object.entries(duel.levels)) console.log(`  level ${level}: ${Math.round(row.rate * 100)}%, draws ${Math.round(row.draws * 100)}%, mean fight ${row.seconds} s`);
@@ -281,12 +281,12 @@ async function evaluate() {
   closePools(pools);
 }
 
-// Plays lobbies seated like --mix, where each --tiers entry is name:aim:dodge:brain, and prints how each tier fares.
+// Plays lobbies seated like --mix, where each --tiers entry is name:aim:dodge:wits, and prints how each tier fares.
 async function tiers() {
   const a = readBrain(arg('a')), sharp = num('sharp', 1);
   const table = Object.fromEntries(arg('tiers').split(',').map((text) => {
-    const [name, aim, dodge, brain] = text.split(':');
-    return [name, { name, aim: Number(aim), dodge: Number(dodge), brain: brain === '1' }];
+    const [name, aim, dodge, wits] = text.split(':');
+    return [name, { name, aim: Number(aim), dodge: Number(dodge), wits: Number(wits) }];
   }));
   const seats = arg('mix').split(',').map((name) => table[name]);
   const pools = await openPools();
@@ -301,13 +301,13 @@ async function tiers() {
   console.log(`${lobbies} lobbies of ${seats.length} bots for ${num('minutes', 8)} minutes, sharpness ${sharp}`);
   for (const [name, total] of Object.entries(totals)) {
     const each = (key) => (total[key] / total.n).toFixed(key === 'score' ? 0 : 2), tier = table[name];
-    console.log(`  ${name.padEnd(8)} ${tier.brain ? 'brain ' : 'script'} aim ${tier.aim} notices ${tier.dodge}: score ${each('score')}, level ${each('level')}, knockouts ${each('kos')}, deaths ${each('deaths')}, top of the lobby ${((100 * total.top) / lobbies).toFixed(0)}% (${(100 * seats.filter((seat) => seat === tier).length / seats.length).toFixed(0)}% of seats)`);
+    console.log(`  ${name.padEnd(8)} aim ${tier.aim}, notices ${tier.dodge}, wits ${tier.wits}: score ${each('score')}, level ${each('level')}, knockouts ${each('kos')}, deaths ${each('deaths')}, top of the lobby ${((100 * total.top) / lobbies).toFixed(0)}% (${(100 * seats.filter((seat) => seat === tier).length / seats.length).toFixed(0)}% of seats)`);
   }
   if (num('games', 0) > 0) {
     const base = table[arg('base', 'regular')];
     for (const tier of Object.values(table)) {
       if (tier === base) continue;
-      const duel = duelSummary(await askAll(pools, { t: 'eval', kind: 'duel', a: tier.brain ? a : null, b: null, games: num('games'), sharp, skills: [tier, base] }));
+      const duel = duelSummary(await askAll(pools, { t: 'eval', kind: 'duel', a: tier.wits > 0 ? a : null, b: null, games: num('games'), sharp, skills: [tier, base] }));
       console.log(`  ${tier.name} against ${base.name} in mirror duels: ${Math.round(duel.rate * 100)}% (${Object.entries(duel.levels).map(([level, row]) => `level ${level} ${Math.round(row.rate * 100)}%`).join(', ')})`);
     }
   }
@@ -320,7 +320,7 @@ else if (MODE === 'run') await train();
 else if (MODE === 'eval') await evaluate();
 else {
   console.log('usage: node tools/train.js run [--dir tools/brains] [--pools local:48,host:48] [--iters n] [--samples 3000] [--from brain.json]');
-  console.log('       node tools/train.js eval --a brain.json [--b other.json] [--pools ...] [--games 12] [--minutes 8] [--sharp 1] [--aim 3] [--dodge 0.3] [--aim-b 3] [--dodge-b 0.3]');
-  console.log('       node tools/train.js tiers --a brain.json --tiers rookie:11:0.1:0,regular:8:0.3:0,ace:3.5:0.7:1 --mix regular,rookie,ace [--base regular] [--games 12] [--minutes 8] [--sharp 1]');
+  console.log('       node tools/train.js eval --a brain.json [--b other.json] [--pools ...] [--games 12] [--minutes 8] [--sharp 1] [--aim 3] [--dodge 0.3] [--wits 1] [--aim-b 3] [--dodge-b 0.3]');
+  console.log('       node tools/train.js tiers --a brain.json --tiers rookie:11:0.1:0,regular:8:0.3:0,ace:3.5:0.7:1 (name:aim:dodge:wits) --mix regular,rookie,ace [--base regular] [--games 12] [--minutes 8] [--sharp 1]');
   process.exit(1);
 }

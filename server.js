@@ -129,12 +129,12 @@ const BOT_NAMES = Array.from('ABCDEFGHIJKLMNOPQRSTUVWX', (letter) => `Explorer $
 const BOT_THREAT_RANGE = 6;
 const BOT_BODY = 0.4;
 const DEGREE = Math.PI / 180;
-const BOT_SKILL = { aim: CLI ? 3 : 8, dodge: 0.3 };
+const BOT_SKILL = { aim: CLI ? 3 : 8, dodge: 0.3, wits: 1 };
 const BOT_TIERS = {
-  rookie: { aim: 11, dodge: 0.1, brain: false },
-  regular: { aim: 8, dodge: 0.3, brain: false },
-  veteran: { aim: 6, dodge: 0.45, brain: true },
-  ace: { aim: 3.5, dodge: 0.7, brain: true },
+  rookie: { aim: 11, dodge: 0.1, wits: 0 },
+  regular: { aim: 8, dodge: 0.3, wits: 0 },
+  veteran: { aim: 6, dodge: 0.45, wits: 0.5 },
+  ace: { aim: 3.5, dodge: 0.7, wits: 1 },
 };
 const BOT_MIX = (process.env.BOT_MIX || 'regular,rookie,veteran,regular,ace,rookie,veteran,regular,rookie').split(',');
 const BOT_RANGE = 40;
@@ -174,6 +174,7 @@ const BOT_FARM_BAND = [4, 9];
 const BOT_KITE_BAND = [10, 14];
 const BOT_STOMP_BAND = [0, 2];
 const BOT_THINK_S = 0.25;
+const BOT_WITS_S = 2;
 const BOT_SIGHT = 45;
 const BOT_MENACE_SIGHT = 16;
 const BOT_HURT_MS = 2000;
@@ -2561,7 +2562,7 @@ function addBot(now, brain = HOUSE_BRAIN, skill = BOT_SKILL) {
   bot.bot = {
     walker: newWalker(), target: null, retargetIn: 0, foe: 0, foeLeft: 0, rival: 0, resting: false,
     scanIn: Math.random() * BOT_SCAN_S, strafe: 1, strafeLeft: 0, wobble: 0, vy: 0, jumpAt: 0, evade: null, chargedFor: -1, charge: 0,
-    brain, skill, mind: new Uint8Array(N_HEADS), thinkIn: brain ? Math.random() * BOT_THINK_S : 0, seen: [], focus: null, incoming: null, rew: 0, step: -1, diving: 0, kos: 0, deaths: 0, prey: null, menace: null,
+    brain, skill, mind: new Uint8Array(N_HEADS), thinkIn: brain ? Math.random() * BOT_THINK_S : 0, seen: [], focus: null, incoming: null, rew: 0, step: -1, diving: 0, kos: 0, deaths: 0, prey: null, menace: null, lucid: true, lucidUntil: 0,
   };
   return bot;
 }
@@ -2577,7 +2578,7 @@ function rebalanceBots() {
       held.splice(at, 1);
       return false;
     }) ?? BOT_MIX[0];
-    const bot = addBot(clock.now(), BOT_TIERS[tier].brain ? HOUSE_BRAIN : null, BOT_TIERS[tier]);
+    const bot = addBot(clock.now(), BOT_TIERS[tier].wits > 0 ? HOUSE_BRAIN : null, BOT_TIERS[tier]);
     bot.bot.tier = tier;
     bots.push(bot);
   }
@@ -2799,6 +2800,12 @@ function botThink(bot, now) {
   botSense(bot, now);
   if (!brain.record) {
     decide(brain.net, sense, s.mind, Math.random, brain.sharp);
+    if (s.skill.wits >= 1) return;
+    if (now >= s.lucidUntil) {
+      s.lucidUntil = now + BOT_WITS_S * 1000;
+      s.lucid = Math.random() < s.skill.wits;
+    }
+    if (!s.lucid) s.mind.fill(0);
     return;
   }
   const i = book.n++;
@@ -3442,7 +3449,7 @@ const GYM = {
   evalLevels: [6, 14, 24],
 };
 const gym = { kind: null, endAt: 0, pair: null, gamma: 0.995, brains: { learn: null, past: null, script: null }, picks: null };
-const randomSkill = () => ({ aim: 2 + Math.random() * 7, dodge: 0.1 + Math.random() * 0.8 });
+const randomSkill = () => ({ aim: 2 + Math.random() * 7, dodge: 0.1 + Math.random() * 0.8, wits: 1 });
 const classesAt = (level) => CLASS_KEYS.filter((id) => CLASSES[id].tier === EVOLVE_LEVELS.filter((gate) => level >= gate).length);
 
 function gymTruncate() {
@@ -3565,7 +3572,7 @@ function gymEval({ a, b, kind, games, minutes, sharp, skills = [BOT_SKILL, BOT_S
   populateCritters();
   const mixed = kind === 'mix';
   const order = shuffled(mixed ? seats : Array.from({ length: FFA_BOTS }, (_, i) => i % 2));
-  const bots = order.map((seat) => (mixed ? addBot(clock.ms, seat.brain ? sides[0] : null, seat) : addBot(clock.ms, sides[seat], skills[seat])));
+  const bots = order.map((seat) => (mixed ? addBot(clock.ms, seat.wits > 0 ? sides[0] : null, seat) : addBot(clock.ms, sides[seat], skills[seat])));
   bots.forEach((bot) => Object.assign(bot.bot, { kos: 0, deaths: 0 }));
   for (const start = clock.ms; clock.ms - start < minutes * 60000;) step();
   const top = bots.reduce((best, bot) => (bot.score > best.score ? bot : best));
