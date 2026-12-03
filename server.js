@@ -472,7 +472,7 @@ function broadcast(msg) {
 
 function forget(conn) {
   if (!conns.delete(conn) || !conn.player) return;
-  players.delete(conn.player.id);
+  removePlayer(conn.player);
   rebalanceBots();
   broadcastRoster();
 }
@@ -2604,7 +2604,19 @@ function rebalanceBots() {
   const bots = [...players.values()].filter((pl) => pl.bot).sort((a, b) => a.score - b.score);
   const want = Math.min(MAX_BOTS, Math.max(0, POPULATION - (players.size - bots.length)));
   for (let i = bots.length; i < want; i++) addBot(clock.now());
-  for (let i = 0; i < bots.length - want; i++) players.delete(bots[i].id);
+  for (let i = 0; i < bots.length - want; i++) removePlayer(bots[i]);
+}
+
+function removePlayer(pl) {
+  players.delete(pl.id);
+  if (!timed || timed.target !== pl.id) return;
+  const heir = timed.k === 'potato' && pickOne([...players.values()].filter((other) => !other.dead && !other.piloting));
+  if (!heir) {
+    timed.left = 0;
+    return;
+  }
+  Object.assign(timed, { target: heir.id, name: heir.name });
+  broadcast({ t: 'potato', id: heir.id, name: heir.name });
 }
 
 function botFoe(bot, now) {
