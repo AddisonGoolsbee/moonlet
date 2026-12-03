@@ -134,7 +134,7 @@ export const SHOT_KIND = { normal: 0, shell: 1, boss: 2, critter: 3, boulder: 4 
 
 export const BASE_STATS = {
   damage: 22, fireRate: 2.4, shotSpeed: 28, range: 23, shotRadius: 0.5, pierce: 0, barrels: 1, rear: 0, split: 0, blast: 0,
-  maxHp: 200, regenDelay: 5, regenRate: 0.15, moveSpeed: 7.5, jump: 7.5, view: 1,
+  maxHp: 200, regenDelay: 10, regenRate: 0.15, moveSpeed: 7.5, jump: 7.5, view: 1,
   stomp: 0, lifesteal: 0, xpGain: 1, resist: 0, crit: 0, keep: 0, overcharge: 0,
   reflect: 0, prism: 0, dome: 0, charge: 0, burn: 0, slow: 0, knock: 0,
   spread: 0, ring: 0, ramp: 0, fireSlow: 1, dash: 0, drones: 0, raise: 0, turrets: 0, lob: 0, splash: 0, lap: 0, stealth: 0, boulder: 0,
@@ -180,7 +180,7 @@ export const CARDS = [
   { id: 'reach', name: 'Long Reach', rarity: 0, max: 4, base: 0.12, step: 0.02, text: (v) => `+${pct(v)} range`, apply: (s, v) => { s.range *= 1 + v; } },
   { id: 'mend', name: 'Mender', rarity: 0, max: 4, base: 0.2, step: 0.04, text: (v) => `Heal ${pct(v)} faster once healing starts`, apply: (s, v) => { s.regenRate *= 1 + v; } },
   { id: 'spring', name: 'Spring Heels', rarity: 0, max: 3, base: 0.12, step: 0.03, text: (v) => `Jump ${pct(v)} higher`, apply: (s, v) => { s.jump *= 1 + v; } },
-  { id: 'wind', name: 'Second Wind', rarity: 0, max: 4, base: 0.5, step: 0.1, text: (v) => `Healing starts ${v.toFixed(1)} s sooner`, apply: (s, v) => { s.regenDelay -= v; } },
+  { id: 'wind', name: 'Second Wind', rarity: 0, max: 4, base: 1.2, step: 0.2, text: (v) => `Healing starts ${v.toFixed(1)} s sooner`, apply: (s, v) => { s.regenDelay -= v; } },
   { id: 'big', name: 'Big Shot', rarity: 1, max: 2, base: 0.3, step: 0.1, text: (v) => `Shots ${pct(v)} bigger`, apply: (s, v) => { s.shotRadius *= 1 + v; } },
   { id: 'twin', name: 'Twin Barrels', rarity: 2, max: 1, base: 0, step: 0, text: () => 'Fire 2 shots side by side, each 45% weaker', apply: (s) => { s.barrels += 1; s.damage *= 0.55; } },
   { id: 'rear', name: 'Rear Guard', rarity: 2, max: 1, base: 0, step: 0, text: () => 'Also fire a shot backward', apply: (s) => { s.rear = 1; } },
@@ -210,7 +210,7 @@ export function deriveStats(classId, cardIds) {
     CARD_BY_ID[id].apply(s, cardValue(CARD_BY_ID[id], copies[id]));
   }
   s.maxHp = Math.round(s.maxHp);
-  s.regenDelay = Math.max(1.5, s.regenDelay);
+  s.regenDelay = Math.max(3, s.regenDelay);
   return s;
 }
 

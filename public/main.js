@@ -594,6 +594,7 @@ const me = {
   warpAt: 0,
   geyserAt: 0,
   auto: false,
+  healing: false,
   ascend: false,
   charge: 0,
   slowBy: 0,
@@ -714,7 +715,12 @@ function applySnapshot(m) {
     }
     a.dead = dead;
     a.av.group.visible = !dead && !a.pilot;
-    if (id === me.id) continue;
+    if (id === me.id) {
+      if (hp < me.hp) me.hurtAt = performance.now();
+      me.hp = hp;
+      me.healing = a.healing;
+      continue;
+    }
     a.tp.set(r[1], r[2], r[3]).normalize();
     a.tf.set(r[4], r[5], r[6]);
     a.ty = r[7];
@@ -1170,66 +1176,44 @@ function updateShip(dt, now) {
 
 const guides = {};
 
-function textSprite(text, color) {
-  const cv = document.createElement('canvas');
-  cv.width = 256;
-  cv.height = 64;
-  const ctx = cv.getContext('2d');
-  ctx.font = '900 40px system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.lineWidth = 9;
-  ctx.strokeStyle = '#1a2138';
-  ctx.strokeText(text, 128, 34);
-  ctx.fillStyle = color;
-  ctx.fillText(text, 128, 34);
-  const texture = new THREE.CanvasTexture(cv);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false, depthWrite: false }));
-  sprite.scale.set(2.2, 0.55, 1);
-  sprite.renderOrder = 31;
-  return sprite;
-}
+const compass = document.getElementById('compass');
 
-function makeGuide(kind, color, text, slot) {
-  const material = new THREE.MeshBasicMaterial({ color, transparent: true, depthTest: false, depthWrite: false });
-  const head = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.9, 12).rotateX(Math.PI / 2), material);
-  const stem = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 1), material);
-  head.position.z = 1.2;
-  stem.position.z = 0.35;
-  head.renderOrder = stem.renderOrder = 30;
-  const group = new THREE.Group();
-  const label = textSprite(text, color);
-  label.position.set(0, 0.55, 0.3);
-  group.add(head, stem, label);
-  group.visible = false;
+function makeGuide(kind, color, glyph) {
   const pillar = new THREE.Mesh(
     new THREE.CylinderGeometry(0.35, 0.9, 70, 12, 1, true),
     new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }),
   );
   pillar.visible = false;
-  scene.add(group, pillar);
-  guides[kind] = { group, pillar, slot };
+  scene.add(pillar);
+  const mark = document.createElement('i');
+  mark.className = 'compass__mark';
+  mark.textContent = glyph;
+  mark.style.background = color;
+  compass.appendChild(mark);
+  guides[kind] = { pillar, mark };
 }
-makeGuide('crown', '#ffd84a', 'CROWN', 0);
-makeGuide('boss', '#ff5a4a', 'MOON', 1);
-makeGuide('ship', '#fff1d0', 'SHIP', 2);
-makeGuide('gold', '#ffe066', 'GOLD', 3);
-makeGuide('hill', '#6dff9a', 'HILL', 4);
+makeGuide('crown', '#ffd84a', '♛');
+makeGuide('boss', '#ff7a6a', '☾');
+makeGuide('ship', '#fff1d0', '▲');
+makeGuide('gold', '#ffe066', '★');
+makeGuide('hill', '#6dff9a', '⚑');
 
 function guide(kind, dir, show) {
-  const g = guides[kind];
+  const g = guides[kind], on = show && me.playing && !me.dead;
   g.pillar.visible = show;
-  g.group.visible = show && me.playing && !me.dead && me.p.distanceTo(dir) * R > 9;
+  g.mark.style.visibility = on ? 'visible' : 'hidden';
   if (show) {
     g.pillar.position.copy(dir).multiplyScalar(R + ground(dir) + 36);
     g.pillar.quaternion.setFromUnitVectors(Y_AXIS, dir);
   }
-  if (!g.group.visible) return;
+  if (!on) return;
   tmpA.copy(dir).sub(me.p);
+  const near = tmpA.length() * R < 9;
   tangentize(tmpA, me.p);
-  g.group.position.copy(me.p).multiplyScalar(R + me.base + me.y + 4.2 + g.slot * 0.95 + Math.sin(performance.now() / 300 + g.slot) * 0.08);
-  orient(g.group, me.p, tmpA);
+  tmpB.crossVectors(me.c, me.p);
+  const angle = near ? 0 : Math.atan2(tmpA.dot(tmpB), tmpA.dot(me.c));
+  g.mark.style.transform = `translateX(${(clamp(angle / 2.4, -1, 1) * 139).toFixed(1)}px) scale(${near ? 1.25 : 1})`;
+  g.mark.style.opacity = Math.abs(angle) > 2.4 ? 0.5 : 1;
 }
 
 const beam = new THREE.Mesh(
@@ -1441,6 +1425,9 @@ const handlers = {
       play('hurt');
       me.shake = Math.max(me.shake, 1);
       me.hurtAt = performance.now();
+      me.hp = m.hp;
+      me.healing = false;
+      hud.setHealth(me.hp, me.maxHp);
       if (m.by !== me.id) markAttacker(m.by);
     } else if (m.by === me.id && a) {
       const [x, y] = screenPoint(tmpA.copy(a.av.group.position).addScaledVector(a.p, 2.6 * a.size));
@@ -1511,11 +1498,12 @@ const handlers = {
       hud.setReign(null);
       return;
     }
-    const mine = m.id === me.id;
-    if (m.stage > reign.stage || m.id !== reign.id) {
-      const lines = ['has taken the crown', 'is being hunted', 'is under bombardment', 'has sentinels inbound', 'has woken the moon'];
-      if (m.stage > 0 || m.id !== reign.id) hud.banner(mine ? 'Your reign' : `${m.name}'s reign`, `${mine ? 'You' : m.name} ${mine ? lines[m.stage].replace('has', 'have').replace('is', 'are') : lines[m.stage]}`, 'reign');
-      if (mine && m.stage > 0) play('bountyStart');
+    const mine = m.id === me.id, fresh = m.id !== reign.id;
+    if (mine && (fresh || m.stage > reign.stage)) {
+      banner('Your reign', ['You hold the crown. Keep scoring.', 'Hunters are coming for you', 'Meteors are aimed at you', 'Sentinels are dropping on you', 'The moon is awake. Press G to become it.'][m.stage], 'reign');
+      if (m.stage > 0) play('bountyStart');
+    } else if (!mine && me.playing && (fresh || m.stage > reign.stage)) {
+      hud.killFeed(fresh ? `${m.name} took the crown` : `${m.name}'s reign reached stage ${m.stage}`);
     }
     Object.assign(reign, { id: m.id, stage: m.stage, mine });
     hud.setReign({ name: m.name, stage: m.stage, into: m.into, step: m.step, multiplier: REIGN.multiplier[m.stage], mine });
@@ -1568,46 +1556,46 @@ const handlers = {
     const until = serverNow() + (m.dur || 0) * 1000;
     if (m.k === 'swarm') {
       setTimed('swarm', m.name, until);
-      hud.banner('The swarm is loose', `It is hunting ${m.name}`, 'swarm');
+      banner('The swarm is loose', `It is hunting ${m.name}`, 'swarm');
       play('swarmStart');
     } else if (m.k === 'gravity') {
       setTimed('gravity', '', until);
-      hud.banner('Gravity is taking a break', 'Jump. Shots pass under you.', 'gravity');
+      banner('Gravity is taking a break', 'Jump. Shots pass under you.', 'gravity');
       play('gravityStart');
     } else if (m.k === 'eclipse') {
       setTimed('eclipse', '', until);
-      hud.banner('Eclipse', 'Everything is enraged. Experience is doubled.', 'eclipse');
+      banner('Eclipse', 'Everything is enraged. Experience is doubled.', 'eclipse');
       play('eclipseStart');
     } else if (m.k === 'bounty') {
       setTimed('bounty', m.name, until);
-      hud.banner(`Bounty on ${m.name}`, 'Double reward for knocking them out', 'bounty');
+      banner(`Bounty on ${m.name}`, 'Double reward for knocking them out', 'bounty');
       play('bountyStart');
     } else if (m.k === 'hill') {
       setTimed('hill', '', until);
       startHill(m.p);
-      hud.banner('King of the hill', 'Stand in the ring for experience', 'hill');
+      banner('King of the hill', 'Stand in the ring for experience', 'hill');
       play('goldenChime');
     } else if (m.k === 'flood') {
       setTimed('flood', '', until);
-      hud.banner('Flood!', 'The sea is rising. Get to high ground: no shooting in water.', 'flood');
+      banner('Flood!', 'The sea is rising. Get to high ground: no shooting in water.', 'flood');
       play('swarmStart');
     } else if (m.k === 'rush') {
       setTimed('rush', '', until);
-      hud.banner('Gold rush', 'Everything is golden. Break it all.', 'rush');
+      banner('Gold rush', 'Everything is golden. Break it all.', 'rush');
       play('goldenChime');
     } else if (m.k === 'erupt') {
       setTimed('erupt', '', until);
-      hud.banner('The volcano is erupting', 'Fireballs everywhere. Watch the rings.', 'erupt');
+      banner('The volcano is erupting', 'Fireballs everywhere. Watch the rings.', 'erupt');
       play('meteorWarn');
       me.shake = Math.max(me.shake, 2);
     } else if (m.k === 'ascend') {
       setTimed('ascend', m.name, until);
-      hud.banner(`${m.name} has become the Moon`, 'Bring it down', 'ascend');
+      banner(`${m.name} has become the Moon`, 'Bring it down', 'ascend');
       play('moonWake');
       me.shake = Math.max(me.shake, 3);
     } else if (m.k === 'descend') {
       timed.delete('ascend');
-      hud.banner('The Moon has fallen', m.byName ? `${m.byName} landed the most damage on ${m.name}` : `${m.name} ran out of time`, 'good');
+      banner('The Moon has fallen', m.byName ? `${m.byName} landed the most damage on ${m.name}` : `${m.name} ran out of time`, 'good');
       tmpC.copy(moon.group.position).normalize();
       burst(moon.group.position, tmpC, '#ffffff', 60, 14, 2.4);
       burst(moon.group.position, tmpC, '#3fe6ff', 40, 10, 2);
@@ -1616,11 +1604,11 @@ const handlers = {
       boss.hiddenUntil = performance.now() + 15000;
       moon.group.position.set(300, 90, 0);
     } else if (m.k === 'ship') {
-      hud.banner('A spaceship has landed', 'Beat its warden, then climb in', 'ship');
+      banner('A spaceship has landed', 'Beat its warden, then climb in', 'ship');
       play('shipLand');
     } else if (m.k === 'shipfly') {
       setTimed('ship', m.name, until);
-      hud.banner(`${m.name} took the spaceship`, 'Strikes are coming from above', 'ship');
+      banner(`${m.name} took the spaceship`, 'Strikes are coming from above', 'ship');
       play('shipBoard');
     } else if (m.k === 'shipcrash') {
       timed.delete('ship');
@@ -1637,16 +1625,16 @@ const handlers = {
       timed.delete(m.what);
       if (m.what === 'hill') endHill();
     } else if (m.k === 'meteor') {
-      hud.banner('Meteor shower', 'Stay out of the red rings. A big one is coming.', 'meteor');
+      banner('Meteor shower', 'Stay out of the red rings. A big one is coming.', 'meteor');
       play('meteorWarn');
     } else if (m.k === 'gold') {
-      hud.banner('Something golden is loose', 'Catch it for a huge payout', 'gold');
+      banner('Something golden is loose', 'Catch it for a huge payout', 'gold');
       play('goldenChime');
     } else if (m.k === 'moon') {
-      hud.banner('The moon is waking up', 'It is coming down. Everyone shoot it.', 'moon');
+      banner('The moon is waking up', 'It is coming down. Everyone shoot it.', 'moon');
       play('moonWake');
     } else if (m.k === 'moondead') {
-      hud.banner('The moon is down', `${m.byName} hit it hardest`, 'good');
+      banner('The moon is down', `${m.byName} hit it hardest`, 'good');
       tmpC.copy(moon.group.position).normalize();
       burst(moon.group.position, tmpC, '#ffffff', 60, 14, 2.4);
       burst(moon.group.position, tmpC, '#ffd84a', 40, 10, 2);
@@ -1745,6 +1733,9 @@ function stepTo(dir, ang) {
 
 const inPlace = (dir, radius) => me.p.distanceTo(dir) * R < radius;
 
+const banner = (title, subtitle, kind) => {
+  if (me.playing) hud.banner(title, subtitle, kind);
+};
 const moonPilot = () => me.pilot && boss.pilot === me.id;
 const reign = { id: 0, stage: 0, mine: false };
 
@@ -2041,7 +2032,8 @@ function updateHud(now) {
   sound.setMusic(!me.playing ? 'menu' : boss.state === 1 || boss.state === 2 ? 'boss' : eventOn('ship') ? 'ship' : eventOn('eclipse') ? 'eclipse'
     : meteors.size > 0 || eventOn('swarm') || eventOn('erupt') || eventOn('flood') || reign.mine ? 'danger' : sky.material.uniforms.uDay.value > 0.5 ? 'day' : 'night');
   const wait = me.stats.regenDelay - (now - me.hurtAt) / 1000;
-  hud.setRegen(!me.playing || me.dead || me.hp >= me.maxHp ? null : wait > 0 ? 'wait' : 'heal', Math.max(0, wait));
+  hud.setRegen(!me.playing || me.dead || me.hp >= me.maxHp ? null : me.healing ? 'heal' : 'wait', Math.max(0, wait));
+  hud.setHealth(me.hp, me.maxHp);
   const names = {
     swarm: (n) => `Swarm hunting ${n}`, gravity: () => 'Low gravity', eclipse: () => 'Eclipse', bounty: (n) => `Bounty on ${n}`, ship: (n) => `${n} is flying the ship`,
     hill: () => 'Hold the hill', flood: () => 'Flood', rush: () => 'Gold rush', erupt: () => 'Eruption', ascend: (n) => `${n} is the Moon`,
@@ -2054,6 +2046,7 @@ function updateHud(now) {
   }
   hud.setEvents(list.slice(0, 3));
   hud.setCharge(me.charge > 0 ? me.charge : null);
+  compass.classList.toggle('is-open', me.playing && !me.dead);
 }
 
 let last = performance.now();
