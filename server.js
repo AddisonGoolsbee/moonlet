@@ -213,7 +213,10 @@ let tickCount = 0;
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const dist = (a, b) => R * Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+const dist = (a, b) => {
+  const dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
+  return R * Math.sqrt(dx * dx + dy * dy + dz * dz);
+};
 const flip = (v) => [-v[0], -v[1], -v[2]];
 const r2 = (v) => Math.round(v * 1e2) / 1e2;
 const r3 = (v) => Math.round(v * 1e3) / 1e3;
@@ -759,19 +762,24 @@ function farFromPlayers(points, self) {
   return best.slice();
 }
 
-function spawnGap(p, self) {
+function spawnGap(p, self, floor = 0) {
   let gap = Infinity;
   for (const critter of critters.values()) {
     if (critter.owner !== self.id && (critter.def.touch > 0 || critter.def.shoot)) gap = Math.min(gap, dist(p, critter.p));
+    if (gap < floor) return gap;
   }
-  for (const other of players.values()) if (other !== self && !other.dead) gap = Math.min(gap, dist(p, other.p));
+  for (const other of players.values()) {
+    if (other !== self && !other.dead) gap = Math.min(gap, dist(p, other.p));
+    if (gap < floor) return gap;
+  }
   return gap;
 }
 
 function spawnPointFor(self) {
+  const safe = spawnPoints.filter((p) => spawnGap(p, self, SPAWN_CLEARANCE) >= SPAWN_CLEARANCE);
+  if (safe.length) return farFromPlayers(safe, self);
   const gaps = spawnPoints.map((p) => spawnGap(p, self));
-  const safe = spawnPoints.filter((p, i) => gaps[i] >= SPAWN_CLEARANCE);
-  return safe.length ? farFromPlayers(safe, self) : spawnPoints[gaps.indexOf(Math.max(...gaps))].slice();
+  return spawnPoints[gaps.indexOf(Math.max(...gaps))].slice();
 }
 
 function place(pl, now) {
@@ -1193,7 +1201,7 @@ function detonate(pod, owner, now) {
   }
   if (boss && boss.state === 2 && dist(pod.p, boss.p) <= radius + EVENTS.moon.radius) hurtBoss(damage, owner, now);
   for (const pl of players.values()) {
-    if (pl.y >= SHELL_CEILING || dist(pod.p, pl.p) > radius) continue;
+    if (pl === owner || pl.y >= SHELL_CEILING || dist(pod.p, pl.p) > radius) continue;
     hurtPlayer(pl, damage, owner, now);
   }
 }
@@ -1385,7 +1393,7 @@ function strike(shot, target, pos, travelled, owner, now) {
     burst(shot, target, impact, travelled);
   }
   if (shot.blast > 0) {
-    broadcast({ t: 'boom', p: impact.map(r4), r: shot.blast });
+    broadcast({ t: 'popcorn', p: impact.map(r4), r: shot.blast });
     blast(impact, shot.blast, shot.damage * ABILITY.blast.damage, owner, now, 0, target);
   }
   if (shot.pierce === 0) {
