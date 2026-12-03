@@ -651,6 +651,7 @@ const critterView = (c) => [c.id, c.ti, r4(c.p[0]), r4(c.p[1]), r4(c.p[2]), r4(c
 const bossView = () => boss && [boss.state, r4(boss.p[0]), r4(boss.p[1]), r4(boss.p[2]), Math.ceil(boss.hp), boss.maxHp, boss.pilot];
 const shipView = () => ship && [ship.state, r4(ship.p[0]), r4(ship.p[1]), r4(ship.p[2]), ship.pilot, Math.ceil(ship.fuel)];
 const zoneView = ({ id, p, r, until, kind }) => ({ id, p, r, until, kind });
+const rockView = ({ id, p, at, kind }) => ({ id, p: p.map(r4), at, big: kind === 'big' ? 1 : undefined, fire: kind === 'fire' ? 1 : undefined });
 
 function roster() {
   return [...players.values()].map((pl) => {
@@ -658,6 +659,8 @@ function roster() {
     return { id, name, hue, level, score, maxHp, cls, size: r3(sizeFor(pl)), stars };
   });
 }
+
+const flight = (k, id, left, now) => ({ k, name: players.get(id)?.name, until: Math.round(now + left * 1000) });
 
 function helloMessage() {
   const now = clock.now();
@@ -672,7 +675,9 @@ function helloMessage() {
     boss: bossView(),
     zones: [...zones.values()].map(zoneView),
     geysers: geyserRest,
+    rocks: falling.map(rockView),
     ev: timed && { k: timed.k, id: timed.target, name: timed.name, p: timed.p, until: Math.round(now + timed.left * 1000) },
+    flights: [ship?.pilot && flight('ship', ship.pilot, ship.fuel, now), boss?.pilot && flight('ascend', boss.pilot, boss.left, now)].filter(Boolean),
   };
 }
 
@@ -1987,7 +1992,7 @@ function rockSpec(kind) {
 function dropRock(p, warn, kind, now) {
   const rock = { id: nextMeteorId++, p: unit(p.map(r4)), at: now + warn * 1000, kind, r: rockSpec(kind).r };
   falling.push(rock);
-  broadcast({ t: 'met', id: rock.id, p: rock.p.map(r4), at: rock.at, big: kind === 'big' ? 1 : undefined, fire: kind === 'fire' ? 1 : undefined });
+  broadcast({ t: 'met', ...rockView(rock) });
 }
 
 function meteorImpact(rock, now) {
