@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   R, makeWorld, NODE_TYPES, CRITTER_KEYS, EVENTS, SHOT_KIND, BASE_STATS, CARD_BY_ID, CLASSES, PLACES, ABILITY, GRAVITY, SHOT_ALT,
-  DEATH_LEVEL_KEEP, SWIM, CRITTERS, LAUNCH_FADE, MAX_ELEVATION, PROTECT_MS, JUMP_COOLDOWN, REIGN, ASCEND, sizeOf, paceOf, cardText, shotRange, shotAltitude, sunDirection,
+  DEATH_LEVEL_KEEP, RESPAWN_MS, AIR_DODGE, PLAYER_HEIGHT, PLAYER_RADIUS, SWIM, CRITTERS, LAUNCH_FADE, MAX_ELEVATION, PROTECT_MS, JUMP_COOLDOWN, REIGN, ASCEND, sizeOf, paceOf, cardText, shotRange, shotAltitude, sunDirection,
 } from '/shared/world.js';
 import { toonMaterial, buildNodeGeometries, buildCritterGeometries, buildPlaceGeometries, Avatar, MoonBoss } from './models.js';
 import { hud } from './hud.js';
@@ -228,10 +228,10 @@ const wisps = Array.from({ length: lite ? 8 : 14 }, () => {
 });
 
 function spawnWisp(w) {
-  anyTangent(me.p, tmpB);
-  tmpD.crossVectors(me.p, tmpB);
+  anyTangent(eye, tmpB);
+  tmpD.crossVectors(eye, tmpB);
   const a = Math.random() * Math.PI * 2, d = (5 + Math.random() * 13) / R;
-  w.dir.copy(me.p).addScaledVector(tmpB, Math.cos(a) * d).addScaledVector(tmpD, Math.sin(a) * d).normalize();
+  w.dir.copy(eye).addScaledVector(tmpB, Math.cos(a) * d).addScaledVector(tmpD, Math.sin(a) * d).normalize();
   w.drift.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(0.8).add(wind);
   w.speed = 0.6 + Math.random() * 0.8;
   w.size = 9 + Math.random() * 6;
@@ -248,7 +248,7 @@ function updateWisps(dt, thick) {
       w.age = -1;
       continue;
     }
-    if (w.age < 0 || w.dir.distanceTo(me.p) * R > 20) spawnWisp(w);
+    if (w.age < 0 || w.dir.distanceTo(eye) * R > 20) spawnWisp(w);
     w.age += dt;
     w.dir.addScaledVector(tangentize(tmpA.copy(w.drift), w.dir), (w.speed * dt) / R).normalize();
     w.sprite.position.copy(w.dir).multiplyScalar(R + ground(w.dir) + w.lift);
@@ -256,7 +256,7 @@ function updateWisps(dt, thick) {
     const m = w.sprite.material;
     m.rotation += w.spin * dt;
     m.color.copy(scene.fog.color).multiplyScalar(1.12);
-    m.opacity = 0.55 * thick * Math.min(1, w.age / 2) * (1 - smooth(14, 20, w.dir.distanceTo(me.p) * R)) * smooth(4, 10, camera.position.distanceTo(w.sprite.position));
+    m.opacity = 0.55 * thick * Math.min(1, w.age / 2) * (1 - smooth(14, 20, w.dir.distanceTo(eye) * R)) * smooth(4, 10, camera.position.distanceTo(w.sprite.position));
   }
 }
 
@@ -575,7 +575,7 @@ function updateGeysers(now, server) {
     if (!g.spray.visible) return;
     const wide = (blasting ? 1.6 : 1) * (1 + 0.1 * Math.sin(t * 13 + i));
     g.spray.scale.set(wide, g.h, wide);
-    if (!me.playing || me.p.distanceTo(g.dir) * R > 45) return;
+    if (!me.playing || eye.distanceTo(g.dir) * R > 45) return;
     const top = tmpA.copy(g.dir).multiplyScalar(R + world.height(g.dir.x, g.dir.y, g.dir.z) + 0.68 + g.h);
     if (blasting) burst(top, g.dir, Math.random() < 0.5 ? '#bff3ff' : '#ffffff', 4, 7, 0.8);
     else if (Math.random() < dt * 14) burst(top, g.dir, Math.random() < 0.6 ? '#bff3ff' : '#ffffff', 1, 2.6, 0.6);
@@ -607,7 +607,7 @@ function updatePlaces(now) {
   if (now < places.steamAt) return;
   places.steamAt = now + 220;
   for (const v of luckyNodes) {
-    if (Math.random() < 0.25 && me.p.distanceTo(v.dir) * R < 55) burst(tmpB.copy(v.pos).addScaledVector(v.dir, 1 + Math.random() * 2), v.dir, '#ffe066', 1, 1.8, 0.8);
+    if (Math.random() < 0.25 && eye.distanceTo(v.dir) * R < 55) burst(tmpB.copy(v.pos).addScaledVector(v.dir, 1 + Math.random() * 2), v.dir, '#ffe066', 1, 1.8, 0.8);
   }
   tmpA.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(0.16).add(places.springs).normalize();
   burst(tmpB.copy(tmpA).multiplyScalar(R + 0.3), tmpA, '#e8fffb', 1, 1.6);
@@ -743,7 +743,7 @@ function anyTangent(up, out) {
   return out.normalize();
 }
 
-const nearness = (dir) => (me.playing ? clamp(1 - (me.p.distanceTo(dir) * R) / 30, 0, 1) : 0);
+const nearness = (dir) => (me.playing ? clamp(1 - (eye.distanceTo(dir) * R) / 30, 0, 1) : 0);
 
 function orient(object, up, forward) {
   tmpD.crossVectors(up, forward);
@@ -954,11 +954,11 @@ function shotImpact(s, dist, big) {
 function shotSplat(s) {
   const a = s.rg / R;
   tmpB.copy(s.p0).multiplyScalar(Math.cos(a)).addScaledVector(s.d, Math.sin(a));
-  if (me.playing && me.p.distanceTo(tmpB) * R > 60) return;
+  if (me.playing && eye.distanceTo(tmpB) * R > 60) return;
   const wet = world.height(tmpB.x, tmpB.y, tmpB.z) < 0;
   tmpA.copy(tmpB).multiplyScalar(R + ground(tmpB) + 0.2);
   burst(tmpA, tmpB, wet ? '#dff4ff' : s.color, wet ? 7 : 5, wet ? 5 : 3.5, 0.9);
-  if (me.p.distanceTo(tmpB) * R < 24) ringEffect(tmpB, R + ground(tmpB) + 0.18, s.r * 0.6, s.r * 2.4 + 0.5, 0.3, wet ? '#ffffff' : s.color, false);
+  if (eye.distanceTo(tmpB) * R < 24) ringEffect(tmpB, R + ground(tmpB) + 0.18, s.r * 0.6, s.r * 2.4 + 0.5, 0.3, wet ? '#ffffff' : s.color, false);
   play(wet ? 'splash' : 'splat', nearness(tmpB) * 0.5);
 }
 
@@ -1261,7 +1261,7 @@ const camRight = new THREE.Vector3();
 let barCount = 0;
 
 function drawBar(dir, altitude, frac, width, color) {
-  if (barCount >= BAR_MAX || me.p.distanceTo(dir) * R > 48) return;
+  if (barCount >= BAR_MAX || eye.distanceTo(dir) * R > 48) return;
   tmpC.copy(dir).multiplyScalar(altitude);
   barBack.setMatrixAt(barCount, tmpM.compose(tmpC, camera.quaternion, tmpS.set(width + 0.1, 0.24, 1)));
   tmpC.addScaledVector(camRight, -(1 - frac) * width * 0.5).addScaledVector(dir, 0.001);
@@ -1275,7 +1275,7 @@ function updateBars() {
   camRight.set(1, 0, 0).applyQuaternion(camera.quaternion);
   const now = performance.now();
   for (const c of critters.values()) {
-    const def = CRITTERS[c.key], max = def.hp, away = me.p.distanceTo(c.p) * R;
+    const def = CRITTERS[c.key], max = def.hp, away = eye.distanceTo(c.p) * R;
     if (c.key === 'shard' || c.key === 'golden' || c.dying || away > 34) continue;
     const hostile = !c.owner && (def.touch > 0 || def.shoot);
     if (c.hp >= max && !(hostile && away < 22)) continue;
@@ -1704,7 +1704,7 @@ const handlers = {
       const chest = tmpA.copy(a.av.group.position).addScaledVector(a.p, 1.1 * a.size);
       burst(chest, a.p, '#ff3b3b', Math.min(18, 5 + Math.round(m.n / 5)), 6, 1.1);
       burst(chest, a.p, '#ffffff', 4, 8, 0.7);
-      if (m.by !== me.id && (m.id === me.id || me.p.distanceTo(a.p) * R < 40)) {
+      if (m.by !== me.id && (m.id === me.id || eye.distanceTo(a.p) * R < 40)) {
         const [x, y] = screenPoint(tmpB.copy(a.av.group.position).addScaledVector(a.p, 2.6 * a.size));
         hud.floater(`-${m.n}`, x + (Math.random() - 0.5) * 24, y, 'hurt');
       }
@@ -1755,12 +1755,14 @@ const handlers = {
       hud.clearPrompt();
       hud.setTag(null);
       document.exitPointerLock();
-      hud.showDeath(m.byName, 3.5, Math.min(me.level, Math.max(1, Math.floor(me.level * DEATH_LEVEL_KEEP) + me.stats.keep)));
+      hud.showDeath(m.byName, RESPAWN_MS / 1000, Math.min(me.level, Math.max(1, Math.floor(me.level * DEATH_LEVEL_KEEP) + me.stats.keep)));
+      startKillcam(m.by, m.byName);
     }
   },
   spawn(m) {
     if (m.id === me.id) {
-      me.zip = null;
+      resetMotion();
+      stopKillcam();
       me.p.set(m.p[0], m.p[1], m.p[2]).normalize();
       tangentize(me.f, me.p);
       tangentize(me.c, me.p);
@@ -2079,6 +2081,7 @@ ws.onmessage = (e) => {
 };
 ws.onclose = () => {
   me.playing = false;
+  stopKillcam();
   document.exitPointerLock();
   hud.setPlaying(false);
   hud.hideDeath();
@@ -2674,7 +2677,7 @@ function updateAvatars(dt) {
   updateHitMarker(performance.now());
 }
 
-const focus = new THREE.Vector3(), camPos = new THREE.Vector3();
+const focus = new THREE.Vector3(), camPos = new THREE.Vector3(), eye = new THREE.Vector3(0, 1, 0);
 let attract = 0;
 
 function clearDistance() {
@@ -2695,6 +2698,70 @@ function clearDistance() {
   return limit;
 }
 
+const killcam = { id: 0, critter: null, watched: null, t: 0, home: new THREE.Vector3(), dir: new THREE.Vector3(), fwd: new THREE.Vector3(), spin: new THREE.Vector3(), lift: 0, dist: 0, pitch: 0 };
+const watching = document.getElementById('watching');
+
+function watch(id, critter, name) {
+  if (killcam.watched) killcam.watched.av.setNameVisible(true);
+  killcam.id = id;
+  killcam.critter = critter;
+  killcam.watched = id ? avatars.get(id) : null;
+  killcam.t = 0;
+  if (killcam.watched) killcam.watched.av.setNameVisible(false);
+  watching.textContent = name ? `Watching ${name}` : '';
+  watching.classList.toggle('is-on', Boolean(name));
+}
+
+function startKillcam(by, byName) {
+  killcam.home.copy(me.p);
+  killcam.dir.copy(me.p);
+  killcam.fwd.copy(me.c);
+  killcam.spin.copy(me.c);
+  killcam.lift = me.base + 3.3;
+  killcam.dist = me.camDist;
+  killcam.pitch = me.pitch;
+  if (by > 0 && by !== me.id && avatars.has(by)) return watch(by, null, roster.get(by)?.name ?? byName);
+  let best = null, gap = 40 / R;
+  const key = by === -1 ? byName.replace(/^an? /, '') : '';
+  for (const c of critters.values()) {
+    const d = c.p.distanceTo(me.p);
+    if (c.key === key && !c.owner && !c.dying && d < gap) {
+      best = c;
+      gap = d;
+    }
+  }
+  watch(0, best, best ? byName : '');
+}
+
+function stopKillcam() {
+  watch(0, null, '');
+}
+
+function aimKillcam(dir, fwd, lift, dist, pitch, k) {
+  tmpQ.setFromUnitVectors(killcam.dir, dir);
+  tmpQ2.identity().slerp(tmpQ, k);
+  killcam.dir.applyQuaternion(tmpQ2).normalize();
+  tangentize(killcam.fwd.applyQuaternion(tmpQ2), killcam.dir);
+  const turn = Math.atan2(tmpA.crossVectors(killcam.fwd, fwd).dot(killcam.dir), killcam.fwd.dot(fwd));
+  killcam.fwd.applyAxisAngle(killcam.dir, turn * k);
+  killcam.lift += (lift - killcam.lift) * k;
+  killcam.dist += (dist - killcam.dist) * k;
+  killcam.pitch += (pitch - killcam.pitch) * k;
+}
+
+function updateKillcam(dt) {
+  const a = killcam.id ? avatars.get(killcam.id) : null, c = killcam.critter;
+  if ((killcam.id && (!a || a.dead)) || (c && (c.dying || critters.get(c.id) !== c))) stopKillcam();
+  killcam.t += dt;
+  const k = 1 - Math.exp(-dt * (3 + 9 * Math.min(1, killcam.t / 1.5)));
+  if (killcam.id) aimKillcam(a.p, a.f, a.base + Math.max(a.y, 0) * 0.5 + 3.3 * Math.max(1, a.shown), me.dist * Math.max(1, a.shown), 0.45, k);
+  else if (killcam.critter) aimKillcam(c.p, c.f, ground(c.p) + 2.4, 13, 0.5, k);
+  else aimKillcam(killcam.home, tangentize(killcam.spin.applyAxisAngle(killcam.home, dt * 0.25), killcam.home), ground(killcam.home) + 2, 16, 0.6, k);
+  focus.copy(killcam.dir).multiplyScalar(R + killcam.lift);
+  camPos.copy(focus).addScaledVector(killcam.fwd, -Math.cos(killcam.pitch) * killcam.dist).addScaledVector(killcam.dir, Math.sin(killcam.pitch) * killcam.dist);
+  return killcam.dir;
+}
+
 function updateCamera(dt) {
   if (!me.playing) {
     attract += dt * 0.07;
@@ -2703,10 +2770,14 @@ function updateCamera(dt) {
     camera.lookAt(0, 0, 0);
     return;
   }
-  const up = me.p;
-  focus.copy(up).multiplyScalar(R + me.base + Math.max(me.y, 0) * 0.5 + 3.3 + (me.pilot ? ship.alt * 0.6 : 0));
-  me.camDist += (clearDistance() - me.camDist) * Math.min(1, dt * 8);
-  camPos.copy(focus).addScaledVector(me.c, -Math.cos(me.pitch) * me.camDist).addScaledVector(up, Math.sin(me.pitch) * me.camDist);
+  let up = me.p;
+  if (me.dead) up = updateKillcam(dt);
+  else {
+    focus.copy(up).multiplyScalar(R + me.base + Math.max(me.y, 0) * 0.5 + 3.3 + (me.pilot ? ship.alt * 0.6 : 0));
+    me.camDist += (clearDistance() - me.camDist) * Math.min(1, dt * 8);
+    camPos.copy(focus).addScaledVector(me.c, -Math.cos(me.pitch) * me.camDist).addScaledVector(up, Math.sin(me.pitch) * me.camDist);
+  }
+  eye.copy(up);
   tmpA.copy(camPos).normalize();
   const floor = R + ground(tmpA) + 0.8;
   if (camPos.length() < floor) camPos.setLength(floor);
@@ -2734,8 +2805,8 @@ function updateSky(dt) {
   const thick = smooth(0, 1, mist), dark = eventOn('eclipse');
   sun.intensity += ((dark ? 0.7 : 2.6 - 1.3 * thick) - sun.intensity) * 0.05;
   ambient.intensity = 1.4 + 0.7 * thick;
-  const day = dark ? 0 : smooth(-0.3, 0.3, (me.playing ? me.p : tmpA).dot(sunDir));
-  sky.material.uniforms.uUp.value.copy(me.playing ? me.p : tmpA);
+  const day = dark ? 0 : smooth(-0.3, 0.3, (me.playing ? eye : tmpA).dot(sunDir));
+  sky.material.uniforms.uUp.value.copy(me.playing ? eye : tmpA);
   sky.material.uniforms.uDay.value += (day - sky.material.uniforms.uDay.value) * 0.08;
   sky.material.uniforms.uTime.value = t;
   sky.material.uniforms.uMist.value = thick;
@@ -2842,7 +2913,7 @@ function fireball(pos, to, seconds, color) {
 
 function potatoBlast(dir, r) {
   const g = R + ground(dir), at = dir.clone().multiplyScalar(g + 1.2);
-  const v = me.playing ? clamp(1 - (me.p.distanceTo(dir) * R) / 45, 0, 1) : 0;
+  const v = me.playing ? clamp(1 - (eye.distanceTo(dir) * R) / 45, 0, 1) : 0;
   fireball(at, r * 0.9, 0.55, '#ffb43a');
   fireball(at, r * 0.55, 0.3, '#ffffff');
   ringEffect(dir, g + 0.3, 0.6, r * 2.6, 0.6, '#ff6a2b', false);
