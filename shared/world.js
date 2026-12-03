@@ -262,7 +262,11 @@ export function shotPosition(p0, d, distance, out) {
   return out;
 }
 
-export const spreadOf = (id, volley, k) => hash3(id, volley, k, 7919) * 2 - 1;
+export function spreadOf(id, volley, k) {
+  let h = Math.imul(id, 374761393) ^ Math.imul(volley, 668265263) ^ Math.imul(k, 2246822519) ^ 7919;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 2147483647.5 - 1;
+}
 
 export function mulberry32(a) {
   return function () {
