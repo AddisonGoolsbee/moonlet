@@ -2769,7 +2769,7 @@ function updateAvatars(dt) {
     else if (dying) a.av.group.scale.setScalar(a.shown * (dying < 0.6 ? 1 + dying * 0.6 : 1.36 * (1 - (dying - 0.6) / 0.4) + 0.01));
     else a.av.group.scale.set(a.shown * (1 + 0.1 * q), a.shown * (1 - 0.12 * q), a.shown * (1 + 0.16 * q));
     a.av.update(dt, { moving: mine ? me.moving : a.mv === 1, recoil: a.recoil, airborne: a.y > 0.05, dash: mine && performance.now() < me.dashUntil, swim: wet && a.y > -0.5, dive: wet && a.y <= -0.5, vy: a.vy ?? 0, speed: mine ? me.pace : 1 });
-    if (a.id === leaderId && !a.dead && !mine) {
+    if (a.id === leaderId && !a.dead && !mine && a !== killcam.watched) {
       beam.visible = true;
       beam.position.copy(a.p).multiplyScalar(R + ground(a.p) + 36);
       beam.quaternion.setFromUnitVectors(Y_AXIS, a.p);
@@ -2898,6 +2898,7 @@ function updateCamera(dt) {
   camera.position.copy(camPos);
   camera.up.copy(up);
   camera.lookAt(focus);
+  if (me.dead) camera.rotateX(-0.2);
 }
 
 const FOG_DAY = new THREE.Color('#c6d0da'), FOG_NIGHT = new THREE.Color('#8e9bad');
