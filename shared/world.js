@@ -129,8 +129,7 @@ export const PLACES = {
 export const EVENTS = {
   firstDelay: 30,
   gap: 25,
-  cycle: ['meteor', 'hill', 'swarm', 'rush', 'ship', 'flood', 'gold', 'gravity', 'erupt', 'moon', 'eclipse', 'bounty', 'tiny', 'shuffle', 'fog', 'potato', 'blackhole', 'giant'],
-  tiny: { duration: 35, scale: 0.45, camera: 0.5, damage: 3, shield: 3 },
+  cycle: ['meteor', 'hill', 'swarm', 'rush', 'ship', 'flood', 'gold', 'gravity', 'erupt', 'moon', 'eclipse', 'bounty', 'shuffle', 'fog', 'potato', 'blackhole', 'giant'],
   shuffle: { duration: 4, delay: 3 },
   fog: { duration: 35 },
   potato: { duration: 30, near: 6, blast: 140, pass: 1.2 },

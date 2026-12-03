@@ -317,7 +317,7 @@ function buildPlanet() {
 }
 
 let ocean = null;
-const TREES = new Set(['pine', 'oak', 'palm']);
+const TREES = new Set(['pine', 'oak', 'palm']), TREE_TOP = 3.6;
 
 function buildNodes() {
   nodeGeos = buildNodeGeometries();
@@ -1944,10 +1944,6 @@ const handlers = {
       setTimed('gravity', '', until);
       banner('Gravity is taking a break', 'Jump. Shots pass under you.', 'gravity');
       play('gravityStart');
-    } else if (m.k === 'tiny') {
-      setTimed('tiny', '', until);
-      banner('Shrink ray', `Everyone is tiny and critters hit ${EVENTS.tiny.damage}x harder. ${EVENTS.tiny.shield} seconds of shield.`, 'gravity');
-      play('gravityStart');
     } else if (m.k === 'shuffle') {
       setTimed('shuffle', '', until);
       banner('Shuffle', `In ${EVENTS.shuffle.delay} seconds, everyone swaps places`, 'swarm');
@@ -2482,7 +2478,7 @@ function updateMe(dt, now) {
     const slow = now < me.slowUntil ? 1 - me.slowBy : 1;
     const stride = (me.diving ? SWIM.diveSpeed : me.swimming ? SWIM.speed : 1) * (now - me.lastFire < 300 ? 1 - (1 - me.stats.fireSlow) * (me.stats.ramp ? me.heat : 1) : 1);
     const rush = (me.charge >= 1 ? 1 + ABILITY.charge.run : 1) * (adrenaline() ? ABILITY.adrenaline.run : 1);
-    const run = me.stats.moveSpeed * paceOf((avatars.get(me.id)?.size ?? 1) / (eventOn('tiny') ? EVENTS.tiny.scale : 1) / (eventOn('giant') && giantMark.id === me.id ? EVENTS.giant.scale : 1)) * rush;
+    const run = me.stats.moveSpeed * paceOf((avatars.get(me.id)?.size ?? 1) / (eventOn('giant') && giantMark.id === me.id ? EVENTS.giant.scale : 1)) * rush;
     if (me.zip) {
       zipStep(now);
     } else if (ix || iz) {
@@ -2668,15 +2664,19 @@ const focus = new THREE.Vector3(), camPos = new THREE.Vector3();
 let attract = 0;
 
 function clearDistance() {
-  let limit = me.dist * (moonPilot() ? 2.2 : me.pilot ? 2.4 : me.stats.view) * (eventOn('tiny') ? EVENTS.tiny.camera : 1) * (eventOn('giant') && giantMark.id === me.id ? EVENTS.giant.camera : 1);
-  const cp = Math.cos(me.pitch);
+  let limit = me.dist * (moonPilot() ? 2.2 : me.pilot ? 2.4 : me.stats.view) * (eventOn('giant') && giantMark.id === me.id ? EVENTS.giant.camera : 1);
   if (me.pilot) return limit;
+  const cp = Math.cos(me.pitch), sp = Math.sin(me.pitch);
   rightDir.crossVectors(me.c, me.p);
   for (const v of nodeViews) {
     if (v.hp <= 0 || !v.tree) continue;
     tmpA.copy(v.dir).sub(me.p);
     const back = -tmpA.dot(me.c) * R, side = Math.abs(tmpA.dot(rightDir)) * R;
-    if (back > 0.6 && back < cp * me.dist * me.stats.view + 0.5 && side < 1.5) limit = Math.min(limit, Math.max(4, (back - 0.9) / cp));
+    if (back < 0.6 || side > 1.5) continue;
+    const reach = back / cp;
+    if (reach > limit) continue;
+    tmpB.copy(focus).addScaledVector(me.c, -back).addScaledVector(me.p, sp * reach);
+    if (tmpB.length() < R + v.node.h + TREE_TOP * v.scale) limit = Math.min(limit, Math.max(4, reach - 0.9 / cp));
   }
   return limit;
 }
@@ -2690,8 +2690,8 @@ function updateCamera(dt) {
     return;
   }
   const up = me.p;
-  me.camDist += (clearDistance() - me.camDist) * Math.min(1, dt * 8);
   focus.copy(up).multiplyScalar(R + me.base + Math.max(me.y, 0) * 0.5 + 3.3 + (me.pilot ? ship.alt * 0.6 : 0));
+  me.camDist += (clearDistance() - me.camDist) * Math.min(1, dt * 8);
   camPos.copy(focus).addScaledVector(me.c, -Math.cos(me.pitch) * me.camDist).addScaledVector(up, Math.sin(me.pitch) * me.camDist);
   tmpA.copy(camPos).normalize();
   const floor = R + ground(tmpA) + 0.8;
@@ -2884,7 +2884,7 @@ function updateHud(now) {
   const names = {
     swarm: (n) => `Swarm hunting ${n}`, gravity: () => 'Low gravity', eclipse: () => 'Eclipse', bounty: (n) => `Bounty on ${n}`, ship: (n) => `${n} is flying the ship`,
     hill: () => 'Hold the hill', flood: () => 'Flood', rush: () => 'Gold rush', erupt: () => 'Eruption', ascend: (n) => `${n} is the Moon`,
-    tiny: () => 'Shrink ray', shuffle: () => 'Shuffle', fog: () => 'Pea soup', potato: (n) => `Hot potato: ${n}`, blackhole: () => 'Black hole', giant: (n) => `Giant: ${n}`,
+    shuffle: () => 'Shuffle', fog: () => 'Pea soup', potato: (n) => `Hot potato: ${n}`, blackhole: () => 'Black hole', giant: (n) => `Giant: ${n}`,
   };
   const list = [];
   for (const [k, e] of timed) {

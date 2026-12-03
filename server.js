@@ -110,7 +110,7 @@ const SWARM_SPREAD = 5;
 const BOSS_BLOBS = 3;
 const BOSS_BLOB_GAP = 1.5;
 const BOSS_XP_FLOOR = 50;
-const TIMED = new Set(['swarm', 'gravity', 'eclipse', 'bounty', 'hill', 'flood', 'rush', 'erupt', 'tiny', 'shuffle', 'fog', 'potato', 'blackhole', 'giant']);
+const TIMED = new Set(['swarm', 'gravity', 'eclipse', 'bounty', 'hill', 'flood', 'rush', 'erupt', 'shuffle', 'fog', 'potato', 'blackhole', 'giant']);
 const FIREBALL = { id: 0, name: 'a fireball' };
 const FIREBALL_BURN_S = 3;
 const FIREBALL_NEAR = 10;
@@ -195,7 +195,6 @@ let sea = 0;
 let goldenId = 0;
 let boss = null;
 let moonFreeAt = 0;
-let shrink = 1;
 const geyserRest = lm.geysers.map(() => 0);
 let ship = null;
 let nextPlayerId = 1;
@@ -296,25 +295,42 @@ const NO_NODES = [];
 const gridIndex = (v) => Math.min(GRID_N - 1, Math.max(0, Math.floor(((v + 1) * GRID_N) / 2)));
 const cellOf = (p) => gridIndex(p[0]) + GRID_N * (gridIndex(p[1]) + GRID_N * gridIndex(p[2]));
 
-function buildNodeGrid() {
-  const cells = new Array(GRID_N ** 3).fill(NO_NODES);
-  for (const node of nodes) {
-    const pad = (node.def.radius + GRID_REACH) / R;
-    const lo = node.p.map((v) => gridIndex(v - pad)), hi = node.p.map((v) => gridIndex(v + pad));
-    for (let x = lo[0]; x <= hi[0]; x++) {
-      for (let y = lo[1]; y <= hi[1]; y++) {
-        for (let z = lo[2]; z <= hi[2]; z++) {
-          const i = x + GRID_N * (y + GRID_N * z);
-          if (cells[i] === NO_NODES) cells[i] = [];
-          cells[i].push(node);
+function bucket(cells, p, pad, item, touched) {
+  const lo = p.map((v) => gridIndex(v - pad)), hi = p.map((v) => gridIndex(v + pad));
+  for (let x = lo[0]; x <= hi[0]; x++) {
+    for (let y = lo[1]; y <= hi[1]; y++) {
+      for (let z = lo[2]; z <= hi[2]; z++) {
+        const i = x + GRID_N * (y + GRID_N * z);
+        if (cells[i] === NO_NODES) {
+          cells[i] = [];
+          touched?.push(i);
         }
+        cells[i].push(item);
       }
     }
   }
+}
+
+function buildNodeGrid(reach) {
+  const cells = new Array(GRID_N ** 3).fill(NO_NODES);
+  for (const node of nodes) bucket(cells, node.p, (node.def.radius + reach) / R, node);
   return cells;
 }
 
-const nodeGrid = buildNodeGrid();
+const nodeGrid = buildNodeGrid(GRID_REACH);
+const COVER_STEP = (2 * R) / GRID_N;
+let coverGrid = null, coverReach = 0, coverStamp = 0;
+
+const critterGrid = new Array(GRID_N ** 3).fill(NO_NODES);
+const critterCells = [];
+let critterReach = GRID_REACH, crittersMoved = true;
+
+function gridCritters() {
+  for (const i of critterCells) critterGrid[i] = NO_NODES;
+  critterCells.length = 0;
+  for (const critter of critters.values()) bucket(critterGrid, critter.p, (critter.def.radius + critterReach) / R, critter, critterCells);
+  crittersMoved = false;
+}
 
 const CONTENT_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -682,7 +698,7 @@ function flushMe(now) {
 const swimming = (pl) => heightAt(pl.p) < SWIM.depth + sea;
 const isGiant = (pl) => timed !== null && timed.k === 'giant' && timed.target === pl.id;
 const paceSize = (pl) => sizeOf(pl.level) * (pl.id === reign.id ? 1 + REIGN.giant * reign.stage : 1);
-const sizeFor = (pl) => sizeOf(pl.level) * shrink * (pl.id === reign.id ? 1 + REIGN.giant * reign.stage : 1) * (isGiant(pl) ? EVENTS.giant.scale : 1);
+const sizeFor = (pl) => sizeOf(pl.level) * (pl.id === reign.id ? 1 + REIGN.giant * reign.stage : 1) * (isGiant(pl) ? EVENTS.giant.scale : 1);
 const canAscend = (pl) => !moonFreeAt && pl.id === reign.id && reign.stage >= REIGN.stages && !pl.piloting && !pl.dead && !(boss && boss.pilot);
 const rushing = () => timed !== null && timed.k === 'rush';
 const regrowAt = (node, now) => now + (rushing() ? RUSH_REGROW_MS : node.def.respawn * 1000);
@@ -932,7 +948,6 @@ function underdog(source, victim) {
 
 function hurtPlayer(pl, damage, source, now, powered) {
   if (pl.dead || untouchable(pl, now)) return 0;
-  if (source.id === -1 && timedIs('tiny')) damage *= EVENTS.tiny.damage;
   if (source.stats?.execute && pl.hp < ABILITY.execute.below * pl.maxHp) damage *= 1 + source.stats.execute;
   if (source.stats) passPotato(source, pl, now);
   const dealt = Math.min(pl.hp, damage * pl.stats.fragile * underdog(source, pl) * (1 - Math.min(pl.stats.resist, 0.5)));
@@ -2075,7 +2090,7 @@ function endSwarm() {
 
 const TIMED_TICK = { hill: tickHill, flood: tickFlood, erupt: tickErupt, shuffle: tickShuffle };
 const timedIs = (k) => timed !== null && timed.k === k;
-const TIMED_END = { swarm: endSwarm, flood: () => { sea = 0; }, tiny: () => resize(1), potato: endPotato, giant: endGiant };
+const TIMED_END = { swarm: endSwarm, flood: () => { sea = 0; }, potato: endPotato, giant: endGiant };
 
 function runTimed(now, dt) {
   timed.left -= dt;
@@ -2441,12 +2456,6 @@ const EVENT_START = {
   erupt: () => startTimed('erupt', null),
   eclipse: () => startTimed('eclipse', null),
   bounty: () => startTimed('bounty', leader() ?? randomHuman()),
-  tiny: () => {
-    startTimed('tiny', null);
-    resize(EVENTS.tiny.scale);
-    const until = clock.now() + EVENTS.tiny.shield * 1000;
-    for (const pl of players.values()) if (!pl.dead) pl.protectedUntil = Math.max(pl.protectedUntil, until);
-  },
   shuffle: () => startTimed('shuffle', null, { tickIn: EVENTS.shuffle.delay }),
   fog: () => startTimed('fog', null),
   potato: startPotato,
@@ -2513,12 +2522,6 @@ function endPotato() {
   }
   holder.protectedUntil = 0;
   hurtPlayer(holder, holder.maxHp * 10, potato, now);
-}
-
-function resize(scale) {
-  shrink = scale;
-  for (const pl of players.values()) setProgress(pl);
-  rosterDirty = true;
 }
 
 function tickShuffle(now, dt) {
