@@ -2049,7 +2049,7 @@ const handlers = {
     else if (m.from === me.id) hud.toast(`Passed the hot potato to ${m.name}`);
     else if (!m.from) banner('Hot potato', `${m.name} has it. Run, or take it and pass it on.`, 'swarm');
   },
-  boom(m) {
+  blast(m) {
     const dir = tmpB.set(m.p[0], m.p[1], m.p[2]).normalize();
     const at = tmpA.copy(dir).multiplyScalar(R + ground(dir) + 0.8);
     burst(at, dir, '#fff6d5', 12, 6, 0.9);

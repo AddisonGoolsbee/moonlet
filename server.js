@@ -1279,7 +1279,7 @@ function strike(shot, target, pos, travelled, owner, now) {
     burst(shot, target, impact, travelled);
   }
   if (shot.blast > 0) {
-    broadcast({ t: 'boom', p: impact.map(r4), r: shot.blast });
+    broadcast({ t: 'blast', p: impact.map(r4), r: shot.blast });
     blast(impact, shot.blast, shot.damage * ABILITY.blast.damage, owner, now, 0, target);
   }
   if (shot.pierce === 0) {
