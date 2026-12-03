@@ -1889,6 +1889,14 @@ const handlers = {
   act(m) {
     me.abilityAt = performance.now() + m.cd * 1000;
   },
+  pos(m) {
+    if (me.warp || me.dead) return;
+    me.zip = null;
+    me.push = null;
+    me.p.set(m.p[0], m.p[1], m.p[2]).normalize();
+    tangentize(me.f, me.p);
+    tangentize(me.c, me.p);
+  },
   potato(m) {
     potato.id = m.id;
     if (timed.has('potato') && m.name) timed.get('potato').name = m.name;

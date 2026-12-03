@@ -39,6 +39,9 @@ const HAZARD_TICKS = Math.round(500 / TICK_MS);
 
 const MOVE_LIMIT = 8;
 const DASH_MOVE_LIMIT = 12;
+const MOVE_HZ = 6;
+const MOVE_BURST = 3;
+const SNAP_MS = 500;
 const ZIP_SLACK_MS = 1000;
 const GRAPPLE_SLACK = 1.5;
 const PILOT_MOVE_LIMIT = 14;
@@ -604,7 +607,15 @@ function onMove(pl, d, now) {
   if (pl.dead || !Array.isArray(d) || d.length !== 8 || !d.every((v) => Number.isFinite(v))) return;
   const p = unit([d[0], d[1], d[2]]);
   const f = p && tangent(p, [d[3], d[4], d[5]]);
-  if (!f || dist(p, pl.p) > (pl.piloting === 'moon' ? MOVE_LIMIT * ASCEND.speed : pl.piloting ? PILOT_MOVE_LIMIT : now < pl.dashUntil ? DASH_MOVE_LIMIT : MOVE_LIMIT) && !zipping(pl, p, now)) return;
+  if (!f) return;
+  const limit = pl.piloting === 'moon' ? MOVE_LIMIT * ASCEND.speed : pl.piloting ? PILOT_MOVE_LIMIT : now < pl.dashUntil ? DASH_MOVE_LIMIT : MOVE_LIMIT;
+  const gap = dist(p, pl.p);
+  pl.stride = Math.min(limit * MOVE_BURST, pl.stride + ((now - pl.strideAt) / 1000) * limit * MOVE_HZ);
+  pl.strideAt = now;
+  if (!zipping(pl, p, now)) {
+    if (gap > limit || gap > pl.stride) return snapBack(pl, now);
+    pl.stride -= gap;
+  }
   pl.p = p;
   pl.f = f;
   pl.y = Math.min(MAX_JUMP, Math.max(MIN_JUMP, d[6]));
@@ -623,6 +634,12 @@ function onMove(pl, d, now) {
     pl.airborne = false;
     stomp(pl, now);
   }
+}
+
+function snapBack(pl, now) {
+  if (now < pl.snapAt) return;
+  pl.snapAt = now + SNAP_MS;
+  send(pl.conn, { t: 'pos', p: pl.p.map(r4) });
 }
 
 const zipping = (pl, p, now) => now < pl.zipUntil && dist(p, pl.zip.to) <= dist(pl.zip.from, pl.zip.to) + MOVE_LIMIT;
@@ -788,7 +805,7 @@ function addPlayer(name, conn, now) {
     fireAt: 0, firedAt: 0, heat: 0, volleys: 0, lastHurt: -Infinity, lastStomp: -Infinity,
     zip: null, zipUntil: 0, stasisUntil: 0, chilled: false, dashUntil: 0, actAt: 0, warpAt: 0,
     stars: 0, drones: [], burn: null, slowBy: 0, slowUntil: 0, shieldUntil: 0, dashing: false, vel: [0, 0, 0], was: null, frozen: false, dealt: 0, kos: 0, at10: 0, at20: 0, under: false, diveOk: false, diveAt: 0, surfacedAt: -Infinity, piloting: false,
-    meDirty: false, hpDirty: false, meAt: 0,
+    meDirty: false, hpDirty: false, meAt: 0, stride: MOVE_LIMIT, strideAt: now, snapAt: 0,
   };
   place(pl, now);
   players.set(pl.id, pl);
