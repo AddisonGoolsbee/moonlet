@@ -2274,7 +2274,7 @@ function updateMe(dt, now) {
     const slow = now < me.slowUntil ? 1 - me.slowBy : 1;
     const stride = (me.diving ? SWIM.diveSpeed : me.swimming ? SWIM.speed : 1) * (now - me.lastFire < 300 ? 1 - (1 - me.stats.fireSlow) * (me.stats.ramp ? me.heat : 1) : 1);
     const rush = (me.charge >= 1 ? 1 + ABILITY.charge.run : 1) * (adrenaline() ? ABILITY.adrenaline.run : 1);
-    const run = me.stats.moveSpeed * paceOf((avatars.get(me.id)?.size ?? 1) / (eventOn('tiny') ? EVENTS.tiny.scale : 1)) * rush;
+    const run = me.stats.moveSpeed * paceOf((avatars.get(me.id)?.size ?? 1) / (eventOn('tiny') ? EVENTS.tiny.scale : 1) / (eventOn('giant') && giantMark.id === me.id ? EVENTS.giant.scale : 1)) * rush;
     if (ix || iz) {
       rightDir.crossVectors(me.c, me.p);
       moveDir.copy(me.c).multiplyScalar(iz).addScaledVector(rightDir, ix).normalize();

@@ -684,6 +684,7 @@ const isHidden = (pl, now) => pl.stats.stealth > 0 && !pl.dead && now >= pl.reve
   && now - pl.stillSince >= ABILITY.stealth.still * 1000;
 const swimming = (pl) => heightAt(pl.p) < SWIM.depth + sea;
 const isGiant = (pl) => timed !== null && timed.k === 'giant' && timed.target === pl.id;
+const paceSize = (pl) => sizeOf(pl.level) * (pl.id === reign.id ? 1 + REIGN.giant * reign.stage : 1);
 const sizeFor = (pl) => sizeOf(pl.level) * shrink * (pl.id === reign.id ? 1 + REIGN.giant * reign.stage : 1) * (isGiant(pl) ? EVENTS.giant.scale : 1);
 const canAscend = (pl) => !moonFreeAt && pl.id === reign.id && reign.stage >= REIGN.stages && !pl.piloting && !pl.dead && !(boss && boss.pilot);
 const rushing = () => timed !== null && timed.k === 'rush';
@@ -2599,7 +2600,7 @@ function dangerAt(p, bot) {
   return null;
 }
 
-const botStride = (bot, now) => bot.stats.moveSpeed * paceOf(sizeFor(bot) / shrink) * slowed(bot, now) * (swimming(bot) ? SWIM.speed : 1)
+const botStride = (bot, now) => bot.stats.moveSpeed * paceOf(paceSize(bot)) * slowed(bot, now) * (swimming(bot) ? SWIM.speed : 1)
   * (now - bot.firedAt < BOT_FIRING_MS ? 1 - (1 - bot.stats.fireSlow) * (bot.stats.ramp ? bot.heat : 1) : 1);
 
 function botMove(bot, dir, dt, now, swim) {
@@ -2782,7 +2783,7 @@ function botEngage(bot, target, now, dt) {
   if (duel && stats.turrets > 0) act(bot, now);
   if (stomper && bot.y === 0 && s.vy === 0 && now >= s.jumpAt) {
     const air = (2 * stats.jump) / GRAVITY;
-    if (gap - stats.moveSpeed * paceOf(sizeFor(bot) / shrink) * air * 0.8 <= STOMP_RADIUS - 1 && now + air * 1000 - bot.lastStomp >= STOMP_GAP_MS) s.vy = stats.jump;
+    if (gap - stats.moveSpeed * paceOf(paceSize(bot)) * air * 0.8 <= STOMP_RADIUS - 1 && now + air * 1000 - bot.lastStomp >= STOMP_GAP_MS) s.vy = stats.jump;
   }
   const rushing = now < bot.dashUntil || (stomper && bot.y > 0);
   if (rushing) s.evade = null;
