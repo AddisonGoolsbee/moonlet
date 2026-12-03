@@ -551,7 +551,7 @@ const BASS_STEP = { x: 0, f: 7, o: 12 };
 
 const MOODS = {
   menu: {
-    bpm: 72, swing: 0, key: 57, bars: 2, gain: 0.23,
+    bpm: 72, swing: 0, key: 57, bars: 2, gain: 0.24,
     chords: [[0, MIN7], [-4, MAJ7], [5, MIN7], [-5, MIN7]],
     pad: { wave: 'triangle', vol: 0.6, atk: 1.2, rel: 2, det: 6, lp: 800 },
     lead: {
@@ -564,7 +564,7 @@ const MOODS = {
     sparkle: 0,
   },
   day: {
-    bpm: 132, swing: 0, key: 57, scale: MINOR_PENTA, bars: 1, gain: 0.3,
+    bpm: 132, swing: 0, key: 57, scale: MINOR_PENTA, bars: 1, gain: 0.42,
     chords: [[0, MIN], [3, MAJ], [-2, MAJ], [5, MAJ]],
     pad: { wave: 'sawtooth', vol: 0.2, atk: 0.05, rel: 0.4, det: 9, lp: 800 },
     lead: {
@@ -580,7 +580,7 @@ const MOODS = {
     fill: 'snare', sparkle: 0,
   },
   night: {
-    bpm: 116, swing: 0, key: 57, scale: MINOR_PENTA, bars: 1, gain: 0.25,
+    bpm: 116, swing: 0, key: 57, scale: MINOR_PENTA, bars: 1, gain: 0.445,
     chords: [[0, MIN7], [0, MIN7], [-4, MAJ7], [-5, MIN7]],
     pad: { wave: 'sawtooth', vol: 0.2, atk: 0.3, rel: 0.8, det: 12, lp: 450 },
     lead: {
@@ -596,7 +596,7 @@ const MOODS = {
     crickets: 0.35, sparkle: 0,
   },
   danger: {
-    bpm: 160, swing: 0, key: 62, bars: 1, gain: 0.43,
+    bpm: 160, swing: 0, key: 62, bars: 1, gain: 0.465,
     chords: [[0, MIN], [0, MIN], [-4, MAJ], [-2, MAJ]],
     pad: { wave: 'sawtooth', vol: 0.22, atk: 0.05, rel: 0.3, det: 10, lp: 700 },
     lead: {
