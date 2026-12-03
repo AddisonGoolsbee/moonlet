@@ -292,15 +292,15 @@ const GRID_REACH = 0.1 + Math.max(
   ...Object.values(CRITTERS).map((def) => def.radius * CRITTER_BODY),
 );
 const NO_NODES = [];
-const gridIndex = (v) => Math.min(GRID_N - 1, Math.max(0, Math.floor(((v + 1) * GRID_N) / 2)));
-const cellOf = (p) => gridIndex(p[0]) + GRID_N * (gridIndex(p[1]) + GRID_N * gridIndex(p[2]));
+const gridIndex = (v, n = GRID_N) => Math.min(n - 1, Math.max(0, Math.floor(((v + 1) * n) / 2)));
+const cellOf = (p, n = GRID_N) => gridIndex(p[0], n) + n * (gridIndex(p[1], n) + n * gridIndex(p[2], n));
 
-function bucket(cells, p, pad, item, touched) {
-  const lo = p.map((v) => gridIndex(v - pad)), hi = p.map((v) => gridIndex(v + pad));
-  for (let x = lo[0]; x <= hi[0]; x++) {
-    for (let y = lo[1]; y <= hi[1]; y++) {
-      for (let z = lo[2]; z <= hi[2]; z++) {
-        const i = x + GRID_N * (y + GRID_N * z);
+function bucket(cells, n, p, pad, item, touched) {
+  const x1 = gridIndex(p[0] + pad, n), y0 = gridIndex(p[1] - pad, n), y1 = gridIndex(p[1] + pad, n), z0 = gridIndex(p[2] - pad, n), z1 = gridIndex(p[2] + pad, n);
+  for (let x = gridIndex(p[0] - pad, n); x <= x1; x++) {
+    for (let y = y0; y <= y1; y++) {
+      for (let z = z0; z <= z1; z++) {
+        const i = x + n * (y + n * z);
         if (cells[i] === NO_NODES) {
           cells[i] = [];
           touched?.push(i);
@@ -313,7 +313,7 @@ function bucket(cells, p, pad, item, touched) {
 
 function buildNodeGrid(reach) {
   const cells = new Array(GRID_N ** 3).fill(NO_NODES);
-  for (const node of nodes) bucket(cells, node.p, (node.def.radius + reach) / R, node);
+  for (const node of nodes) bucket(cells, GRID_N, node.p, (node.def.radius + reach) / R, node);
   return cells;
 }
 
@@ -321,14 +321,15 @@ const nodeGrid = buildNodeGrid(GRID_REACH);
 const COVER_STEP = (2 * R) / GRID_N;
 let coverGrid = null, coverReach = 0, coverStamp = 0;
 
-const critterGrid = new Array(GRID_N ** 3).fill(NO_NODES);
+const CRITTER_N = 16;
+const critterGrid = new Array(CRITTER_N ** 3).fill(NO_NODES);
 const critterCells = [];
-let critterReach = GRID_REACH, crittersMoved = true;
+let critterReach = 0, crittersMoved = true;
 
 function gridCritters() {
   for (const i of critterCells) critterGrid[i] = NO_NODES;
   critterCells.length = 0;
-  for (const critter of critters.values()) bucket(critterGrid, critter.p, (critter.def.radius + critterReach) / R, critter, critterCells);
+  for (const critter of critters.values()) bucket(critterGrid, CRITTER_N, critter.p, (critter.def.radius + critterReach) / R, critter, critterCells);
   crittersMoved = false;
 }
 
@@ -1292,6 +1293,7 @@ function shove(target, push, n) {
   const to = advance(target.p, dir, n / R);
   if (!onLand(to)) return;
   target.p = to;
+  if (target.def) crittersMoved = true;
   if (target.was) target.was = to;
 }
 
@@ -1394,8 +1396,13 @@ function collideWorld(shot, owner, pos, travelled, alt, now) {
     hurtNode(node, shot.damage, owner, now);
     if (strike(shot, node, pos, travelled, owner, now)) return true;
   }
-  for (const critter of critters.values()) {
-    if (critter.owner === shot.owner || !level(shot, alt, 0, critter.def.height)) continue;
+  if (shot.r > critterReach) {
+    critterReach = shot.r + 0.1;
+    crittersMoved = true;
+  }
+  if (crittersMoved) gridCritters();
+  for (const critter of critterGrid[cellOf(pos, CRITTER_N)]) {
+    if (critters.get(critter.id) !== critter || critter.owner === shot.owner || !level(shot, alt, 0, critter.def.height)) continue;
     if (!touches(pos, critter.p, shot.r + critter.def.radius) || !unseen(shot, critter)) continue;
     const dealt = hurtCritter(critter, shot.damage, owner);
     if (shot.kind === SHOT_KIND.ember) scorch(owner, critter, dealt);
@@ -1539,6 +1546,7 @@ function stasisTick(now) {
 }
 
 function sweepShots(now) {
+  crittersMoved = true;
   stasisTick(now);
   cancelShots(now);
   for (const shot of shots.values()) {
@@ -1615,6 +1623,7 @@ function spawnCritter(type, p, extra) {
     ...extra,
   };
   critters.set(critter.id, critter);
+  crittersMoved = true;
   return critter;
 }
 
@@ -2707,13 +2716,21 @@ function leadPoint(bot, target, speed) {
 }
 
 function coverBetween(from, line, gap, r) {
-  for (const node of nodes) {
-    if (node.hp <= 0) continue;
-    const wx = node.p[0] - from[0], wy = node.p[1] - from[1], wz = node.p[2] - from[2];
-    const along = (wx * line[0] + wy * line[1] + wz * line[2]) * R;
-    if (along < SHOT_LEAD || along > gap - 1) continue;
-    const up = (wx * from[0] + wy * from[1] + wz * from[2]) * R, reach = node.def.radius + r;
-    if ((wx * wx + wy * wy + wz * wz) * R * R - along * along - up * up < reach * reach) return true;
+  if (r > coverReach) {
+    coverReach = Math.max(GRID_REACH, r + 0.1);
+    coverGrid = buildNodeGrid(coverReach + COVER_STEP / 2);
+  }
+  const stamp = ++coverStamp, end = R * Math.asin(Math.min(1, gap / R));
+  for (let s = 0; s < end + COVER_STEP; s += COVER_STEP) {
+    for (const node of coverGrid[cellOf(advance(from, line, s / R))]) {
+      if (node.coverStamp === stamp || node.hp <= 0) continue;
+      node.coverStamp = stamp;
+      const wx = node.p[0] - from[0], wy = node.p[1] - from[1], wz = node.p[2] - from[2];
+      const along = (wx * line[0] + wy * line[1] + wz * line[2]) * R;
+      if (along < SHOT_LEAD || along > gap - 1) continue;
+      const up = (wx * from[0] + wy * from[1] + wz * from[2]) * R, reach = node.def.radius + r;
+      if ((wx * wx + wy * wy + wz * wz) * R * R - along * along - up * up < reach * reach) return true;
+    }
   }
   return false;
 }
