@@ -17,6 +17,12 @@ const option = (name) => (ARGV.includes(`--${name}`) ? ARGV[ARGV.indexOf(`--${na
 const CLI = ['duel', 'matrix', 'gap', 'ffa', 'arena'].find((mode) => ARGV.includes(`--${mode}`));
 const SEED = Number(option('seed') || process.env.SEED || Math.floor(Math.random() * 1e6));
 if (CLI) Math.random = mulberry32(SEED);
+const TUNE_ROOTS = { classes: CLASSES, ability: ABILITY, critters: CRITTERS };
+for (const [key, value] of Object.entries(CLI ? JSON.parse(process.env.MOONLET_TUNE ?? '{}') : {})) {
+  const path = key.split('.'), last = path.pop(), at = path.slice(1).reduce((o, k) => o?.[k], TUNE_ROOTS[path[0]]);
+  if (!at || (!(last in at) && path.at(-1) !== 'mods')) throw new Error(`unknown tune ${key}`);
+  at[last] = value;
+}
 const clock = { ms: 1e6, now: CLI ? () => clock.ms : () => Date.now() };
 const arena = { world: true, wild: false };
 const reign = { id: 0, base: 0, stage: 0, huntIn: 0, barrageIn: 0, podIn: 0, pods: [], woke: false };
