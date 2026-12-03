@@ -1765,7 +1765,7 @@ function rush(critter, prey, now, dt) {
   const cfg = critter.def.charge, run = critter.rush;
   if (!run) {
     if (!prey || now < critter.rushAt || dist(critter.p, prey.p) > cfg.range) return false;
-    critter.f = tangent(critter.p, prey.p);
+    critter.f = tangent(critter.p, prey.p) ?? critter.f;
     critter.rush = { dashing: false, until: now + cfg.wind * 1000, dir: critter.f, hit: new Set() };
     broadcast({ t: 'warn', id: critter.id, ms: cfg.wind * 1000 });
     return true;
