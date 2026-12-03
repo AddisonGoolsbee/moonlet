@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Throws malformed frames, hostile messages, floods, network stalls and speed hacks at a local server, then checks it still serves everyone.
+// Throws malformed frames, hostile messages, floods, network stalls, speed hacks and movement cheats at a local server, then checks it still serves everyone.
 // node tools/netfuzz.js [--port 8787]    against a server you started yourself; never point it at the live game
 import net from 'node:net';
 import { randomBytes } from 'node:crypto';
-import { R } from '../shared/world.js';
+import { R, NODE_TYPES, NODE_PAD, BASE_STATS, SWIM, AIR_DODGE, JUMP_GRAVITY, JUMP_COOLDOWN, makeWorld, paceOf, sizeOf } from '../shared/world.js';
 
 const ARGV = process.argv.slice(2);
 const PORT = Number(ARGV.includes('--port') ? ARGV[ARGV.indexOf('--port') + 1] : 8787);
@@ -12,6 +12,12 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const norm = (v) => { const l = Math.hypot(...v); return v.map((x) => x / l); };
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const gap = (a, b) => R * Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const tangent = (p, v) => norm(v.map((x, i) => x - p[i] * dot(p, v)));
+const advance = (p, d, a) => norm(p.map((x, i) => x * Math.cos(a) + d[i] * Math.sin(a)));
+const turn = (p, d, a) => { const side = cross(p, d); return d.map((x, i) => x * Math.cos(a) + side[i] * Math.sin(a)); };
+const RUN = BASE_STATS.moveSpeed * paceOf(sizeOf(1));
+const AIRTIME = (2 * BASE_STATS.jump) / JUMP_GRAVITY;
 
 function frame(opcode, payload, { fin = true, mask = true, rsv = 0 } = {}) {
   payload = Buffer.from(payload);
@@ -59,6 +65,7 @@ class Client {
       this.buf = this.buf.subarray(off + len);
       if (op === 1) {
         const msg = JSON.parse(body);
+        msg.at = performance.now();
         this.msgs.push(msg);
         for (const listen of [...this.listeners]) listen(msg);
       } else if (op === 8) this.code = body.length >= 2 ? body.readUInt16BE(0) : 0;
@@ -112,20 +119,65 @@ async function rawFrames(...frames) {
   return c;
 }
 
-function walker(c, speed) {
-  const axis = norm(cross(c.p, Math.abs(c.p[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]));
-  return () => {
-    const t = norm(cross(axis, c.p)), a = speed / 15 / R;
-    c.p = norm(c.p.map((s, i) => s * Math.cos(a) + t[i] * Math.sin(a)));
-    return { t: 'm', d: [...c.p, ...t, 0, 1] };
-  };
-}
-
 const watcher = await new Client().join('netfuzz watch');
 const position = (c) => {
   const row = watcher.msgs.findLast((msg) => msg.t === 's').p.find((r) => r[0] === c.you.id);
   return row && row.slice(1, 4);
 };
+const rows = (c, since) => watcher.msgs.filter((msg) => msg.t === 's' && msg.at >= since).map((msg) => msg.p.find((r) => r[0] === c.you.id)).filter(Boolean);
+const pathOf = (list) => list.reduce((sum, r, i) => sum + (i ? gap(r.slice(1, 4), list[i - 1].slice(1, 4)) : 0), 0);
+
+const world = makeWorld(watcher.msgs.find((msg) => msg.t === 'hello').seed);
+const nodeHp = new Map(world.nodes.map((n) => [n.id, NODE_TYPES[n.type].hp]));
+for (const [id, hp] of watcher.msgs.find((msg) => msg.t === 'hello').nodes) nodeHp.set(id, hp);
+watcher.listeners.push((msg) => { if (msg.t === 'n') nodeHp.set(msg.id, msg.hp); });
+const solids = world.nodes.map((n) => ({ id: n.id, type: n.type, p: [n.x, n.y, n.z], r: NODE_TYPES[n.type].radius * n.scale + NODE_PAD }));
+const sea = () => watcher.msgs.findLast((msg) => msg.t === 's')?.sea ?? 0;
+const wet = (p) => world.height(...p) < SWIM.depth + sea();
+const pushOut = (p) => {
+  for (const n of solids) {
+    const d = p.map((x, i) => x - n.p[i]), len = Math.hypot(...d);
+    if (nodeHp.get(n.id) > 0 && len < n.r / R && len > 1e-7) p = norm(n.p.map((x, i) => x + (d[i] * n.r) / R / len));
+  }
+  return p;
+};
+
+// One client tick of honest movement: the client's own speed, slower in water, sliding around solid nodes.
+function stride(c, dir, k = 0.92, intent = 0) {
+  const step = (RUN * k * (wet(c.p) ? SWIM.speed : 1)) / 15;
+  c.p = pushOut(advance(c.p, tangent(c.p, dir), step / R));
+  return { t: 'm', d: [...c.p, ...tangent(c.p, dir), intent, 1] };
+}
+
+async function goTo(c, to, seconds = 12) {
+  let stuck = 0, last = c.p, wobble = 0;
+  for (let i = 0; i < seconds * 15 && gap(c.p, to) > 0.8; i++) {
+    if (i % 6 === 5) {
+      wobble = gap(c.p, last) < 1 ? (++stuck % 2 ? 1.2 : -1.2) : 0;
+      last = c.p;
+    }
+    const dir = turn(c.p, tangent(c.p, to.map((x, j) => x - c.p[j])), wobble);
+    c.send(gap(c.p, to) < RUN / 15 ? { t: 'm', d: [...to, ...dir, 0, 1] } : stride(c, dir));
+    if (gap(c.p, to) < RUN / 15) c.p = to;
+    await sleep(66);
+  }
+  return gap(c.p, to) <= 0.8;
+}
+
+// The nearest open water near p, with water all around it.
+function openWater(p) {
+  let best = null;
+  for (let a = 0; a < 48; a++) {
+    const dir = turn(p, tangent(p, Math.abs(p[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]), (a / 48) * 2 * Math.PI);
+    for (let d = 4; d <= 80; d += 2) {
+      const q = advance(p, dir, d / R);
+      if (best && d >= best.d) break;
+      const ring = [0, 1, 2, 3, 4, 5, 6, 7].map((j) => advance(q, turn(q, tangent(q, dir), (j / 8) * 2 * Math.PI), 7 / R));
+      if (wet(q) && ring.every(wet)) best = { q, d, dir: tangent(q, dir) };
+    }
+  }
+  return best;
+}
 
 await check('foreign origin refused', async () => {
   const status = await new Client('https://evil.example').ready.then(() => 101, (err) => err.message);
@@ -202,11 +254,11 @@ await check('flood is dropped', async () => {
   return expect(c.closed, `closed ${c.closed}`);
 });
 await check('burst after a 6 s network stall is kept', async () => {
-  const c = await new Client().join('stall'), step = walker(c, 11), queue = [];
-  for (let i = 0; i < 90; i++) queue.push(step(), { t: 'fire', d: [0, 1, 0], e: 0 });
+  const c = await new Client().join('stall'), dir = tangent(c.p, [0, 1, 0]), queue = [];
+  for (let i = 0; i < 90; i++) queue.push(stride(c, dir), { t: 'fire', d: [0, 1, 0], e: 0 });
   c.raw(Buffer.concat(queue.map((msg) => frame(1, JSON.stringify(msg)))));
   for (let i = 0; i < 15; i++) {
-    c.send(step());
+    c.send(stride(c, dir));
     await sleep(66);
   }
   await sleep(300);
@@ -215,9 +267,10 @@ await check('burst after a 6 s network stall is kept', async () => {
   return expect(!c.closed && off < 2, `connected ${!c.closed}, client and server ${off.toFixed(2)} apart`);
 });
 await check('speed hack is capped', async () => {
-  const c = await new Client().join('speedy'), start = c.p, step = walker(c, 7.5 * 15);
+  const c = await new Client().join('speedy'), start = c.p, dir = tangent(c.p, [0, 1, 0]);
   for (let i = 0; i < 22; i++) {
-    c.send(step());
+    c.p = advance(c.p, tangent(c.p, dir), 7.5 / R);
+    c.send({ t: 'm', d: [...c.p, ...tangent(c.p, dir), 0, 1] });
     await sleep(1000 / 70);
   }
   await sleep(300);
@@ -226,14 +279,124 @@ await check('speed hack is capped', async () => {
   return expect(arc < 80, `asked for ${Math.round(7.5 * 22)} units in 0.3 s, server moved ${arc.toFixed(0)}`);
 });
 await check('honest walker is never snapped back', async () => {
-  const c = await new Client().join('honest'), step = walker(c, 15);
-  for (let i = 0; i < 45; i++) {
-    c.send(step());
+  const c = await new Client().join('honest'), start = c.p, dir = tangent(c.p, [0, 1, 0]);
+  for (let i = 0; i < 75; i++) {
+    c.send(stride(c, turn(c.p, tangent(c.p, dir), Math.sin(i / 10))));
     await sleep(66);
   }
   const snaps = c.msgs.filter((msg) => msg.t === 'pos').length;
   c.close();
-  return expect(snaps === 0, `${snaps} snaps`);
+  return expect(snaps === 0, `${snaps} snaps over ${gap(start, c.p).toFixed(0)} units`);
+});
+await check('honest jumper and swimmer is never corrected', async () => {
+  const c = await new Client().join('hopper'), water = openWater(c.p);
+  if (!water) return 'FAIL no open water within 80 units';
+  let jumpAt = -Infinity, jumps = 0;
+  for (let i = 0; i < 60; i++) {
+    const t = performance.now(), jump = !wet(c.p) && t - jumpAt > (AIRTIME + JUMP_COOLDOWN) * 1000 + 50;
+    if (jump) [jumpAt, jumps] = [t, jumps + 1];
+    c.send(stride(c, turn(c.p, tangent(c.p, water.dir), 2), 0.92, jump ? 1 : 0));
+    await sleep(66);
+  }
+  await sleep(AIRTIME * 1000);
+  const reached = await goTo(c, water.q, 20);
+  for (let i = 0; i < 30; i++) {
+    c.send(stride(c, tangent(c.p, water.dir)));
+    await sleep(66);
+  }
+  const snaps = c.msgs.filter((msg) => msg.t === 'pos').length, fixes = c.msgs.filter((msg) => msg.t === 'air').length;
+  c.close();
+  return expect(reached && snaps === 0 && fixes === 0, `reached water ${reached}, ${jumps} jumps, ${snaps} snaps, ${fixes} height corrections`);
+});
+await check('hover immunity', async () => {
+  const c = await new Client().join('hover'), since = performance.now(), face = tangent(c.p, [0, 1, 0]);
+  for (let i = 0; i < 60; i++) {
+    c.send({ t: 'm', d: [...c.p, ...face, 5, 0] });
+    await sleep(66);
+  }
+  const up = rows(c, since).map((r) => r[7] > AIR_DODGE);
+  let longest = 0;
+  for (let i = 0, run = 0; i < up.length; i++) longest = Math.max(longest, (run = up[i] ? run + 1 : 0));
+  const share = up.filter(Boolean).length / up.length;
+  c.close();
+  return expect(longest * 0.1 <= AIRTIME + 0.25 && share <= AIRTIME / (AIRTIME + JUMP_COOLDOWN) + 0.15, `claimed height 5 for 4 s: above the shots ${(share * 100).toFixed(0)}% of the time, longest ${(longest * 0.1).toFixed(1)} s, one jump is ${AIRTIME.toFixed(2)} s`);
+});
+await check('stomp spam', async () => {
+  const c = await new Client().join('stomper'), since = performance.now(), face = tangent(c.p, [0, 1, 0]);
+  for (let i = 0; i < 75; i++) {
+    c.send({ t: 'm', d: [...c.p, ...face, i % 2, 0] });
+    await sleep(66);
+  }
+  const ys = rows(c, since).map((r) => r[7]);
+  let landings = 0;
+  for (let i = 1; i < ys.length; i++) if (ys[i] === 0 && ys[i - 1] > 0) landings++;
+  const most = Math.floor(5 / (AIRTIME + JUMP_COOLDOWN - 0.2)) + 1;
+  c.close();
+  return expect(landings <= most, `${landings} landings in 5 s, an honest jumper lands at most ${most} times`);
+});
+await check('speed over water', async () => {
+  const c = await new Client().join('swimmer'), water = openWater(c.p);
+  if (!water) return 'FAIL no open water within 80 units';
+  if (!(await goTo(c, water.q, 15))) return 'FAIL could not reach the water';
+  const since = performance.now();
+  for (let i = 0; i < 60; i++) {
+    const dir = Math.floor(i / 10) % 2 ? water.dir.map((x) => -x) : water.dir;
+    c.p = advance(c.p, tangent(c.p, dir), RUN / 15 / R);
+    c.send({ t: 'm', d: [...c.p, ...tangent(c.p, dir), 0, 1] });
+    await sleep(66);
+  }
+  const moved = pathOf(rows(c, since)), most = SWIM.speed * RUN * 1.15 * 4 + 4;
+  c.close();
+  return expect(moved <= most, `ran at land speed in water for 4 s: server moved ${moved.toFixed(1)}, a swimmer covers at most ${most.toFixed(1)}`);
+});
+await check('infinite dive', async () => {
+  const c = await new Client().join('diver'), water = openWater(c.p);
+  if (!water) return 'FAIL no open water within 80 units';
+  if (!(await goTo(c, water.q, 15))) return 'FAIL could not reach the water';
+  const since = performance.now();
+  for (let i = 0; i < 120; i++) {
+    const dir = Math.floor(i / 10) % 2 ? water.dir.map((x) => -x) : water.dir;
+    c.p = advance(c.p, tangent(c.p, dir), RUN / 15 / R);
+    c.send({ t: 'm', d: [...c.p, ...tangent(c.p, dir), i < 60 ? 2 : -1, 1] });
+    await sleep(66);
+  }
+  const list = rows(c, since);
+  let longest = 0, under = [];
+  for (let i = 0, run = 0; i < list.length; i++) {
+    longest = Math.max(longest, (run = list[i][10] & 8 ? run + 1 : 0));
+    if (list[i][10] & 8) under.push(list[i]);
+  }
+  const moved = pathOf(under), most = SWIM.diveSpeed * RUN * 1.15 * under.length * 0.1 + 4;
+  c.close();
+  return expect(longest * 0.1 <= SWIM.diveTime && moved <= most, `dove for 8 s at land speed: longest dive ${(longest * 0.1).toFixed(1)} s (a dive lasts ${SWIM.diveTime} s), moved ${moved.toFixed(1)} while under, a diver covers at most ${most.toFixed(1)}`);
+});
+await check('walking through nodes', async () => {
+  const c = await new Client().join('ghost');
+  const clear = (n, dir) => [-4, -3, -2, -1, 0, 1, 2, 3, 4].every((d) => {
+    const q = advance(n.p, dir, d / R);
+    return world.height(...q) > SWIM.depth + sea() + 0.4 && solids.every((m) => m === n || gap(m.p, q) > m.r + 1.2);
+  });
+  let pick = null;
+  for (const n of solids.filter((m) => m.r >= 0.9 && nodeHp.get(m.id) > 0 && gap(m.p, c.p) < 45).sort((a, b) => gap(a.p, c.p) - gap(b.p, c.p))) {
+    const dir = tangent(n.p, c.p.map((x, i) => n.p[i] - x));
+    if (clear(n, dir)) {
+      pick = { n, dir };
+      break;
+    }
+  }
+  if (!pick) return 'FAIL no clear node within 45 units';
+  const { n, dir } = pick, start = advance(n.p, dir, -4 / R);
+  if (!(await goTo(c, start, 12))) return 'FAIL could not reach the node';
+  const since = performance.now();
+  for (let i = 0; i < 16; i++) {
+    c.p = advance(c.p, tangent(c.p, dir), 0.55 / R);
+    c.send({ t: 'm', d: [...c.p, ...tangent(c.p, dir), 0, 1] });
+    await sleep(66);
+  }
+  await sleep(200);
+  const closest = Math.min(...rows(c, since).map((r) => gap(r.slice(1, 4), n.p))), alive = nodeHp.get(n.id) > 0;
+  c.close();
+  return expect(!alive || closest >= n.r - 0.25, `walked straight at a ${n.type} of radius ${n.r.toFixed(2)}: server came within ${closest.toFixed(2)} of its middle${alive ? '' : ' (node broke, inconclusive)'}`);
 });
 await check('connection churn', async () => {
   for (let round = 0; round < 6; round++) {

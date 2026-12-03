@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Prints the numbers that decide fights, straight from shared/world.js, so a change can be checked against written targets before it ships.
-import { CLASSES, CLASS_KEYS, CARDS, CRITTERS, NODE_TYPES, ABILITY, UNDERDOG, GRAVITY, deriveStats, maxHpAt, shotRange, xpNeed, xpTotal, bounty } from '../shared/world.js';
+import { CLASSES, CLASS_KEYS, CARDS, CRITTERS, NODE_TYPES, ABILITY, UNDERDOG, JUMP_GRAVITY, deriveStats, maxHpAt, shotRange, xpNeed, xpTotal, bounty } from '../shared/world.js';
 
 const TARGETS = {
   ttkSameClass: [3, 6],
@@ -27,7 +27,7 @@ function profile(cls, level) {
   const ramp = s.ramp ? (1 + s.ramp) / 2 : 1;
   const direct = s.damage * s.barrels * s.fireRate * ramp * (1 + s.crit) * (s.overcharge ? 1 + (ABILITY.overcharge.scale - 1) / s.overcharge : 1);
   const drones = s.drones * ((s.damage * ABILITY.drone.damage) / ABILITY.drone.every);
-  const melee = s.stomp ? (s.stomp / Math.max(1, (2 * s.jump) / GRAVITY)) * 0.5 : 0;
+  const melee = s.stomp ? (s.stomp / Math.max(1, (2 * s.jump) / JUMP_GRAVITY)) * 0.5 : 0;
   return { cls, level, hp: maxHpAt(s, level), dps: direct + drones + melee, burst: s.damage * s.barrels, range: shotRange(s), speed: s.moveSpeed, stomp: s.stomp, resist: Math.min(s.resist, 0.5) };
 }
 
