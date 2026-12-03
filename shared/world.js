@@ -14,7 +14,7 @@ export const REIGN = {
   steps: [2500, 5000, 10000, 20000],
   stages: 4,
   multiplier: [1, 1.5, 2, 2.5, 3],
-  hunters: { every: 18, blobs: [0, 6, 8, 10, 12], spitters: [0, 2, 4, 5, 6], golems: [0, 0, 0, 1, 2], near: 22 },
+  hunters: { every: 18, blobs: [0, 4, 5, 6, 8], poppers: [0, 2, 3, 4, 5], spitters: [0, 2, 3, 4, 5], chargers: [0, 0, 1, 2, 3], golems: [0, 0, 0, 1, 2], near: 22 },
   barrage: { every: 4, rocks: [0, 0, 1, 2, 3], spread: 7 },
   pods: { every: 30, count: [0, 0, 0, 2, 3], near: 12, life: 40 },
   giant: 0.15,
@@ -89,11 +89,14 @@ export const CRITTERS = {
   shard: { hp: 60, speed: 0, radius: 0.9, height: 1.6, touch: 0, xp: 150, sense: 0, count: 0 },
   warden: { hp: 650, speed: 3.4, radius: 1.8, height: 3.3, touch: 45, xp: 400, sense: 22, count: 0, shoot: { every: 1.2, damage: 38, speed: 20, range: 24, radius: 0.6, burst: 3 } },
   turret: { hp: 120, speed: 0, radius: 0.7, height: 1.0, touch: 0, xp: 20, sense: 16, count: 0, shoot: { every: 0.7, damage: 0.5, speed: 26, range: 16, radius: 0.35, burst: 1 } },
+  popper: { hp: 40, speed: 6, radius: 0.6, height: 1.0, touch: 0, xp: 18, sense: 16, count: 8, fuse: { range: 2.4, seconds: 0.8, radius: 3.6, damage: 60 } },
+  charger: { hp: 180, speed: 3, radius: 1.0, height: 1.5, touch: 0, xp: 45, sense: 18, count: 6, charge: { range: 11, wind: 0.7, speed: 18, seconds: 0.75, damage: 55, knock: 6, every: 3.5 } },
 };
 export const CRITTER_KEYS = Object.keys(CRITTERS);
 export const ENRAGE = { speed: 1.35, touch: 1.5, sense: 1.4 };
 
 export const ABILITY = {
+  goo: { seconds: 4, radius: 3.6, dps: 34, slow: 0.45 },
   dash: { time: 0.45, speed: 3.6, cooldown: 3.5 },
   turret: { cooldown: 6, life: 40 },
   stealth: { still: 2, reveal: 1.5 },
@@ -124,7 +127,7 @@ export const EVENTS = {
   gap: 25,
   cycle: ['meteor', 'hill', 'swarm', 'rush', 'ship', 'flood', 'gold', 'gravity', 'erupt', 'moon', 'eclipse', 'bounty'],
   meteor: { duration: 22, every: 0.2, warn: 1.3, radius: 5.5, damage: 130, burn: 10, burnDps: 45, finaleWarn: 6, finaleRadius: 13, finaleDamage: 700, finaleShards: 5 },
-  swarm: { count: 22, duration: 45, near: 28 },
+  swarm: { count: 24, duration: 45, near: 28, mix: [['blob', 0.4], ['popper', 0.25], ['charger', 0.15], ['spitter', 0.2]] },
   gold: { life: 45 },
   gravity: { duration: 30, scale: 0.35 },
   moon: { duration: 110, descend: 6, radius: 5, baseHp: 4000, hpPerHuman: 800, ringEvery: 3, ringShots: 16, shotSpeed: 15, shotRange: 70, shotDamage: 45, shotRadius: 0.75, spawnEvery: 9, speed: 1.6, xp: 1500 },
@@ -144,7 +147,7 @@ export const BASE_STATS = {
   maxHp: 200, regenDelay: 20, regenRate: 0.15, moveSpeed: 7.5, jump: 7.5, view: 1,
   stomp: 0, lifesteal: 0, xpGain: 1, resist: 0, crit: 0, keep: 0, overcharge: 0,
   reflect: 0, prism: 0, dome: 0, charge: 0, burn: 0, slow: 0, knock: 0,
-  spread: 0, ring: 0, ramp: 0, fireSlow: 1, dash: 0, drones: 0, raise: 0, turrets: 0, lob: 0, splash: 0, lap: 0, stealth: 0, boulder: 0,
+  spread: 0, ring: 0, ramp: 0, fireSlow: 1, dash: 0, drones: 0, raise: 0, goo: 0, turrets: 0, lob: 0, splash: 0, lap: 0, stealth: 0, boulder: 0,
 };
 const MULTIPLIED = new Set(['damage', 'fireRate', 'shotSpeed', 'range', 'shotRadius', 'maxHp', 'moveSpeed', 'jump', 'view']);
 
@@ -166,7 +169,7 @@ export const CLASSES = {
   prism: { name: 'Prism', tier: 2, from: 'mirror', desc: 'Every shot your shield bounces splits into three.', mods: { damage: 1.05, reflect: 2.5, prism: 1, maxHp: 1.15 } },
   bulwark: { name: 'Bulwark', tier: 2, from: 'mirror', desc: 'Your shield becomes a dome that stops every shot around you for 3 seconds.', mods: { damage: 0.85, maxHp: 1.3, reflect: 3, dome: 4 } },
   lobber: { name: 'Lobber', tier: 1, from: 'sprout', desc: 'Lobs heavy shells over everything. Tilt the camera to choose where they burst.', mods: { damage: 1.8, fireRate: 0.4, range: 0.9, lob: 1, splash: 2.8 } },
-  mortar: { name: 'Mortar', tier: 2, from: 'lobber', desc: 'Shells land far over the horizon with a huge blast.', mods: { damage: 2.25, fireRate: 0.3, range: 1.9, view: 1.2, lob: 1, splash: 4 } },
+  gloop: { name: 'Gloop', tier: 2, from: 'lobber', desc: 'Lobs goo bombs that leave a sticky puddle for 4 seconds. Enemies in it are slowed and take damage.', mods: { damage: 1.6, fireRate: 0.45, range: 0.95, lob: 1, splash: 3, goo: 1 } },
   bertha: { name: 'Bertha', tier: 2, from: 'lobber', desc: 'One enormous rolling boulder that flattens everything in its path.', mods: { damage: 3, fireRate: 0.3, shotRadius: 4.5, shotSpeed: 0.55, range: 1.2, pierce: 99, boulder: 1 } },
 };
 export const CLASS_KEYS = Object.keys(CLASSES);

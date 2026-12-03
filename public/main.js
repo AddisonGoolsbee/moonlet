@@ -472,7 +472,8 @@ function endHill() {
 
 function addZone(z) {
   const dir = new THREE.Vector3(z.p[0], z.p[1], z.p[2]).normalize();
-  places.zones.set(z.id, { dir, r: z.r, until: z.until, mesh: flatDisc(dir, z.r, R + ground(dir) + 0.22, '#ff5a1f', 0.4) });
+  const goo = z.kind === 'goo';
+  places.zones.set(z.id, { dir, r: z.r, until: z.until, goo, mesh: flatDisc(dir, z.r, R + ground(dir) + 0.22, goo ? '#7dff4a' : '#ff5a1f', goo ? 0.5 : 0.4) });
 }
 
 function updateGeysers(now, server) {
@@ -509,7 +510,7 @@ function updatePlaces(now) {
     if (server < z.until) {
       if (Math.random() < 0.35) {
         tmpA.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar((z.r * 2) / R).add(z.dir).normalize();
-        burst(tmpB.copy(tmpA).multiplyScalar(R + ground(tmpA) + 0.3), tmpA, Math.random() < 0.5 ? '#ff9a3d' : '#ff5a1f', 1, 2.5);
+        burst(tmpB.copy(tmpA).multiplyScalar(R + ground(tmpA) + 0.3), tmpA, z.goo ? (Math.random() < 0.5 ? '#9dff6b' : '#4fd14a') : Math.random() < 0.5 ? '#ff9a3d' : '#ff5a1f', 1, z.goo ? 1.4 : 2.5);
       }
       continue;
     }
@@ -575,7 +576,7 @@ document.addEventListener('visibilitychange', () => sound.setPaused(document.hid
 const play = (name, volume = 1) => {
   if (volume > 0.03) sound.play(name, { volume: Math.min(1, volume) });
 };
-const SHOOT = { longshot: 'shootHeavy', ghost: 'shootHeavy', orbiter: 'shootHeavy', sprayer: 'shootSpray', hedgehog: 'shootSpray', gatling: 'shootSpray', lobber: 'shootLob', mortar: 'shootLob', bertha: 'boulder' };
+const SHOOT = { longshot: 'shootHeavy', ghost: 'shootHeavy', orbiter: 'shootHeavy', sprayer: 'shootSpray', hedgehog: 'shootSpray', gatling: 'shootSpray', lobber: 'shootLob', gloop: 'shootLob', bertha: 'boulder' };
 const BREAK = { pine: 'breakTree', oak: 'breakTree', palm: 'breakTree', bush: 'breakBush', boom: 'breakBush', crystal: 'breakCrystal', mega: 'breakCrystal' };
 const HIT = { pine: 'hitTree', oak: 'hitTree', palm: 'hitTree', bush: 'hitTree', boom: 'hitFlesh', crystal: 'hitCrystal', mega: 'hitCrystal' };
 let xpAt = 0;
@@ -922,7 +923,7 @@ function applyCritters(rows) {
     seen.add(r[0]);
     let c = critters.get(r[0]);
     if (!c) {
-      c = { id: r[0], key: CRITTER_KEYS[r[1]], p: new THREE.Vector3(r[2], r[3], r[4]), f: new THREE.Vector3(r[5], r[6], r[7]), tp: new THREE.Vector3(), tf: new THREE.Vector3(), hp: r[8], owner: r[9], flash: 0, t: Math.random() * 10, grow: 0, dying: 0, spit: 0 };
+      c = { id: r[0], key: CRITTER_KEYS[r[1]], p: new THREE.Vector3(r[2], r[3], r[4]), f: new THREE.Vector3(r[5], r[6], r[7]), tp: new THREE.Vector3(), tf: new THREE.Vector3(), hp: r[8], owner: r[9], flash: 0, t: Math.random() * 10, grow: 0, dying: 0, spit: 0, warnAt: 0, warnMs: 0 };
       critters.set(c.id, c);
     }
     c.tp.set(r[2], r[3], r[4]);
@@ -969,17 +970,34 @@ function updateCritters(dt) {
     } else if (c.key === 'golem' || c.key === 'warden') {
       hop = Math.abs(Math.sin(c.t * 2)) * 0.3;
       sy = 0.9 + Math.abs(Math.sin(c.t * 2)) * 0.18;
+    } else if (c.key === 'popper') {
+      hop = air * 0.45;
+      sy = 0.8 + air * 0.4;
+    } else if (c.key === 'charger') {
+      hop = Math.abs(Math.sin(c.t * 3)) * 0.18;
+      sy = 0.92 + Math.abs(Math.sin(c.t * 3)) * 0.12;
     } else if (c.key === 'spitter' || c.key === 'turret') {
       sy = 1 + Math.sin(c.t * 2.5) * 0.08 - c.spit * 0.35;
     } else {
       hop = (c.key === 'sentinel' ? 0.9 : 0.15) + Math.sin(c.t * 2) * 0.15;
     }
     if (c.dying) sy *= 1 - c.dying * 0.8;
+    const warn = performance.now() < c.warnAt + c.warnMs ? clamp((performance.now() - c.warnAt) / c.warnMs, 0, 1) : 0;
+    let swell = 1;
+    if (warn > 0) {
+      c.flash = Math.max(c.flash, Math.sin(warn * warn * 40) > 0 ? 0.7 : 0);
+      if (c.key === 'popper') swell = 1 + warn * 0.7;
+      else {
+        sy *= 0.8;
+        hop = 0;
+      }
+    }
     tmpC.copy(c.p).multiplyScalar(R + ground(c.p) + hop);
+    if (warn > 0 && c.key === 'charger') tmpC.addScaledVector(tmpD.set(Math.random() - 0.5, 0, Math.random() - 0.5), 0.12);
     tmpD.crossVectors(c.p, c.f);
     tmpQ.setFromRotationMatrix(tmpM.makeBasis(tmpD, c.p, c.f));
     const pop = c.grow < 1 ? 1 + 3.4 * Math.pow(c.grow - 1, 3) + 2.4 * Math.pow(c.grow - 1, 2) : 1;
-    const g = pop * (1 + c.flash * 0.25) * (1 + c.dying * 0.7);
+    const g = pop * swell * (1 + c.flash * 0.25) * (1 + c.dying * 0.7);
     tmpS.set(g * (2 - sy), g * sy, g * (2 - sy));
     const mesh = critterMeshes[c.key];
     mesh.setMatrixAt(i, tmpM.compose(tmpC, tmpQ, tmpS));
@@ -1554,6 +1572,21 @@ const handlers = {
   pod(m) {
     addMeteor({ id: `pod${podId++}`, p: m.p, at: m.at, pod: 1 });
   },
+  warn(m) {
+    const c = critters.get(m.id);
+    if (!c) return;
+    c.warnAt = performance.now();
+    c.warnMs = m.ms;
+    play(c.key === 'popper' ? 'sentinelZap' : 'stomp', nearness(c.p) * 0.6);
+  },
+  pop(m) {
+    const dir = tmpB.set(m.p[0], m.p[1], m.p[2]).normalize();
+    const at = tmpA.copy(dir).multiplyScalar(R + ground(dir) + 0.6);
+    burst(at, dir, '#ff6a2b', 26, 9, 1.3);
+    burst(at, dir, '#ffd34a', 14, 6, 1);
+    burst(at, dir, '#3b3446', 10, 5, 1.1);
+    play('splat', nearness(dir));
+  },
   slow(m) {
     me.slowBy = m.v;
     me.slowUntil = performance.now() + m.ms;
@@ -1882,7 +1915,7 @@ function updateMe(dt, now) {
       rightDir.crossVectors(me.c, me.p);
       moveDir.copy(me.c).multiplyScalar(iz).addScaledVector(rightDir, ix).normalize();
       const pace = (now < me.slowUntil ? 1 - me.slowBy : 1) * (moonPilot() ? ASCEND.speed : me.pilot ? EVENTS.ship.speed : dashing ? ABILITY.dash.speed
-        : (me.diving ? SWIM.diveSpeed : me.swimming ? SWIM.speed : 1) * (firing ? me.stats.fireSlow : 1));
+        : (me.diving ? SWIM.diveSpeed : me.swimming ? SWIM.speed : 1) * (now - me.lastFire < 300 ? 1 - (1 - me.stats.fireSlow) * (me.stats.ramp ? me.heat : 1) : 1));
       me.pace = pace;
       stepTo(moveDir, (me.stats.moveSpeed * paceOf(avatars.get(me.id)?.size ?? 1) * pace * dt) / R);
       me.moving = true;
@@ -2084,13 +2117,43 @@ function sendPosition(now) {
   send({ t: 'm', d: [r(me.p.x), r(me.p.y), r(me.p.z), r(me.f.x), r(me.f.y), r(me.f.z), r(me.y), me.moving ? 1 : 0] });
 }
 
+function abilityState(now) {
+  const label = moonPilot() ? 'Meteor storm' : me.stats.dash ? 'Dash' : me.stats.turrets ? 'Plant turret' : me.stats.reflect ? 'Shield' : null;
+  const span = (moonPilot() ? ASCEND.storm.every : me.stats.dash ? ABILITY.dash.cooldown : me.stats.reflect ? ABILITY.reflect.cooldown : ABILITY.turret.cooldown) * 1000;
+  return { label: me.playing && !me.dead ? label : null, ready: clamp(1 - (me.abilityAt - now) / span, 0, 1) };
+}
+
+const pips = document.getElementById('pips'), pipJump = document.getElementById('pip-jump');
+const pipAbility = document.getElementById('pip-ability'), pipAbilityLabel = document.getElementById('pip-ability-label');
+let knownAbility = null;
+function updatePips(now) {
+  const mine = me.playing && !me.dead ? avatars.get(me.id) : null;
+  pips.style.display = mine ? '' : 'none';
+  if (!mine) return;
+  const [x, y] = screenPoint(tmpA.copy(mine.av.group.position));
+  pips.style.left = `${x}px`;
+  pips.style.top = `${y + 14}px`;
+  const cooling = me.y > 0 ? 0 : (now - me.landAt) / (JUMP_COOLDOWN * 1000);
+  pipJump.classList.toggle('is-on', !me.pilot && !me.swimming && cooling < 1);
+  pipJump.style.setProperty('--p', clamp(cooling, 0, 1).toFixed(3));
+  const { label, ready } = abilityState(now);
+  pipAbility.classList.toggle('is-on', label !== null);
+  if (label === null) return;
+  if (label !== knownAbility) {
+    knownAbility = label;
+    pipAbilityLabel.textContent = label;
+    banner(`New ability: ${label}`, 'Press Shift or right click to use it', 'reign');
+  }
+  pipAbility.style.setProperty('--p', ready.toFixed(3));
+  pipAbility.classList.toggle('is-ready', ready >= 1);
+}
+
 let hudAt = 0;
 function updateHud(now) {
   if (now < hudAt) return;
   hudAt = now + 100;
-  const label = moonPilot() ? 'Meteor storm' : me.stats.dash ? 'Dash' : me.stats.turrets ? 'Plant turret' : me.stats.reflect ? 'Shield' : null;
-  const span = (moonPilot() ? ASCEND.storm.every : me.stats.dash ? ABILITY.dash.cooldown : me.stats.reflect ? ABILITY.reflect.cooldown : ABILITY.turret.cooldown) * 1000;
-  hud.setAbility(me.playing ? label : null, clamp(1 - (me.abilityAt - now) / span, 0, 1));
+  const { label, ready } = abilityState(now);
+  hud.setAbility(label, ready);
   sound.setMusic(!me.playing ? 'menu' : boss.state === 1 || boss.state === 2 ? 'boss' : eventOn('ship') ? 'ship' : eventOn('eclipse') ? 'eclipse'
     : meteors.size > 0 || eventOn('swarm') || eventOn('erupt') || eventOn('flood') || reign.mine ? 'danger' : sky.material.uniforms.uDay.value > 0.5 ? 'day' : 'night');
   const wait = me.stats.regenDelay - (now - me.hurtAt) / 1000;
@@ -2125,6 +2188,7 @@ function tick(now) {
   updateShots();
   updateMeteors();
   updatePlaces(now);
+  updatePips(now);
   updateClouds(dt, now);
   updateRings(dt);
   updateShip(dt, now);

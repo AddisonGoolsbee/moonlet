@@ -1398,6 +1398,64 @@ body:not(.is-playing) .pointer {
   overflow: hidden;
 }
 
+.pips {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 19;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+  translate: -50% 0;
+}
+
+.pip {
+  --p: 1;
+  display: none;
+  height: 22px;
+  border: 2.5px solid var(--ink);
+  box-shadow: 0 2px 0 var(--ink);
+}
+
+.pip.is-on {
+  display: flex;
+}
+
+.pip--jump {
+  width: 22px;
+  border-radius: 50%;
+  background: conic-gradient(var(--go) calc(var(--p) * 1turn), #c9b784 0);
+}
+
+.pip--ability {
+  align-items: center;
+  gap: 5px;
+  padding: 0 8px 0 3px;
+  border-radius: 11px;
+  background: linear-gradient(90deg, var(--crystal) calc(var(--p) * 100%), #c9b784 0);
+  font: 700 11px/1 var(--display);
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.pip--ability kbd {
+  padding: 2px 4px;
+  background: var(--white);
+  border: 2px solid var(--ink);
+  border-radius: 5px;
+  font: 700 9px/1 var(--display);
+}
+
+.pip--ability.is-ready {
+  background: var(--gold);
+  animation: pip-ready .7s ease-in-out infinite alternate;
+}
+
+@keyframes pip-ready {
+  to { scale: 1.12; }
+}
+
 .floater {
   position: absolute;
   font: 700 22px/1 var(--display);

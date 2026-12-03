@@ -86,7 +86,7 @@ const SPIT_BAND = [10, 16];
 const MINION_LEASH = 8;
 const WARDEN_LEASH = 12;
 const WARDEN_GAP = 3.5;
-const RAISABLE = new Set(['blob', 'hopper', 'spitter', 'golem', 'sentinel', 'warden']);
+const RAISABLE = new Set(['blob', 'hopper', 'spitter', 'golem', 'sentinel', 'warden', 'popper', 'charger']);
 const CRITTER_HABITS = {
   blob: { pace: 0.4, go: [2, 4], rest: [0.5, 2], turn: 1.2, jink: 0 },
   hopper: { pace: 1, go: [0.25, 0.5], rest: [0.3, 1], turn: Math.PI, jink: 0.7 },
@@ -94,6 +94,8 @@ const CRITTER_HABITS = {
   golem: { pace: 0.5, go: [3, 6], rest: [1, 3], turn: 1, jink: 0 },
   warden: { pace: 0.4, go: [2, 4], rest: [1, 2], turn: 1.2, jink: 0 },
   golden: { pace: 0.35, go: [1, 3], rest: [0.5, 1.5], turn: 1.5, jink: 0.35 },
+  popper: { pace: 0.5, go: [1, 3], rest: [0.5, 1.5], turn: 1.5, jink: 0 },
+  charger: { pace: 0.4, go: [2, 4], rest: [1, 2], turn: 1, jink: 0 },
 };
 
 const METEOR_NEAR = 9;
@@ -274,7 +276,7 @@ function findPoints(what, fits) {
 
 const spawnPoints = findPoints('valid spawn point', (h) => h > 0.4 && h < 2.0);
 const highPoints = findPoints('high ground for golems', (h) => h > GOLEM_SPAWN_FLOOR);
-const CRITTER_HOME = { blob: spawnPoints, hopper: spawnPoints, spitter: spawnPoints, golem: highPoints };
+const CRITTER_HOME = { blob: spawnPoints, hopper: spawnPoints, spitter: spawnPoints, golem: highPoints, popper: spawnPoints, charger: spawnPoints };
 const sentinelPosts = lm.sentinels.map((p) => ({ p, left: 0, critter: null }));
 
 const GRID_N = 32;
@@ -627,7 +629,7 @@ const shotView = (s) => [s.id, s.owner, ...s.p0, ...s.d, s.sp, s.rg, s.r, s.t0, 
 const critterView = (c) => [c.id, c.ti, r4(c.p[0]), r4(c.p[1]), r4(c.p[2]), r4(c.f[0]), r4(c.f[1]), r4(c.f[2]), Math.ceil(c.hp), c.owner];
 const bossView = () => boss && [boss.state, r4(boss.p[0]), r4(boss.p[1]), r4(boss.p[2]), Math.ceil(boss.hp), boss.maxHp, boss.pilot];
 const shipView = () => ship && [ship.state, r4(ship.p[0]), r4(ship.p[1]), r4(ship.p[2]), ship.pilot, Math.ceil(ship.fuel)];
-const zoneView = ({ id, p, r, until }) => ({ id, p, r, until });
+const zoneView = ({ id, p, r, until, kind }) => ({ id, p, r, until, kind });
 
 function roster() {
   return [...players.values()].map((pl) => {
@@ -971,9 +973,9 @@ function kill(victim, source, now) {
     victim.cls = CLASSES[evolved].from;
     victim.evo = [evolved, ...evolutionsOf(victim.cls).filter((id) => id !== evolved).sort(() => Math.random() - 0.5).slice(0, 2)];
   }
-  victim.cards = [];
+  victim.cards = victim.cards.slice(0, victim.level - 1);
   victim.offer = null;
-  victim.pending = Array(victim.level - 1).fill(false);
+  victim.pending = Array(Math.max(0, victim.level - 1 - victim.cards.length)).fill(false);
   refreshStats(victim);
   setProgress(victim);
   refreshEvo(victim);
@@ -1465,6 +1467,7 @@ function sweepShots(now) {
       endShot(shot, shot.rg, 1);
       const landing = unit(shotPosition(shot.p0, shot.d, shot.rg, scratch));
       if (!underDome(landing, owner, now)) blast(landing, shot.splash, shot.damage, owner, now, shot.flags);
+      if (owner.stats?.goo > 0) addZone(landing, ABILITY.goo.radius, now, ABILITY.goo.seconds, { kind: 'goo', owner: owner.id });
       continue;
     }
     let travelled = shot.dist;
@@ -1514,7 +1517,7 @@ function spawnCritter(type, p, extra) {
   const critter = {
     id: nextCritterId++, type, ti: CRITTER_KEYS.indexOf(type), def, p, f: randomTangent(p), hp: def.hp,
     owner: 0, minion: false, temp: false, frenzy: false, prey: 0, post: null, anchor: null, life: Infinity,
-    walker: newWalker(), moving: false, phaseLeft: 0, jink: 0, touchIn: 0, burn: null, slowBy: 0, slowUntil: 0, hunt: false,
+    walker: newWalker(), moving: false, phaseLeft: 0, fuseAt: 0, rush: null, rushAt: 0, jink: 0, touchIn: 0, burn: null, slowBy: 0, slowUntil: 0, hunt: false,
     vel: [0, 0, 0], was: p,
     shootIn: def.shoot ? Math.random() * def.shoot.every : 0, burstLeft: 0, burstIn: 0,
     ...extra,
@@ -1650,8 +1653,10 @@ function critterTick(critter, now, dt) {
   const habits = CRITTER_HABITS[critter.type];
   const line = prey && tangent(critter.p, prey.p);
   let dir = critter.f, speed = def.speed * (mad ? ENRAGE.speed : 1) * slowed(critter, now);
-  if (line && def.touch > 0) {
-    if (dist(critter.p, prey.p) < def.radius + radiusOf(prey)) {
+  if (def.fuse && fuse(critter, prey, now)) return;
+  if (def.charge && rush(critter, prey, now, dt)) return;
+  if (line && (def.touch > 0 || def.fuse || def.charge)) {
+    if (def.touch > 0 && dist(critter.p, prey.p) < def.radius + radiusOf(prey)) {
       critter.f = line;
       return bite(critter, prey, def.touch * (mad ? ENRAGE.touch : 1), now);
     }
@@ -1692,6 +1697,66 @@ function critterTick(critter, now, dt) {
   critter.f = tangent(critter.p, step.dir);
 }
 
+function fuse(critter, prey, now) {
+  const cfg = critter.def.fuse;
+  if (critter.fuseAt) {
+    if (now >= critter.fuseAt) explode(critter, now);
+    return true;
+  }
+  if (!prey || dist(critter.p, prey.p) > cfg.range) return false;
+  critter.fuseAt = now + cfg.seconds * 1000;
+  broadcast({ t: 'warn', id: critter.id, ms: cfg.seconds * 1000 });
+  return true;
+}
+
+function explode(critter, now) {
+  const cfg = critter.def.fuse, owner = players.get(critter.owner);
+  broadcast({ t: 'pop', p: critter.p.map(r4), r: cfg.radius });
+  removeCritter(critter, 0);
+  if (owner) return blast(critter.p, cfg.radius, cfg.damage, owner, now, 0);
+  const source = { id: -1, name: 'a popper' };
+  for (const pl of players.values()) {
+    if (!pl.dead && pl.y < JUMP_DODGE && dist(pl.p, critter.p) <= cfg.radius + pl.radius) hurtPlayer(pl, cfg.damage, source, now);
+  }
+}
+
+function rush(critter, prey, now, dt) {
+  const cfg = critter.def.charge, run = critter.rush;
+  if (!run) {
+    if (!prey || now < critter.rushAt || dist(critter.p, prey.p) > cfg.range) return false;
+    critter.f = tangent(critter.p, prey.p);
+    critter.rush = { dashing: false, until: now + cfg.wind * 1000, dir: critter.f, hit: new Set() };
+    broadcast({ t: 'warn', id: critter.id, ms: cfg.wind * 1000 });
+    return true;
+  }
+  if (!run.dashing) {
+    if (now < run.until) return true;
+    Object.assign(run, { dashing: true, until: now + cfg.seconds * 1000 });
+  }
+  const step = now < run.until && walk(critter.walker, critter.p, run.dir, (cfg.speed * dt) / R, dt, onLand);
+  if (!step) {
+    critter.rush = null;
+    critter.rushAt = now + cfg.every * 1000;
+    return true;
+  }
+  critter.p = step.pos;
+  critter.f = run.dir = tangent(critter.p, step.dir);
+  const owner = players.get(critter.owner), source = owner ?? { id: -1, name: 'a charger' };
+  for (const pl of players.values()) {
+    if (pl === owner || pl.dead || run.hit.has(pl) || pl.y >= JUMP_DODGE || dist(pl.p, critter.p) > critter.def.radius + pl.radius) continue;
+    run.hit.add(pl);
+    hurtPlayer(pl, cfg.damage, source, now);
+    shove(pl, advance(pl.p, run.dir, 1 / R), cfg.knock);
+  }
+  if (!owner) return true;
+  for (const other of critters.values()) {
+    if (other === critter || other.owner === owner.id || run.hit.has(other) || dist(other.p, critter.p) > critter.def.radius + other.def.radius) continue;
+    run.hit.add(other);
+    hurtCritter(other, cfg.damage, owner);
+  }
+  return true;
+}
+
 function refillCritters(dt) {
   for (let i = critterQueue.length - 1; i >= 0; i--) {
     const entry = critterQueue[i];
@@ -1723,8 +1788,8 @@ function tickCritters(now, dt) {
   }
 }
 
-function addZone(p, r, now, seconds) {
-  const zone = { id: nextZoneId++, p: p.map(r4), r, until: now + seconds * 1000 };
+function addZone(p, r, now, seconds, extra) {
+  const zone = { id: nextZoneId++, p: p.map(r4), r, until: now + seconds * 1000, kind: 'fire', owner: 0, ...extra };
   zones.set(zone.id, zone);
   broadcast({ t: 'zone', ...zoneView(zone) });
 }
@@ -1738,10 +1803,27 @@ function hazards(now) {
     }
     if (pl.dead || pl.y >= JUMP_DODGE) continue;
     for (const zone of zones.values()) {
-      if (dist(pl.p, zone.p) > zone.r) continue;
+      if (zone.kind !== 'fire' || dist(pl.p, zone.p) > zone.r) continue;
       hurtPlayer(pl, EVENTS.meteor.burnDps * HAZARD_S, FIRE, now);
       break;
     }
+  }
+  for (const zone of zones.values()) if (zone.kind === 'goo') goo(zone, now);
+}
+
+function goo(zone, now) {
+  const owner = players.get(zone.owner), cfg = ABILITY.goo;
+  if (!owner) return;
+  for (const pl of players.values()) {
+    if (pl === owner || pl.dead || pl.y >= JUMP_DODGE || dist(pl.p, zone.p) > zone.r) continue;
+    hurtPlayer(pl, cfg.dps * HAZARD_S, owner, now);
+    Object.assign(pl, { slowBy: cfg.slow, slowUntil: now + HAZARD_S * 2000 });
+    if (pl.conn) send(pl.conn, { t: 'slow', v: cfg.slow, ms: HAZARD_S * 2000 });
+  }
+  for (const critter of critters.values()) {
+    if (critter.owner === owner.id || dist(critter.p, zone.p) > zone.r) continue;
+    Object.assign(critter, { slowBy: cfg.slow, slowUntil: now + HAZARD_S * 2000 });
+    hurtCritter(critter, cfg.dps * HAZARD_S, owner);
   }
 }
 
@@ -1900,12 +1982,21 @@ function runTimed(now, dt) {
   return false;
 }
 
+function swarmType() {
+  let roll = Math.random();
+  for (const [type, share] of EVENTS.swarm.mix) {
+    roll -= share;
+    if (roll < 0) return type;
+  }
+  return EVENTS.swarm.mix[0][0];
+}
+
 function startSwarm() {
   const target = leader() ?? randomHuman();
   const clump = spawnPointNear(target.p, EVENTS.swarm.near);
   for (let i = 0; i < EVENTS.swarm.count; i++) {
     const p = scatter(clump, SWARM_SPREAD);
-    spawnCritter('blob', onLand(p) ? p : clump.slice(), { temp: true, frenzy: true, prey: target.id });
+    spawnCritter(swarmType(), onLand(p) ? p : clump.slice(), { temp: true, frenzy: true, prey: target.id });
   }
   startTimed('swarm', target);
 }
@@ -1922,7 +2013,8 @@ function endReign() {
 
 function huntPack(top, stage) {
   const { near } = REIGN.hunters, clump = spawnPointNear(top.p, near);
-  const pack = [['blob', REIGN.hunters.blobs[stage]], ['spitter', REIGN.hunters.spitters[stage]], ['golem', REIGN.hunters.golems[stage]]];
+  const { blobs, poppers, spitters, chargers, golems } = REIGN.hunters;
+  const pack = [['blob', blobs[stage]], ['popper', poppers[stage]], ['spitter', spitters[stage]], ['charger', chargers[stage]], ['golem', golems[stage]]];
   const size = pack.reduce((n, [, count]) => n + count, 0);
   let out = 0;
   for (const critter of critters.values()) if (critter.hunt) out++;
@@ -2386,7 +2478,7 @@ function botMove(bot, dir, dt, now, swim) {
   const dry = (pos) => swim || afloat || heightAt(pos) >= SWIM.depth + sea;
   const allowed = escape ? dry : (pos) => dry(pos) && !dangerAt(pos, bot);
   const speed = bot.stats.moveSpeed * paceOf(sizeFor(bot)) * (now < bot.dashUntil ? ABILITY.dash.speed : 1)
-    * (now - bot.firedAt < BOT_FIRING_MS ? bot.stats.fireSlow : 1) * slowed(bot, now) * (afloat ? SWIM.speed : 1);
+    * (now - bot.firedAt < BOT_FIRING_MS ? 1 - (1 - bot.stats.fireSlow) * (bot.stats.ramp ? bot.heat : 1) : 1) * slowed(bot, now) * (afloat ? SWIM.speed : 1);
   const step = heading && walk(s.walker, bot.p, heading, (speed * dt) / R, dt, allowed);
   bot.mv = step ? 1 : 0;
   if (step) {

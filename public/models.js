@@ -529,6 +529,34 @@ function warden() {
   ]);
 }
 
+function popper() {
+  return merge([
+    ball(0.5, '#3b3446', [0, 0.5, 0]),
+    ball(0.5, '#ff6a2b', [0, 0.52, 0.04], [0.92, 0.6, 0.92]),
+    prism(0.12, 0.16, 0.14, 8, '#5a5266', [0, 1.02, 0]),
+    { geo: new THREE.CylinderGeometry(0.025, 0.025, 0.26, 5), color: '#2a2530', matrix: xf([0.05, 1.2, 0], [0, 0, -0.4]) },
+    ...spikes([[[0.11, 1.34, 0], [0, 0, 0.5], [0.09, 0.12, 0.09], glow('#ffd34a', 2)]]),
+    ...angryEye(0.17, 0.62, 0.38, 0.13),
+    ...angryEye(-0.17, 0.62, 0.38, 0.13),
+    { geo: new THREE.BoxGeometry(0.26, 0.05, 0.05), color: '#2a2530', matrix: xf([0, 0.4, 0.47]) },
+  ]);
+}
+
+function charger() {
+  return merge([
+    blob([0, 0.62, -0.05], [0.72, 0.55, 0.88], '#7b4a2e', 90),
+    blob([0, 0.82, -0.25], [0.62, 0.42, 0.6], '#5e3621', 91),
+    ball(0.36, '#8f5a3a', [0, 0.62, 0.72], [1.1, 0.95, 0.8]),
+    ball(0.16, '#f0b8a0', [0, 0.52, 1.0], [1.3, 0.8, 0.6]),
+    ...[1, -1].flatMap((side) => [
+      { geo: new THREE.ConeGeometry(0.11, 0.6, 6), color: '#f4ecd8', matrix: xf([side * 0.36, 0.98, 0.72], [0.9, 0, -side * 0.9]) },
+      ...angryEye(side * 0.18, 0.76, 0.98, 0.1),
+      ball(0.16, '#3b2417', [side * 0.4, 0.14, 0.38], [1, 0.9, 1.1]),
+      ball(0.16, '#3b2417', [side * 0.4, 0.14, -0.5], [1, 0.9, 1.1]),
+    ]),
+  ]);
+}
+
 export function buildCritterGeometries() {
   return {
     blob: jelly(),
@@ -539,6 +567,8 @@ export function buildCritterGeometries() {
     golden: hopper('#ffcf33', '#ff9f1c', true),
     turret: turret(),
     warden: warden(),
+    popper: popper(),
+    charger: charger(),
   };
 }
 
@@ -921,7 +951,7 @@ const GEAR = {
       ['held', 'ball', 'dark', [0, 0, -0.17], [0.11, 0.11, 0.07]],
     ],
   }),
-  mortar: gear({
+  gloop: gear({
     muzzle: [0, 0, 0.62],
     held: [-0.66, 0.42, -0.05],
     tilt: -0.85,
