@@ -86,7 +86,7 @@ const SPIT_BAND = [10, 16];
 const MINION_LEASH = 8;
 const WARDEN_LEASH = 12;
 const WARDEN_GAP = 3.5;
-const RAISABLE = new Set(['blob', 'spitter', 'golem']);
+const RAISABLE = new Set(['blob', 'hopper', 'spitter', 'golem', 'sentinel', 'warden']);
 const CRITTER_HABITS = {
   blob: { pace: 0.4, go: [2, 4], rest: [0.5, 2], turn: 1.2, jink: 0 },
   hopper: { pace: 1, go: [0.25, 0.5], rest: [0.3, 1], turn: Math.PI, jink: 0.7 },
@@ -96,8 +96,8 @@ const CRITTER_HABITS = {
   golden: { pace: 0.35, go: [1, 3], rest: [0.5, 1.5], turn: 1.5, jink: 0.35 },
 };
 
-const METEOR_NEAR = 12;
-const METEOR_NEAR_SHARE = 2 / 3;
+const METEOR_NEAR = 9;
+const METEOR_NEAR_SHARE = 0.8;
 const FINALE_CROWD = 20;
 const FINALE_BURN_RADIUS = 8;
 const GOLD_RING = [16.5, 23.5];
@@ -108,7 +108,7 @@ const BOSS_XP_FLOOR = 50;
 const TIMED = new Set(['swarm', 'gravity', 'eclipse', 'bounty', 'hill', 'flood', 'rush', 'erupt']);
 const FIREBALL = { id: 0, name: 'a fireball' };
 const FIREBALL_BURN_S = 3;
-const FIREBALL_NEAR = 15;
+const FIREBALL_NEAR = 10;
 const RUSH_REGROW_MS = 4000;
 const POD_WARN_MS = 1000;
 const HUNT_PACKS = 3;
@@ -166,7 +166,7 @@ const nodes = world.nodes.map((n) => ({
   id: n.id, type: n.type, def: NODE_TYPES[n.type], p: [n.x, n.y, n.z], hp: NODE_TYPES[n.type].hp, respawnAt: 0,
   top: NODE_TYPES[n.type].height * n.scale, lucky: false, fuse: null,
 }));
-const PLAIN_NODES = new Set(['boom', 'mega', 'obsidian']);
+const PLAIN_NODES = new Set(['boom', 'mega', 'obsidian', 'spire']);
 const rollLucky = (node) => !PLAIN_NODES.has(node.type) && Math.random() < LUCKY.chance;
 for (const node of nodes) node.lucky = rollLucky(node);
 const fuses = new Set();
@@ -813,7 +813,7 @@ function lineage(cls) {
 function refreshMaxHp(pl) {
   const before = pl.maxHp;
   pl.maxHp = Math.round(maxHpAt(pl.stats, pl.level) * (1 + ASCEND.starHp * pl.stars));
-  if (!pl.dead) pl.hp = pl.hp >= before ? pl.maxHp : Math.min(pl.maxHp, pl.hp);
+  if (!pl.dead) pl.hp = Math.min(pl.maxHp, pl.hp + Math.max(0, pl.maxHp - before));
 }
 
 function refreshStats(pl) {
@@ -1068,7 +1068,7 @@ function trimOwned(pl, type, max) {
 
 function act(pl, now) {
   const { stats } = pl;
-  if (pl.piloting === 'moon') return moonBrood(pl, now);
+  if (pl.piloting === 'moon') return moonStorm(pl, now);
   if (pl.dead || pl.piloting || inSprings(pl.p) || swimming(pl) || now < pl.actAt) return;
   let cd = 0;
   if (stats.dash > 0) {
@@ -1181,7 +1181,7 @@ function strikeFromOrbit(pl, aim, now) {
 function fire(pl, aim, e, now, c) {
   const { stats } = pl;
   if (pl.dead || shots.size >= MAX_SHOTS) return;
-  if (pl.piloting === 'moon') return moonRing(pl, now);
+  if (pl.piloting === 'moon') return moonVolley(pl, aim, now);
   if (pl.piloting) return strikeFromOrbit(pl, aim, now);
   const flat = Math.cos(e), held = stats.charge > 0 ? c : 0;
   if (inSprings(pl.p) || swimming(pl) || now < pl.fireAt - FIRE_SLACK_MS + held * ABILITY.charge.time * 1000) return;
@@ -1870,7 +1870,7 @@ function tickErupt(now, dt) {
   if (timed.tickIn > 0 || timed.left <= 0) return;
   timed.tickIn += cfg.every;
   const alive = [...players.values()].filter((pl) => !pl.dead);
-  dropRock(alive.length && Math.random() < 0.5 ? scatter(pickOne(alive).p, FIREBALL_NEAR) : randomLand(), cfg.warn, 'fire', now);
+  dropRock(alive.length && Math.random() < cfg.aimed ? scatter(pickOne(alive).p, FIREBALL_NEAR) : randomLand(), cfg.warn, 'fire', now);
 }
 
 function startRush() {
@@ -2127,17 +2127,27 @@ function driveBoss(now, dt) {
   }
 }
 
-function moonRing(pl, now) {
-  if (now < pl.fireAt) return;
-  pl.fireAt = now + ASCEND.ringEvery * 1000;
-  bossRing(pl, ASCEND.ringShots, now);
+function moonVolley(pl, aim, now) {
+  const cfg = ASCEND.volley;
+  if (now < pl.fireAt - FIRE_SLACK_MS) return;
+  pl.fireAt = Math.max(pl.fireAt, now - FIRE_SLACK_MS) + 1000 / cfg.rate;
+  const made = [];
+  for (let i = 0; i < cfg.shots; i++) {
+    made.push(addShot({
+      owner: pl.id, p0: pl.p, d: rotate(pl.p, aim, (i - (cfg.shots - 1) / 2) * cfg.spread), sp: r2(cfg.range / EVENTS.ship.strikeDelay), rg: cfg.range,
+      r: 0.8, t0: now, kind: SHOT_KIND.shell, flags: 1, damage: cfg.damage, pierce: 0, splash: cfg.splash,
+    }));
+  }
+  broadcast({ t: 'sh', s: made.map(shotView) });
 }
 
-function moonBrood(pl, now) {
+function moonStorm(pl, now) {
+  const cfg = ASCEND.storm;
   if (now < pl.actAt) return;
-  pl.actAt = now + ASCEND.spawnEvery * 1000;
+  pl.actAt = now + cfg.every * 1000;
+  for (let i = 0; i < cfg.rocks; i++) dropRock(scatter(pl.p, cfg.near), EVENTS.meteor.warn, 'shower', now);
   bossBlobs();
-  if (pl.conn) send(pl.conn, { t: 'act', cd: ASCEND.spawnEvery });
+  if (pl.conn) send(pl.conn, { t: 'act', cd: cfg.every });
 }
 
 function ascend(pl, now) {
@@ -2145,26 +2155,26 @@ function ascend(pl, now) {
   const maxHp = ASCEND.hp + ASCEND.hpPerPlayer * (players.size - 1);
   boss = {
     state: 2, p: pl.p, dir: pl.f, hp: maxHp, maxHp, left: ASCEND.duration, pilot: pl.id, hunt: 0,
-    ringIn: 0, spawnIn: 0, hits: new Map(), walker: newWalker(),
+    ringIn: 0, spawnIn: 0, ringAt: now + ASCEND.ringEvery * 1000, hits: new Map(), walker: newWalker(),
   };
   Object.assign(pl, { piloting: 'moon', fireAt: 0, actAt: 0, meDirty: true });
   broadcast({ t: 'ev', k: 'ascend', name: pl.name, dur: ASCEND.duration });
 }
 
-function descend(now) {
+function descend(now, survived) {
   const { hits, maxHp } = boss, pilot = players.get(boss.pilot);
   boss = null;
   moonFreeAt = now + ASCEND.cooldown * 1000;
   const present = [...hits].map(([id, dealt]) => ({ pl: players.get(id), dealt })).filter((entry) => entry.pl);
   const top = present.reduce((best, entry) => (best && best.dealt >= entry.dealt ? best : entry), null);
-  broadcast({ t: 'ev', k: 'descend', name: pilot ? pilot.name : null, byName: top ? top.pl.name : null });
+  broadcast({ t: 'ev', k: 'descend', name: pilot ? pilot.name : null, byName: top ? top.pl.name : null, survived: survived ? 1 : undefined });
   if (top) top.pl.pending.unshift(true);
   for (const { pl, dealt } of present) gainXp(pl, (ASCEND.xp * dealt) / maxHp, 'boss');
   if (top) openOffer(top.pl);
   if (!pilot) return;
   Object.assign(pilot, {
     piloting: false, level: 1, xp: 0, score: 0, cls: 'sprout', cards: [], offer: null, pending: [], evo: null,
-    stars: Math.min(ASCEND.maxStars, pilot.stars + 1),
+    stars: Math.min(ASCEND.maxStars, pilot.stars + (survived ? ASCEND.surviveStars : 1)),
   });
   refreshStats(pilot);
   setProgress(pilot);
@@ -2176,7 +2186,11 @@ function flyMoon(now, dt) {
   const pilot = players.get(boss.pilot);
   boss.left -= dt;
   if (pilot) boss.p = pilot.p;
-  if (!pilot || boss.left <= 0) descend(now);
+  if (pilot && now >= boss.ringAt) {
+    boss.ringAt = now + ASCEND.ringEvery * 1000;
+    bossRing(pilot, ASCEND.ringShots, now);
+  }
+  if (!pilot || boss.left <= 0) descend(now, Boolean(pilot));
 }
 
 function runMoon(now, dt) {

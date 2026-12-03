@@ -1409,6 +1409,7 @@ body:not(.is-playing) .pointer {
 
 .k-xp { color: var(--crystal); font-size: 19px; }
 .k-hit { color: var(--paper); }
+.k-hurt { color: #ff3b3b; font-size: 22px; }
 .k-heal { color: var(--go); }
 .k-bad { color: #ff3350; text-transform: uppercase; }
 

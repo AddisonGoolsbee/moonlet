@@ -333,6 +333,7 @@ export function buildNodeGeometries() {
     stump: stump(),
     shard: shard(),
     mega: mega(),
+    spire: crownSpire(),
     obsidian: obsidian(),
     boom: boom(),
   };
@@ -1344,9 +1345,10 @@ export class Avatar {
 
   flash() {
     this.hurt = 1;
-    this.s.wobble.v += 8;
-    this.s.sway.v -= 9;
-    this.s.whip.v -= 9;
+    this.s.wobble.v += 14 * (Math.random() < 0.5 ? -1 : 1);
+    this.s.sway.v -= 12;
+    this.s.whip.v -= 12;
+    this.s.nod.v += 10;
     this.s.squash.v -= 4.5;
   }
 
@@ -1588,8 +1590,9 @@ export class Avatar {
     if (this.bubble.visible) this.bubble.scale.setScalar(1 + Math.sin(t * 3) * 0.03);
 
     if (this.hurt > 0) {
-      this.hurt = Math.max(0, this.hurt - dt * 4);
-      for (const material of this.toon) material.emissive.setRGB(this.hurt * 0.85, 0, 0);
+      this.hurt = Math.max(0, this.hurt - dt * 2.5);
+      const white = Math.max(0, (this.hurt - 0.7) / 0.3);
+      for (const material of this.toon) material.emissive.setRGB(Math.min(1, this.hurt * 1.1), white * 0.9, white * 0.9);
     }
   }
 

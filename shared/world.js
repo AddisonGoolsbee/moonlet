@@ -19,7 +19,11 @@ export const REIGN = {
   pods: { every: 30, count: [0, 0, 0, 2, 3], near: 12, life: 40 },
   giant: 0.15,
 };
-export const ASCEND = { duration: 75, cooldown: 900, hp: 4000, hpPerPlayer: 350, speed: 2.4, ringEvery: 1.4, ringShots: 14, spawnEvery: 7, xp: 2500, starHp: 0.05, maxStars: 5 };
+export const ASCEND = {
+  duration: 75, cooldown: 900, hp: 4000, hpPerPlayer: 350, speed: 2.4, ringEvery: 2.2, ringShots: 14, xp: 2500, starHp: 0.05, maxStars: 5, surviveStars: 2,
+  volley: { rate: 3, shots: 3, spread: 0.2, range: 22, damage: 60, splash: 4 },
+  storm: { every: 6, rocks: 10, near: 14 },
+};
 export const DEATH_SCORE_KEEP = 0.5;
 export const SPAWN_CLEARANCE = 18;
 export const RESPAWN_MS = 3500;
@@ -70,6 +74,7 @@ export const NODE_TYPES = {
   gold: { hp: 155, xp: 24, respawn: 60, radius: 0.85, height: 0.9 },
   crystal: { hp: 225, xp: 40, respawn: 80, radius: 0.7, height: 1.7 },
   mega: { hp: 600, xp: 130, respawn: 120, radius: 1.5, height: 4.0 },
+  spire: { hp: 2400, xp: 900, respawn: 180, radius: 1.6, height: 9.0 },
   boom: { hp: 26, xp: 10, respawn: 40, radius: 0.6, height: 1.1, blast: { radius: 5, damage: 110, chain: 150 } },
   obsidian: { hp: 360, xp: 75, respawn: 90, radius: 1.0, height: 1.6 },
 };
@@ -118,7 +123,7 @@ export const EVENTS = {
   firstDelay: 30,
   gap: 25,
   cycle: ['meteor', 'hill', 'swarm', 'rush', 'ship', 'flood', 'gold', 'gravity', 'erupt', 'moon', 'eclipse', 'bounty'],
-  meteor: { duration: 22, every: 0.45, warn: 2.2, radius: 5.5, damage: 130, burn: 10, burnDps: 45, finaleWarn: 6, finaleRadius: 13, finaleDamage: 700, finaleShards: 5 },
+  meteor: { duration: 22, every: 0.2, warn: 1.3, radius: 5.5, damage: 130, burn: 10, burnDps: 45, finaleWarn: 6, finaleRadius: 13, finaleDamage: 700, finaleShards: 5 },
   swarm: { count: 22, duration: 45, near: 28 },
   gold: { life: 45 },
   gravity: { duration: 30, scale: 0.35 },
@@ -128,7 +133,7 @@ export const EVENTS = {
   hill: { duration: 45, radius: 9, xp: 14 },
   flood: { duration: 35, rise: 1.4, swell: 5 },
   rush: { duration: 25 },
-  erupt: { duration: 22, every: 0.3, warn: 2, radius: 4, damage: 90 },
+  erupt: { duration: 22, every: 0.14, warn: 1.2, radius: 4, damage: 90, aimed: 0.75 },
   ship: { wait: 360, board: 3, fuel: 35, strikeRate: 2.5, strikeRange: 16, strikeDelay: 1.1, strikeSplash: 3.5, strikeDamage: 70, crashRadius: 9, crashDamage: 220, altitude: 16, speed: 1.8 },
 };
 
@@ -395,6 +400,7 @@ export function makeWorld(seed) {
   }
   special('mega', crown, PLACES.crown.megaRing, PLACES.crown.megas, 0);
   special('obsidian', volcano, 8.5, PLACES.volcano.obsidian, 4);
+  nodes.push({ id: nodes.length, type: 'spire', snowy: false, x: crown[0], y: crown[1], z: crown[2], h: height(...crown) - 0.1, yaw: 0, scale: 1 });
 
   return { seed, height, biome, nodes, landmarks };
 }

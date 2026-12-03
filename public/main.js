@@ -427,7 +427,6 @@ function buildPlaces() {
   ship.mesh = new THREE.Mesh(geos.ship, propMaterial);
   ship.mesh.visible = false;
   scene.add(ship.mesh);
-  placeOn(new THREE.Mesh(geos.crownSpire, propMaterial), places.crown, -0.2);
   placeOn(new THREE.Mesh(geos.springRocks, propMaterial), places.springs, 0.25);
   flatDisc(places.springs, 6.4, R + 0.08, '#5ff2d6', 0.75);
   flatDisc(places.volcano, PLACES.volcano.crater - 0.3, R + world.height(L.volcano[0], L.volcano[1], L.volcano[2]) + 0.9, '#ff6a1f', 1);
@@ -635,6 +634,8 @@ const me = {
   warpT: 0,
   warpTo: null,
   toldHole: false,
+  toldSprings: false,
+  soakAt: 0,
   swimming: false,
   diving: false,
   diveUntil: 0,
@@ -1445,7 +1446,16 @@ const handlers = {
   },
   hurt(m) {
     const a = avatars.get(m.id);
-    if (a) a.av.flash();
+    if (a) {
+      a.av.flash();
+      const chest = tmpA.copy(a.av.group.position).addScaledVector(a.p, 1.1 * a.size);
+      burst(chest, a.p, '#ff3b3b', Math.min(18, 5 + Math.round(m.n / 5)), 6, 1.1);
+      burst(chest, a.p, '#ffffff', 4, 8, 0.7);
+      if (m.by !== me.id && (m.id === me.id || me.p.distanceTo(a.p) * R < 40)) {
+        const [x, y] = screenPoint(tmpB.copy(a.av.group.position).addScaledVector(a.p, 2.6 * a.size));
+        hud.floater(`-${m.n}`, x + (Math.random() - 0.5) * 24, y, 'hurt');
+      }
+    }
     if (m.id === me.id) {
       hud.flashHurt();
       play('hurt');
@@ -1628,7 +1638,8 @@ const handlers = {
       me.shake = Math.max(me.shake, 3);
     } else if (m.k === 'descend') {
       timed.delete('ascend');
-      banner('The Moon has fallen', m.byName ? `${m.byName} landed the most damage on ${m.name}` : `${m.name} ran out of time`, 'good');
+      if (m.survived) banner('The Moon survived', `${m.name} held the sky and earns ${ASCEND.surviveStars} stars`, 'reign');
+      else banner('The Moon has fallen', m.byName ? `${m.byName} landed the most damage on ${m.name}` : `${m.name} fell from the sky`, 'good');
       tmpC.copy(moon.group.position).normalize();
       burst(moon.group.position, tmpC, '#ffffff', 60, 14, 2.4);
       burst(moon.group.position, tmpC, '#3fe6ff', 40, 10, 2);
@@ -1776,7 +1787,7 @@ function ability(now) {
   if (!me.playing || me.dead || now < me.abilityAt) return;
   if (moonPilot()) {
     send({ t: 'act' });
-    me.abilityAt = now + ASCEND.spawnEvery * 1000;
+    me.abilityAt = now + ASCEND.storm.every * 1000;
     play('blobSquish');
     return;
   }
@@ -1913,10 +1924,23 @@ function updateMe(dt, now) {
       play('warpIn');
     }
     const soaking = inPlace(places.springs, PLACES.springs.radius);
-    hud.setTag(moonPilot() ? 'You are the Moon: fire rings, Shift spawns blobs' : me.pilot ? 'Piloting: fire calls strikes' : avatars.get(me.id)?.prot ? 'Spawn shield' : soaking ? 'Hot springs: healing, no shooting' : me.diving ? 'Diving: nothing can hit you' : me.swimming ? 'Swimming: no shooting' : me.hidden ? 'Hidden' : eventOn('gravity') ? 'Low gravity' : me.auto ? 'Auto fire' : null);
+    if (!me.toldSprings && inPlace(places.springs, PLACES.springs.radius + 6)) {
+      me.toldSprings = true;
+      hud.toast('Hot springs. Stand in the water to heal. No shooting while you soak.');
+    }
+    if (soaking && me.hp < me.maxHp && now >= me.soakAt) {
+      me.soakAt = now + 450;
+      const mine = avatars.get(me.id);
+      if (mine) {
+        const [x, y] = screenPoint(tmpA.copy(mine.av.group.position).addScaledVector(me.p, 2.6 * mine.size));
+        hud.floater(`+${Math.round(PLACES.springs.heal * 0.45)}`, x + (Math.random() - 0.5) * 30, y, 'heal');
+        burst(tmpA.copy(mine.av.group.position).addScaledVector(me.p, 0.6), me.p, '#6dff9a', 5, 2.4, 0.8);
+      }
+    }
+    hud.setTag(moonPilot() ? `You are the Moon: click to bombard, Shift calls a meteor storm, survive for ${ASCEND.surviveStars} stars` : me.pilot ? 'Piloting: fire calls strikes' : avatars.get(me.id)?.prot ? 'Spawn shield' : soaking ? 'Hot springs: healing, no shooting' : me.diving ? 'Diving: nothing can hit you' : me.swimming ? 'Swimming: no shooting' : me.hidden ? 'Hidden' : eventOn('gravity') ? 'Low gravity' : me.auto ? 'Auto fire' : null);
     if (firing && now - me.lastFire < 500) me.heat = Math.min(1, me.heat + dt / ABILITY.ramp.time);
     else if (now - me.lastFire > 600) me.heat = 0;
-    const rate = (moonPilot() ? 1 / ASCEND.ringEvery : me.pilot ? EVENTS.ship.strikeRate : me.stats.fireRate * (me.stats.ramp ? 1 + (me.stats.ramp - 1) * me.heat : 1)) * 0.97;
+    const rate = (moonPilot() ? ASCEND.volley.rate : me.pilot ? EVENTS.ship.strikeRate : me.stats.fireRate * (me.stats.ramp ? 1 + (me.stats.ramp - 1) * me.heat : 1)) * 0.97;
     const ready = !soaking && !me.swimming && me.y < 4 && now - me.lastFire >= 1000 / rate;
     const charging = me.stats.charge === 1 && !me.pilot && mouseFire && ready;
     if (charging) me.charge = Math.min(1, me.charge + dt / ABILITY.charge.time);
@@ -2064,13 +2088,14 @@ let hudAt = 0;
 function updateHud(now) {
   if (now < hudAt) return;
   hudAt = now + 100;
-  const label = moonPilot() ? 'Spawn blobs' : me.stats.dash ? 'Dash' : me.stats.turrets ? 'Plant turret' : me.stats.reflect ? 'Shield' : null;
-  const span = (moonPilot() ? ASCEND.spawnEvery : me.stats.dash ? ABILITY.dash.cooldown : me.stats.reflect ? ABILITY.reflect.cooldown : ABILITY.turret.cooldown) * 1000;
+  const label = moonPilot() ? 'Meteor storm' : me.stats.dash ? 'Dash' : me.stats.turrets ? 'Plant turret' : me.stats.reflect ? 'Shield' : null;
+  const span = (moonPilot() ? ASCEND.storm.every : me.stats.dash ? ABILITY.dash.cooldown : me.stats.reflect ? ABILITY.reflect.cooldown : ABILITY.turret.cooldown) * 1000;
   hud.setAbility(me.playing ? label : null, clamp(1 - (me.abilityAt - now) / span, 0, 1));
   sound.setMusic(!me.playing ? 'menu' : boss.state === 1 || boss.state === 2 ? 'boss' : eventOn('ship') ? 'ship' : eventOn('eclipse') ? 'eclipse'
     : meteors.size > 0 || eventOn('swarm') || eventOn('erupt') || eventOn('flood') || reign.mine ? 'danger' : sky.material.uniforms.uDay.value > 0.5 ? 'day' : 'night');
   const wait = me.stats.regenDelay - (now - me.hurtAt) / 1000;
-  hud.setRegen(!me.playing || me.dead || me.hp >= me.maxHp ? null : me.healing ? 'heal' : 'wait', Math.max(0, wait));
+  const soaking = me.playing && inPlace(places.springs, PLACES.springs.radius);
+  hud.setRegen(!me.playing || me.dead || me.hp >= me.maxHp ? null : me.healing || soaking ? 'heal' : 'wait', Math.max(0, wait));
   hud.setHealth(me.hp, me.maxHp);
   const names = {
     swarm: (n) => `Swarm hunting ${n}`, gravity: () => 'Low gravity', eclipse: () => 'Eclipse', bounty: (n) => `Bounty on ${n}`, ship: (n) => `${n} is flying the ship`,
