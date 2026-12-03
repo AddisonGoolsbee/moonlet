@@ -111,7 +111,7 @@ for (const kind of ['crown', 'boss', 'swarm', 'ship']) {
   pointers[kind] = { node, icon: node.firstElementChild };
 }
 
-const listeners = { play() {}, pick() {}, evolve() {}, respawn() {} };
+const listeners = { play() {}, tour() {}, leaveTour() {}, pick() {}, evolve() {}, respawn() {} };
 const owned = new Map();
 
 let lastHp = 0;
@@ -178,6 +178,9 @@ $('play-form').addEventListener('submit', (e) => {
   listeners.play(name);
 });
 
+$('tour').addEventListener('click', () => listeners.tour());
+$('tour-leave').addEventListener('click', () => listeners.leaveTour());
+
 function respawn() {
   pop(respawnButton, 1.08);
   listeners.respawn();
@@ -225,6 +228,14 @@ export const hud = {
     listeners.play = cb;
   },
 
+  onTour(cb) {
+    listeners.tour = cb;
+  },
+
+  onLeaveTour(cb) {
+    listeners.leaveTour = cb;
+  },
+
   onPick(cb) {
     listeners.pick = cb;
   },
@@ -254,6 +265,10 @@ export const hud = {
 
   setPlaying(playing) {
     document.body.classList.toggle('is-playing', playing);
+  },
+
+  setTouring(touring) {
+    document.body.classList.toggle('is-touring', touring);
   },
 
   setHealth(hp, maxHp) {
@@ -502,7 +517,7 @@ export const hud = {
     if (state !== 'wait') return;
     regenTotal = Math.max(regenTotal, seconds);
     regenText.textContent = `Healing in ${shown}s`;
-    regenRing.style.setProperty('--left', (seconds / regenTotal).toFixed(3));
+    regenRing.style.setProperty('--left', regenTotal > 0 ? (seconds / regenTotal).toFixed(3) : '0');
   },
 
   setBuild(cards) {

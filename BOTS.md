@@ -19,7 +19,7 @@ Choices that are impossible right now (no such target, ability on cooldown) are 
 
 Hand-written pieces that remain, all in the body: walking around obstacles, never stepping into lava or a hazard zone, jump and dive physics, the gun sight (lead and arc needed to hit the chosen target), where a grapple lands (the farthest safe ground along the direction the brain chose to move), boarding the ship or moon when possible, and random card and evolution picks.
 
-Cost on the server: with nine bots and no players the whole server used 1.2% of one core and 82 MB in a 30 second run.
+Cost on the server: a full game of ten bots plus the whole world simulates 79 times faster than real time on one core, so it needs about 1.3% of a core, and the process holds 80 MB. With nobody connected the server sits at 0.1% of a core.
 
 ## Difficulty tiers
 
@@ -35,7 +35,7 @@ A tier is a brain file plus handicaps (`BOT_TIERS` in `server.js`): aim error in
 
 Measured on 2026-12-03 in 142 lobbies of 10 minutes seated with the default mix plus one old scripted bot, and about 1,700 mirror duels per tier (same class and level on each side) against the old scripted bot at its live settings. The regular tier is the closest match to the bots the game had before.
 
-The brains were trained before the balance round that replaced Ghost and Bulwark with Skywire and Stasis. Re-measured on that game on 2026-12-03 (44 lobbies of 10 minutes, 440 mirror duels per tier against the regular tier), the order holds: rookie wins 35% of duels against regular, veteran 71%, ace 88%, and lobby scores are 2,228, 5,418, 12,755 and 16,998. The ace wins 79% as Skywire and 86% as Stasis against the basic brain.
+The brains were trained before the balance round that replaced Ghost and Bulwark with Skywire and Stasis. Re-measured on that game on 2026-12-03 (44 lobbies of 10 minutes, 440 mirror duels per tier against the regular tier), the order holds: rookie wins 31% of duels against regular, veteran 78%, ace 91%, and lobby scores are 2,670, 6,023, 13,135 and 18,359. With equal handicaps the ace wins 88% of duels against the basic brain, and no class falls below 70%.
 
 - `basic` is the old script distilled into a network by imitation.
 - `veteran` is an early self-play snapshot.
