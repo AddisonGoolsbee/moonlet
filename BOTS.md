@@ -17,7 +17,7 @@ Up to five times a second (each tier has its own pace) the body builds 315 numbe
 
 Choices that are impossible right now (no such target, ability on cooldown) are masked out. The body carries the choice out every tick until the next decision.
 
-Hand-written pieces that remain, all in the body: walking around obstacles, never stepping into lava or a hazard zone, jump and dive physics, the gun sight (lead and arc needed to hit the chosen target), where a grapple lands (the farthest safe ground along the direction the brain chose to move), boarding the ship or moon when possible, and random card and evolution picks.
+Hand-written pieces that remain, all in the body: walking around obstacles, never stepping into lava or a hazard zone, jump and dive physics, the gun sight (lead and arc needed to hit the chosen target), holding the Gatling trigger to spin up whenever the target is in range, where a grapple lands (the farthest safe ground along the direction the brain chose to move), boarding the ship or moon when possible, and random card and evolution picks.
 
 Cost on the server: a full game of ten bots plus the whole world simulates 79 times faster than real time on one core, so it needs about 1.3% of a core, and the process holds 80 MB. With nobody connected the server sits at 0.1% of a core.
 

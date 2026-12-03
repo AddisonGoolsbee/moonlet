@@ -130,6 +130,7 @@ const GOLD_RING = [16.5, 23.5];
 const SWARM_SPREAD = 5;
 const BOSS_BLOBS = 3;
 const BOSS_BLOB_GAP = 1.5;
+const BOSS_BLOB_LIFE = 30;
 const BOSS_XP_FLOOR = 50;
 const TIMED = new Set(['swarm', 'gravity', 'eclipse', 'bounty', 'hill', 'flood', 'rush', 'erupt', 'shuffle', 'fog', 'potato', 'blackhole', 'giant']);
 const FIREBALL = { id: 0, name: 'a fireball' };
@@ -185,6 +186,10 @@ const BOT_GRUDGE_MS = 10000;
 const REWARD = { xp: 1, xpCap: 3, dealt: 1, taken: 0.5, ko: 3, bully: 0.5, death: 1.5, deathLevel: 0.25, stall: 5 };
 const DETOUR_S = 1.5;
 const DETOURS = [50, -50, 100, -100].map((deg) => (deg * Math.PI) / 180);
+const NAV_STEP = 1.5;
+const NAV_LOOK = 16;
+const NAV_AHEAD = 3;
+const NAV_MS = 1000;
 
 const world = makeWorld(SEED);
 const lm = world.landmarks;
@@ -484,7 +489,7 @@ function onMessage(conn, text) {
   if (msg.t === 'leave') return onLeave(conn, pl);
   switch (msg.t) {
     case 'm': return onMove(pl, msg.d, now);
-    case 'fire': return onFire(pl, msg.d, msg.e, msg.c, now);
+    case 'fire': return onFire(pl, msg.d, msg.e, msg.c, now, msg.h);
     case 'respawn': return onRespawn(pl, now);
     case 'pick': return onPick(pl, msg.i);
     case 'evolve': return onEvolve(pl, msg.c);
@@ -580,11 +585,11 @@ function snapBack(pl, now) {
 
 const zipping = (pl, p, now) => now < pl.zipUntil && dist(p, pl.zip.to) <= dist(pl.zip.from, pl.zip.to) + MOVE_LIMIT;
 
-function onFire(pl, d, e, c, now) {
+function onFire(pl, d, e, c, now, h) {
   if (!Array.isArray(d) || d.length !== 3 || !d.every((v) => Number.isFinite(v)) || !Number.isFinite(e)) return;
   if (c !== undefined && !Number.isFinite(c)) return;
   const aim = tangent(pl.p, d);
-  if (aim) fire(pl, aim, Math.min(MAX_ELEVATION, Math.max(0, e)), now, Math.min(1, Math.max(0, c ?? 0)));
+  if (aim) fire(pl, aim, Math.min(MAX_ELEVATION, Math.max(0, e)), now, Math.min(1, Math.max(0, c ?? 0)), h === 1);
 }
 
 function onLeave(conn, pl) {
@@ -830,7 +835,12 @@ function refreshStats(pl) {
 function evolve(pl, cls) {
   pl.cls = cls;
   bump(tally.chosen, cls);
+  const banned = (id) => CLASSES[cls].bans?.includes(id), kept = pl.cards.filter((id) => !banned(id));
+  pl.pending.push(...Array(pl.cards.length - kept.length).fill(true));
+  pl.cards = kept;
+  if (pl.offer) pl.offer = pl.offer.map((id) => (banned(id) ? drawCard(pl, pl.offer, RARITY_WEIGHTS) : id));
   refreshStats(pl);
+  openOffer(pl);
   refreshEvo(pl);
   broadcastRoster();
 }
@@ -867,7 +877,7 @@ function gainXp(pl, base, kind, name) {
 function drawCard(pl, taken, weights) {
   const pools = weights.map(() => []);
   for (const card of CARDS) {
-    if (taken.includes(card.id) || pl.cards.filter((id) => id === card.id).length >= card.max) continue;
+    if (taken.includes(card.id) || CLASSES[pl.cls].bans?.includes(card.id) || pl.cards.filter((id) => id === card.id).length >= card.max) continue;
     pools[card.rarity].push(card.id);
   }
   const open = pools.filter((pool, rarity) => pool.length && weights[rarity] > 0);
@@ -966,6 +976,7 @@ function kill(victim, source, now) {
     const hitter = players.get(id);
     if (hitter) gainXp(hitter, (pot * n) / total, id === source.id ? 'kill' : 'assist', victim.name);
   }
+  if (marked) Object.assign(timed, { target: 0, left: 0 });
   victim.score = Math.floor(victim.score * DEATH_SCORE_KEEP);
   if (victim.id === reign.id) endReign();
   if (isGiant(victim)) fellGiant(victim, source);
@@ -1153,7 +1164,7 @@ function detonate(pod, owner, now) {
     }
   }
   for (const critter of critters.values()) {
-    if (dist(pod.p, critter.p) <= radius) hurtCritter(critter, damage, owner);
+    if (critter.owner !== owner.id && dist(pod.p, critter.p) <= radius) hurtCritter(critter, damage, owner);
   }
   if (moonFoe(owner.id) && dist(pod.p, boss.p) <= radius + EVENTS.moon.radius) hurtBoss(damage, owner, now);
   for (const pl of players.values()) {
@@ -1207,7 +1218,7 @@ function strikeFromOrbit(pl, aim, now) {
   broadcast({ t: 'sh', s: [shotView(shot)] });
 }
 
-function fire(pl, aim, e, now, c) {
+function fire(pl, aim, e, now, c, spin) {
   const { stats } = pl;
   if (pl.dead || shots.size >= MAX_SHOTS) return;
   if (pl.piloting === 'moon') return moonVolley(pl, aim, now);
@@ -1216,7 +1227,7 @@ function fire(pl, aim, e, now, c) {
   if (inSprings(pl.p) || swimming(pl) || now < pl.fireAt - FIRE_SLACK_MS + held * ABILITY.charge.time * 1000) return;
   if (stats.ramp > 0) {
     const idle = now - pl.firedAt;
-    if (idle > RAMP_RESET_MS) pl.heat = 0;
+    if (!spin || idle > RAMP_RESET_MS) pl.heat = 0;
     else if (idle < RAMP_HOLD_MS) pl.heat = Math.min(1, pl.heat + idle / 1000 / ABILITY.ramp.time);
   }
   const rate = stats.fireRate * (stats.ramp > 0 ? 1 + (stats.ramp - 1) * pl.heat : 1);
@@ -1598,6 +1609,125 @@ const onLand = above(LAND_MIN);
 const onHighGround = above(GOLEM_FLOOR);
 const footing = (critter) => (critter.type === 'golem' && critter.owner === 0 ? onHighGround : onLand);
 
+const NAV_N = Math.ceil((Math.PI * R) / (2 * NAV_STEP));
+const NAV_M = 6 * NAV_N * NAV_N;
+const navCell = (v) => Math.min(NAV_N - 1, Math.max(0, Math.floor(((2 * Math.atan(v)) / Math.PI + 0.5) * NAV_N)));
+
+function navAt(p) {
+  const ax = Math.abs(p[0]), ay = Math.abs(p[1]), az = Math.abs(p[2]);
+  const k = ax >= ay && ax >= az ? 0 : ay >= az ? 1 : 2, m = Math.abs(p[k]);
+  return ((2 * k + (p[k] < 0 ? 1 : 0)) * NAV_N + navCell(p[(k + 1) % 3] / m)) * NAV_N + navCell(p[(k + 2) % 3] / m);
+}
+
+function navPoint(face, i, j) {
+  const k = face >> 1, v = [0, 0, 0], at = (n) => Math.tan(((n + 0.5) / NAV_N - 0.5) * (Math.PI / 2));
+  v[k] = face & 1 ? -1 : 1;
+  v[(k + 1) % 3] = at(i);
+  v[(k + 2) % 3] = at(j);
+  return unit(v);
+}
+
+const navP = [], navNb = new Int32Array(NAV_M * 8).fill(-1), navQueue = new Int32Array(NAV_M);
+for (let f = 0; f < 6; f++) for (let i = 0; i < NAV_N; i++) for (let j = 0; j < NAV_N; j++) navP.push(navPoint(f, i, j));
+for (let k = 0; k < NAV_M; k++) {
+  const f = Math.floor(k / (NAV_N * NAV_N)), i = Math.floor(k / NAV_N) % NAV_N, j = k % NAV_N;
+  let s = 0;
+  for (let di = -1; di <= 1; di++) {
+    for (let dj = -1; dj <= 1; dj++) {
+      if (!di && !dj) continue;
+      const ii = i + di, jj = j + dj;
+      const nb = ii >= 0 && ii < NAV_N && jj >= 0 && jj < NAV_N ? (f * NAV_N + ii) * NAV_N + jj : navAt(navPoint(f, ii, jj));
+      if (nb !== k && !navNb.subarray(k * 8, k * 8 + s).includes(nb)) navNb[k * 8 + s] = nb;
+      s++;
+    }
+  }
+}
+const navH = Float32Array.from(navP, heightAt), navMid = new Float32Array(NAV_M * 8);
+for (let e = 0; e < NAV_M * 8; e++) {
+  const a = navP[e >> 3], b = navP[navNb[e]];
+  navMid[e] = b ? heightAt(unit([a[0] + b[0], a[1] + b[1], a[2] + b[2]])) : -Infinity;
+}
+
+function makeNav(floor) {
+  const ok = Uint8Array.from(navH, (h) => h >= floor), link = new Uint8Array(NAV_M);
+  for (let e = 0; e < NAV_M * 8; e++) if (navMid[e] >= floor && ok[navNb[e]]) link[e >> 3] |= 1 << (e & 7);
+  const part = new Int32Array(NAV_M);
+  for (let k = 0, n = 0; k < NAV_M; k++) {
+    if (!ok[k] || part[k]) continue;
+    part[k] = ++n;
+    let tail = 0;
+    navQueue[tail++] = k;
+    for (let head = 0; head < tail; head++) {
+      const u = navQueue[head];
+      for (let s = 0; s < 8; s++) {
+        const v = navNb[u * 8 + s];
+        if ((link[u] >> s) & 1 && !part[v]) {
+          part[v] = n;
+          navQueue[tail++] = v;
+        }
+      }
+    }
+  }
+  for (let k = 0; k < NAV_M; k++) for (let s = 0; s < 8 && !part[k]; s++) if ((link[k] >> s) & 1) part[k] = part[navNb[k * 8 + s]];
+  return { ok, link, part, fields: new Map() };
+}
+
+const NAVS = new Map([[onLand, makeNav(LAND_MIN)], [onHighGround, makeNav(GOLEM_FLOOR)]]);
+
+function navField(nav, p, now) {
+  const at = navAt(p), got = nav.fields.get(at);
+  if (got && now - got.at < NAV_MS) return got.d;
+  const d = new Uint16Array(NAV_M);
+  let tail = 0;
+  const reach = (u) => {
+    for (let s = 0; s < 8; s++) {
+      const v = navNb[u * 8 + s];
+      if ((nav.link[u] >> s) & 1 && !d[v]) {
+        d[v] = d[u] + 1;
+        navQueue[tail++] = v;
+      }
+    }
+  };
+  if (nav.ok[at]) {
+    d[at] = 1;
+    navQueue[tail++] = at;
+  } else {
+    reach(at);
+  }
+  for (let head = 0; head < tail; head++) reach(navQueue[head]);
+  for (const [k, field] of nav.fields) if (now - field.at >= NAV_MS) nav.fields.delete(k);
+  nav.fields.set(at, { d, at: now });
+  return d;
+}
+
+function navClear(nav, p, line, gap) {
+  for (let s = NAV_STEP, end = Math.min(gap - NAV_STEP, NAV_LOOK); s < end; s += NAV_STEP / 2) {
+    if (!nav.ok[navAt(advance(p, line, s / R))]) return false;
+  }
+  return true;
+}
+
+function steer(critter, prey, line, now) {
+  const nav = NAVS.get(footing(critter)), start = navAt(critter.p);
+  if (navClear(nav, critter.p, line, dist(critter.p, prey.p)) || !nav.part[start] || nav.part[start] !== nav.part[navAt(prey.p)]) return line;
+  if (critter.trail?.prey !== prey || now >= critter.trail.until) critter.trail = { prey, until: now + NAV_MS, d: navField(nav, prey.p, now) };
+  const { d } = critter.trail;
+  let at = start;
+  for (let hop = 0; hop < NAV_AHEAD; hop++) {
+    let best = -1, low = d[at] || Infinity;
+    for (let s = 0; s < 8; s++) {
+      const v = navNb[at * 8 + s];
+      if ((nav.link[at] >> s) & 1 && d[v] && d[v] < low) {
+        best = v;
+        low = d[v];
+      }
+    }
+    if (best < 0) break;
+    at = best;
+  }
+  return at === start ? line : tangent(critter.p, navP[at]);
+}
+
 function walk(walker, p, dir, angle, dt, allowed) {
   walker.detourLeft -= dt;
   for (let i = 0; i <= DETOURS.length; i++) {
@@ -1630,7 +1760,7 @@ function spawnCritter(type, p, extra) {
   const critter = {
     id: nextCritterId++, type, ti: CRITTER_KEYS.indexOf(type), def, p, f: randomTangent(p), hp: def.hp,
     owner: 0, minion: false, temp: false, frenzy: false, prey: 0, post: null, anchor: null, life: Infinity,
-    walker: newWalker(), moving: false, phaseLeft: 0, fuseAt: 0, rush: null, rushAt: 0, jink: 0, touchIn: 0, burn: null, slowBy: 0, slowUntil: 0, hunt: false,
+    walker: newWalker(), trail: null, moving: false, phaseLeft: 0, fuseAt: 0, rush: null, rushAt: 0, jink: 0, touchIn: 0, burn: null, slowBy: 0, slowUntil: 0, hunt: false,
     vel: [0, 0, 0], was: p,
     shootIn: def.shoot ? Math.random() * def.shoot.every : 0, burstLeft: 0, burstIn: 0,
     ...extra,
@@ -1690,13 +1820,15 @@ function hurtCritter(critter, damage, owner) {
   return dealt;
 }
 
-function nearestPlayer(p, range, now, reach) {
+function nearestPlayer(p, range, now, ok) {
+  const nav = NAVS.get(ok), home = nav.part[navAt(p)];
   let best = null, bestRank = Infinity;
   for (const pl of players.values()) {
     if (pl.dead || untouchable(pl, now)) continue;
     const gap = dist(p, pl.p);
-    const rank = reach(pl.p) ? gap : gap + range;
-    if (gap < range && rank < bestRank) {
+    if (gap >= range) continue;
+    const rank = ok(pl.p) && nav.part[navAt(pl.p)] === home ? gap : gap + range;
+    if (rank < bestRank) {
       best = pl;
       bestRank = rank;
     }
@@ -1786,12 +1918,12 @@ function critterTick(critter, now, dt) {
       critter.f = line;
       if (gap >= 0) return;
     }
-    dir = def.charge && gap < 0 ? flip(line) : line;
+    dir = def.charge && gap < 0 ? flip(line) : steer(critter, prey, line, now);
   } else if (line && def.shoot) {
     const gap = dist(critter.p, prey.p);
     critter.f = line;
     if (gap >= SPIT_BAND[0] && gap <= SPIT_BAND[1]) return;
-    dir = gap < SPIT_BAND[0] ? flip(line) : line;
+    dir = gap < SPIT_BAND[0] ? flip(line) : steer(critter, prey, line, now);
   } else if (line) {
     if (critter.phaseLeft <= 0) {
       critter.jink = (Math.random() * 2 - 1) * habits.jink;
@@ -2344,7 +2476,7 @@ function bossRing(owner, count, now) {
 function bossBlobs() {
   for (let i = 0; i < BOSS_BLOBS; i++) {
     const p = advance(boss.p, randomTangent(boss.p), (EVENTS.moon.radius + BOSS_BLOB_GAP) / R);
-    if (onLand(p)) spawnCritter('blob', p, { temp: true });
+    if (onLand(p)) spawnCritter('blob', p, { temp: true, life: BOSS_BLOB_LIFE });
   }
 }
 
@@ -2556,6 +2688,7 @@ function endPotato() {
     hurtPlayer(pl, cfg.blast, potato, now);
   }
   holder.protectedUntil = 0;
+  holder.diveOk = false;
   hurtPlayer(holder, holder.maxHp * 10, potato, now);
 }
 
@@ -3159,7 +3292,7 @@ function botBody(bot, now, dt) {
   const sight = order.target && botAim(bot, order.target);
   if (sight) {
     bot.f = rotate(bot.p, sight.line, (Math.random() * 2 - 1) * s.skill.aim * DEGREE);
-    if (order.fire) fire(bot, bot.f, sight.e, now, order.charge);
+    if (order.fire) fire(bot, bot.f, sight.e, now, order.charge, dist(bot.p, order.target.p) < shotRange(bot.stats));
   } else if (order.heading) {
     bot.f = order.heading;
   }
