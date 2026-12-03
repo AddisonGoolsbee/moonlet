@@ -31,6 +31,7 @@ const TEST_CLASS = process.env.TEST_CLASS;
 const MAX_CONNS = 40;
 const MAX_PAYLOAD = 16 * 1024;
 const MAX_MESSAGES_PER_S = 80;
+const MESSAGE_BURST_S = 10;
 const MAX_BACKLOG = 1024 * 1024;
 const PING_MS = 15000;
 const SILENT_MS = 40000;
@@ -39,6 +40,9 @@ const HAZARD_TICKS = Math.round(500 / TICK_MS);
 
 const MOVE_LIMIT = 8;
 const DASH_MOVE_LIMIT = 12;
+const MOVE_HZ = 6;
+const MOVE_BURST = 3;
+const SNAP_MS = 500;
 const ZIP_SLACK_MS = 1000;
 const GRAPPLE_SLACK = 1.5;
 const PILOT_MOVE_LIMIT = 14;
@@ -125,7 +129,11 @@ const FIRE = { id: 0, name: 'the fire' };
 const WRECK = { id: 0, name: 'the ship' };
 const HOLE = { id: 0, name: 'the black hole' };
 
-const BOT_NAMES = Array.from('ABCDEFGHIJKLMNOPQRSTUVWX', (letter) => `Explorer ${letter}`);
+const BOT_NAMES = [
+  'Botcrates', 'Aristobotle', 'Platobot', 'Botthagoras', 'Confubotius', 'Lao Botzu', 'Sun Botzu', 'M. Botrelius',
+  'Senebot', 'Zenobot', 'Machiabotli', 'Thomas Hobbot', 'Descabot', 'Spinobot', 'Botsseau', 'Voltbot', 'Kantbot',
+  'Botpenhauer', 'Botkegaard', 'Nietzbot', 'Botrand', 'Wittgenbot', 'J.P. Botre', 'de Botvoir', 'Albot Camus',
+];
 const BOT_THREAT_RANGE = 6;
 const BOT_BODY = 0.4;
 const BOT_AIM_ERROR = ((CLI ? 3 : 8) * Math.PI) / 180;
@@ -198,6 +206,7 @@ let moonFreeAt = 0;
 const geyserRest = lm.geysers.map(() => 0);
 let ship = null;
 let nextPlayerId = 1;
+let nextVisitorId = 1;
 let nextShotId = 1;
 let nextCritterId = 1;
 let nextMeteorId = 1;
@@ -208,7 +217,10 @@ let tickCount = 0;
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const dist = (a, b) => R * Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+const dist = (a, b) => {
+  const dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
+  return R * Math.sqrt(dx * dx + dy * dy + dz * dz);
+};
 const flip = (v) => [-v[0], -v[1], -v[2]];
 const r2 = (v) => Math.round(v * 1e2) / 1e2;
 const r3 = (v) => Math.round(v * 1e3) / 1e3;
@@ -286,22 +298,21 @@ const CRITTER_HOME = { blob: spawnPoints, hopper: spawnPoints, spitter: spawnPoi
 const sentinelPosts = lm.sentinels.map((p) => ({ p, left: 0, critter: null }));
 
 const GRID_N = 32;
-const BIGGEST = Array(CARDS.find((card) => card.id === 'big').max).fill('big');
 const GRID_REACH = 0.1 + Math.max(
   BOT_BODY,
-  SHOT_STEP / 2 + (1 + ABILITY.charge.size) * Math.max(...CLASS_KEYS.map((id) => deriveStats(id, BIGGEST).shotRadius)),
+  ...CLASS_KEYS.map((id) => deriveStats(id, []).shotRadius),
   ...Object.values(CRITTERS).map((def) => def.radius * CRITTER_BODY),
 );
 const NO_NODES = [];
-const gridIndex = (v) => Math.min(GRID_N - 1, Math.max(0, Math.floor(((v + 1) * GRID_N) / 2)));
-const cellOf = (p) => gridIndex(p[0]) + GRID_N * (gridIndex(p[1]) + GRID_N * gridIndex(p[2]));
+const gridIndex = (v, n = GRID_N) => Math.min(n - 1, Math.max(0, Math.floor(((v + 1) * n) / 2)));
+const cellOf = (p, n = GRID_N) => gridIndex(p[0], n) + n * (gridIndex(p[1], n) + n * gridIndex(p[2], n));
 
-function bucket(cells, p, pad, item, touched) {
-  const lo = p.map((v) => gridIndex(v - pad)), hi = p.map((v) => gridIndex(v + pad));
-  for (let x = lo[0]; x <= hi[0]; x++) {
-    for (let y = lo[1]; y <= hi[1]; y++) {
-      for (let z = lo[2]; z <= hi[2]; z++) {
-        const i = x + GRID_N * (y + GRID_N * z);
+function bucket(cells, n, p, pad, item, touched) {
+  const x1 = gridIndex(p[0] + pad, n), y0 = gridIndex(p[1] - pad, n), y1 = gridIndex(p[1] + pad, n), z0 = gridIndex(p[2] - pad, n), z1 = gridIndex(p[2] + pad, n);
+  for (let x = gridIndex(p[0] - pad, n); x <= x1; x++) {
+    for (let y = y0; y <= y1; y++) {
+      for (let z = z0; z <= z1; z++) {
+        const i = x + n * (y + n * z);
         if (cells[i] === NO_NODES) {
           cells[i] = [];
           touched?.push(i);
@@ -314,22 +325,23 @@ function bucket(cells, p, pad, item, touched) {
 
 function buildNodeGrid(reach) {
   const cells = new Array(GRID_N ** 3).fill(NO_NODES);
-  for (const node of nodes) bucket(cells, node.p, (node.def.radius + reach) / R, node);
+  for (const node of nodes) bucket(cells, GRID_N, node.p, (node.def.radius + reach) / R, node);
   return cells;
 }
 
-const nodeGrid = buildNodeGrid(GRID_REACH);
+let nodeGrid = buildNodeGrid(GRID_REACH), nodeReach = GRID_REACH;
 const COVER_STEP = (2 * R) / GRID_N;
 let coverGrid = null, coverReach = 0, coverStamp = 0;
 
-const critterGrid = new Array(GRID_N ** 3).fill(NO_NODES);
+const CRITTER_N = 16;
+const critterGrid = new Array(CRITTER_N ** 3).fill(NO_NODES);
 const critterCells = [];
-let critterReach = GRID_REACH, crittersMoved = true;
+let critterReach = 0, crittersMoved = true;
 
 function gridCritters() {
   for (const i of critterCells) critterGrid[i] = NO_NODES;
   critterCells.length = 0;
-  for (const critter of critters.values()) bucket(critterGrid, critter.p, (critter.def.radius + critterReach) / R, critter, critterCells);
+  for (const critter of critters.values()) bucket(critterGrid, CRITTER_N, critter.p, (critter.def.radius + critterReach) / R, critter, critterCells);
   crittersMoved = false;
 }
 
@@ -371,15 +383,23 @@ function onRequest(req, res) {
   const pathname = req.url.split('?')[0];
   const route = (req.method === 'GET' || req.method === 'HEAD') && routes.get(pathname === '/' ? '/index.html' : pathname);
   if (!route) return notFound(res);
-  fs.readFile(route.file, (err, data) => {
+  fs.stat(route.file, (err, stat) => {
     if (err) return notFound(res);
-    res.writeHead(200, {
+    const head = {
       'Content-Type': route.type,
-      'Content-Length': data.length,
       'Cache-Control': 'no-cache',
+      'ETag': `"${stat.size.toString(36)}-${Math.floor(stat.mtimeMs).toString(36)}"`,
       'X-Content-Type-Options': 'nosniff',
+    };
+    if (req.headers['if-none-match'] === head.ETag) {
+      res.writeHead(304, head);
+      return res.end();
+    }
+    fs.readFile(route.file, (failed, data) => {
+      if (failed) return notFound(res);
+      res.writeHead(200, { ...head, 'Content-Length': data.length });
+      res.end(req.method === 'HEAD' ? undefined : data);
     });
-    res.end(req.method === 'HEAD' ? undefined : data);
   });
 }
 
@@ -446,13 +466,13 @@ function onUpgrade(req, socket, head) {
   socket.setNoDelay(true);
   const now = performance.now();
   const conn = {
-    socket, buf: EMPTY, parts: null, partsSize: 0, player: null,
-    lastSeen: now, lastPing: now, windowStart: now, windowCount: 0,
+    socket, buf: EMPTY, parts: null, partsSize: 0, player: null, visitor: nextVisitorId++, tour: null,
+    lastSeen: now, lastPing: now, allowance: MAX_MESSAGES_PER_S * MESSAGE_BURST_S, allowedAt: now,
   };
   conns.add(conn);
   socket.on('data', (chunk) => onData(conn, chunk));
   socket.on('close', () => forget(conn));
-  send(conn, helloMessage());
+  send(conn, { ...helloMessage(), visitor: conn.visitor });
   if (head.length) onData(conn, head);
 }
 
@@ -473,7 +493,7 @@ function broadcast(msg) {
 
 function forget(conn) {
   if (!conns.delete(conn) || !conn.player) return;
-  players.delete(conn.player.id);
+  removePlayer(conn.player);
   rebalanceBots();
   broadcastRoster();
 }
@@ -493,11 +513,9 @@ function closeConn(conn, code) {
 }
 
 function overRate(conn, now) {
-  if (now - conn.windowStart >= 1000) {
-    conn.windowStart = now;
-    conn.windowCount = 0;
-  }
-  return ++conn.windowCount > MAX_MESSAGES_PER_S;
+  conn.allowance = Math.min(MAX_MESSAGES_PER_S * MESSAGE_BURST_S, conn.allowance + ((now - conn.allowedAt) / 1000) * MAX_MESSAGES_PER_S);
+  conn.allowedAt = now;
+  return --conn.allowance < 0;
 }
 
 function onData(conn, chunk) {
@@ -555,6 +573,10 @@ function onMessage(conn, text) {
     if (!pl) join(conn, msg.name, now);
     return;
   }
+  if (msg.t === 'tour') {
+    if (!pl) onTour(conn, msg.d);
+    return;
+  }
   if (!pl) return;
   switch (msg.t) {
     case 'm': return onMove(pl, msg.d, now);
@@ -576,6 +598,16 @@ function onGeyser(pl, i, now) {
   broadcast({ t: 'geyser', i, until: geyserRest[i], by: pl.id });
 }
 
+function onTour(conn, d) {
+  if (d === undefined) {
+    conn.tour = null;
+    return;
+  }
+  if (!Array.isArray(d) || d.length !== 3 || !d.every((v) => Number.isFinite(v))) return;
+  const p = unit(d);
+  if (p) conn.tour = p.map(r4);
+}
+
 function cleanName(name) {
   if (typeof name !== 'string') return 'Wanderer';
   const printable = name.replace(/[\p{C}\p{Zl}\p{Zp}<>&"']/gu, '').trim();
@@ -595,6 +627,7 @@ function uniqueName(name) {
 function join(conn, name, now) {
   const pl = addPlayer(uniqueName(cleanName(name)), conn, now);
   conn.player = pl;
+  conn.tour = null;
   rebalanceBots();
   send(conn, { t: 'you', id: pl.id, p: pl.p.map(r4) });
   sendMe(pl, now);
@@ -605,7 +638,15 @@ function onMove(pl, d, now) {
   if (pl.dead || !Array.isArray(d) || d.length !== 8 || !d.every((v) => Number.isFinite(v))) return;
   const p = unit([d[0], d[1], d[2]]);
   const f = p && tangent(p, [d[3], d[4], d[5]]);
-  if (!f || dist(p, pl.p) > (pl.piloting === 'moon' ? MOVE_LIMIT * ASCEND.speed : pl.piloting ? PILOT_MOVE_LIMIT : now < pl.dashUntil ? DASH_MOVE_LIMIT : MOVE_LIMIT) && !zipping(pl, p, now)) return;
+  if (!f) return;
+  const limit = pl.piloting === 'moon' ? MOVE_LIMIT * ASCEND.speed : pl.piloting ? PILOT_MOVE_LIMIT : now < pl.dashUntil ? DASH_MOVE_LIMIT : MOVE_LIMIT;
+  const gap = dist(p, pl.p);
+  pl.stride = Math.min(limit * MOVE_BURST, pl.stride + ((now - pl.strideAt) / 1000) * limit * MOVE_HZ);
+  pl.strideAt = now;
+  if (!zipping(pl, p, now)) {
+    if (gap > limit || gap > pl.stride) return snapBack(pl, now);
+    pl.stride -= gap;
+  }
   pl.p = p;
   pl.f = f;
   pl.y = Math.min(MAX_JUMP, Math.max(MIN_JUMP, d[6]));
@@ -624,6 +665,12 @@ function onMove(pl, d, now) {
     pl.airborne = false;
     stomp(pl, now);
   }
+}
+
+function snapBack(pl, now) {
+  if (now < pl.snapAt) return;
+  pl.snapAt = now + SNAP_MS;
+  send(pl.conn, { t: 'pos', p: pl.p.map(r4) });
 }
 
 const zipping = (pl, p, now) => now < pl.zipUntil && dist(p, pl.zip.to) <= dist(pl.zip.from, pl.zip.to) + MOVE_LIMIT;
@@ -652,6 +699,7 @@ const critterView = (c) => [c.id, c.ti, r4(c.p[0]), r4(c.p[1]), r4(c.p[2]), r4(c
 const bossView = () => boss && [boss.state, r4(boss.p[0]), r4(boss.p[1]), r4(boss.p[2]), Math.ceil(boss.hp), boss.maxHp, boss.pilot];
 const shipView = () => ship && [ship.state, r4(ship.p[0]), r4(ship.p[1]), r4(ship.p[2]), ship.pilot, Math.ceil(ship.fuel)];
 const zoneView = ({ id, p, r, until, kind }) => ({ id, p, r, until, kind });
+const rockView = ({ id, p, at, kind }) => ({ id, p: p.map(r4), at, big: kind === 'big' ? 1 : undefined, fire: kind === 'fire' ? 1 : undefined });
 
 function roster() {
   return [...players.values()].map((pl) => {
@@ -659,6 +707,8 @@ function roster() {
     return { id, name, hue, level, score, maxHp, cls, size: r3(sizeFor(pl)), stars };
   });
 }
+
+const flight = (k, id, left, now) => ({ k, name: players.get(id)?.name, until: Math.round(now + left * 1000) });
 
 function helloMessage() {
   const now = clock.now();
@@ -673,7 +723,9 @@ function helloMessage() {
     boss: bossView(),
     zones: [...zones.values()].map(zoneView),
     geysers: geyserRest,
+    rocks: falling.map(rockView),
     ev: timed && { k: timed.k, id: timed.target, name: timed.name, p: timed.p, until: Math.round(now + timed.left * 1000) },
+    flights: [ship?.pilot && flight('ship', ship.pilot, ship.fuel, now), boss?.pilot && flight('ascend', boss.pilot, boss.left, now)].filter(Boolean),
   };
 }
 
@@ -720,7 +772,9 @@ function snapshot(now) {
     p.push([pl.id, r4(pl.p[0]), r4(pl.p[1]), r4(pl.p[2]), r4(pl.f[0]), r4(pl.f[1]), r4(pl.f[2]), r4(pl.y), pl.mv, Math.ceil(pl.hp), flags]);
   }
   for (const critter of critters.values()) c.push(critterView(critter));
-  return { t: 's', now, p, c, b: bossView(), ship: shipView(), sea };
+  const v = [];
+  for (const conn of conns) if (conn.tour) v.push([conn.visitor, ...conn.tour]);
+  return { t: 's', now, p, c, v, b: bossView(), ship: shipView(), sea };
 }
 
 function farFromPlayers(points, self) {
@@ -737,19 +791,24 @@ function farFromPlayers(points, self) {
   return best.slice();
 }
 
-function spawnGap(p, self) {
+function spawnGap(p, self, floor = 0) {
   let gap = Infinity;
   for (const critter of critters.values()) {
     if (critter.owner !== self.id && (critter.def.touch > 0 || critter.def.shoot)) gap = Math.min(gap, dist(p, critter.p));
+    if (gap < floor) return gap;
   }
-  for (const other of players.values()) if (other !== self && !other.dead) gap = Math.min(gap, dist(p, other.p));
+  for (const other of players.values()) {
+    if (other !== self && !other.dead) gap = Math.min(gap, dist(p, other.p));
+    if (gap < floor) return gap;
+  }
   return gap;
 }
 
 function spawnPointFor(self) {
+  const safe = spawnPoints.filter((p) => spawnGap(p, self, SPAWN_CLEARANCE) >= SPAWN_CLEARANCE);
+  if (safe.length) return farFromPlayers(safe, self);
   const gaps = spawnPoints.map((p) => spawnGap(p, self));
-  const safe = spawnPoints.filter((p, i) => gaps[i] >= SPAWN_CLEARANCE);
-  return safe.length ? farFromPlayers(safe, self) : spawnPoints[gaps.indexOf(Math.max(...gaps))].slice();
+  return spawnPoints[gaps.indexOf(Math.max(...gaps))].slice();
 }
 
 function place(pl, now) {
@@ -784,7 +843,7 @@ function addPlayer(name, conn, now) {
     fireAt: 0, firedAt: 0, heat: 0, volleys: 0, lastHurt: -Infinity, lastStomp: -Infinity,
     zip: null, zipUntil: 0, stasisUntil: 0, chilled: false, dashUntil: 0, actAt: 0, warpAt: 0,
     stars: 0, drones: [], burn: null, slowBy: 0, slowUntil: 0, shieldUntil: 0, dashing: false, vel: [0, 0, 0], was: null, frozen: false, dealt: 0, kos: 0, at10: 0, at20: 0, under: false, diveOk: false, diveAt: 0, surfacedAt: -Infinity, piloting: false,
-    meDirty: false, hpDirty: false, meAt: 0,
+    meDirty: false, hpDirty: false, meAt: 0, stride: MOVE_LIMIT, strideAt: now, snapAt: 0,
   };
   place(pl, now);
   players.set(pl.id, pl);
@@ -862,7 +921,7 @@ function evolve(pl, cls) {
 
 function gainXp(pl, base, kind, name) {
   if (pl.dead || pl.frozen) return;
-  const n = Math.round(kind === 'kill' ? base : base * XP_SCALE * pl.stats.xpGain * (eclipsed() ? EVENTS.eclipse.xp : 1));
+  const n = Math.round(kind === 'kill' || kind === 'assist' ? base : base * XP_SCALE * pl.stats.xpGain * (eclipsed() ? EVENTS.eclipse.xp : 1));
   if (n <= 0) return;
   pl.score += Math.round(n * reignBoost(pl));
   bump(tally.xp, pl.cls, n);
@@ -984,7 +1043,7 @@ function kill(victim, source, now) {
   }
   for (const [id, n] of shares) {
     const hitter = players.get(id);
-    if (hitter) gainXp(hitter, (pot * n) / total, 'kill', victim.name);
+    if (hitter) gainXp(hitter, (pot * n) / total, id === source.id ? 'kill' : 'assist', victim.name);
   }
   victim.score = Math.floor(victim.score * DEATH_SCORE_KEEP);
   if (victim.id === reign.id) endReign();
@@ -1133,7 +1192,7 @@ function act(pl, now, at) {
 }
 
 function warp(pl, now) {
-  if (pl.dead || now < pl.warpAt) return;
+  if (pl.dead || pl.piloting || now < pl.warpAt) return;
   const i = lm.holes.findIndex((hole) => dist(pl.p, hole) <= HOLE_REACH);
   if (i < 0) return;
   const exit = lm.holes[1 - i], dir = tangent(exit, pl.f);
@@ -1171,7 +1230,7 @@ function detonate(pod, owner, now) {
   }
   if (boss && boss.state === 2 && dist(pod.p, boss.p) <= radius + EVENTS.moon.radius) hurtBoss(damage, owner, now);
   for (const pl of players.values()) {
-    if (pl.y >= SHELL_CEILING || dist(pod.p, pl.p) > radius) continue;
+    if (pl === owner || pl.y >= SHELL_CEILING || dist(pod.p, pl.p) > radius) continue;
     hurtPlayer(pl, damage, owner, now);
   }
 }
@@ -1295,6 +1354,7 @@ function shove(target, push, n) {
   const to = advance(target.p, dir, n / R);
   if (!onLand(to)) return;
   target.p = to;
+  if (target.def) crittersMoved = true;
   if (target.was) target.was = to;
 }
 
@@ -1364,7 +1424,7 @@ function strike(shot, target, pos, travelled, owner, now) {
     burst(shot, target, impact, travelled);
   }
   if (shot.blast > 0) {
-    broadcast({ t: 'boom', p: impact.map(r4), r: shot.blast });
+    broadcast({ t: 'popcorn', p: impact.map(r4), r: shot.blast });
     blast(impact, shot.blast, shot.damage * ABILITY.blast.damage, owner, now, 0, target);
   }
   if (shot.pierce === 0) {
@@ -1411,11 +1471,22 @@ function firstHit(shot, owner, from, to, now) {
     if (d >= 0 && (!hit || d < hit.d)) hit = { d, target, kind };
   };
   if (shot.owner > 0) {
-    for (const node of nodeGrid[cellOf(shotPosition(shot.p0, shot.d, (from + to) / 2, [0, 0, 0]))]) {
+    const mid = shotPosition(shot.p0, shot.d, (from + to) / 2, [0, 0, 0]), pad = shot.r + (to - from) / 2;
+    if (pad > nodeReach) {
+      nodeReach = pad + 0.1;
+      nodeGrid = buildNodeGrid(nodeReach);
+    }
+    for (const node of nodeGrid[cellOf(mid)]) {
       if (node.hp > 0 && unseen(shot, node)) consider(firstTouch(shot, from, to, node.p, shot.r + node.def.radius, 0, node.top), node, 'node');
     }
-    for (const critter of critters.values()) {
-      if (critter.owner !== shot.owner && unseen(shot, critter)) consider(firstTouch(shot, from, to, critter.p, shot.r + critter.def.radius, 0, critter.def.height), critter, 'critter');
+    if (pad > critterReach) {
+      critterReach = pad + 0.1;
+      crittersMoved = true;
+    }
+    if (crittersMoved) gridCritters();
+    for (const critter of critterGrid[cellOf(mid, CRITTER_N)]) {
+      if (critters.get(critter.id) !== critter || critter.owner === shot.owner || !unseen(shot, critter)) continue;
+      consider(firstTouch(shot, from, to, critter.p, shot.r + critter.def.radius, 0, critter.def.height), critter, 'critter');
     }
     if (boss && boss.state === 2 && boss.pilot !== shot.owner && unseen(shot, boss)) {
       consider(firstTouch(shot, from, to, boss.p, shot.r + EVENTS.moon.radius, 0, 2 * EVENTS.moon.radius + 3), boss, 'boss');
@@ -1560,6 +1631,7 @@ function stasisTick(now) {
 }
 
 function sweepShots(now) {
+  crittersMoved = true;
   stasisTick(now);
   cancelShots(now);
   for (const shot of shots.values()) {
@@ -1637,6 +1709,7 @@ function spawnCritter(type, p, extra) {
     ...extra,
   };
   critters.set(critter.id, critter);
+  crittersMoved = true;
   return critter;
 }
 
@@ -2009,7 +2082,7 @@ function rockSpec(kind) {
 function dropRock(p, warn, kind, now) {
   const rock = { id: nextMeteorId++, p: unit(p.map(r4)), at: now + warn * 1000, kind, r: rockSpec(kind).r };
   falling.push(rock);
-  broadcast({ t: 'met', id: rock.id, p: rock.p.map(r4), at: rock.at, big: kind === 'big' ? 1 : undefined, fire: kind === 'fire' ? 1 : undefined });
+  broadcast({ t: 'met', ...rockView(rock) });
 }
 
 function meteorImpact(rock, now) {
@@ -2388,7 +2461,7 @@ function ascend(pl, now) {
   if (!canAscend(pl)) return;
   const maxHp = ASCEND.hp + ASCEND.hpPerPlayer * (players.size - 1);
   boss = {
-    state: 2, p: pl.p, dir: pl.f, hp: maxHp, maxHp, left: ASCEND.duration, pilot: pl.id, hunt: 0,
+    state: 2, p: pl.p, dir: pl.f, hp: maxHp, maxHp, left: ASCEND.duration, pilot: pl.id, name: pl.name, hunt: 0,
     ringIn: 0, spawnIn: 0, ringAt: now + ASCEND.ringEvery * 1000, hits: new Map(), walker: newWalker(),
   };
   Object.assign(pl, { piloting: 'moon', fireAt: 0, actAt: 0, meDirty: true });
@@ -2396,12 +2469,12 @@ function ascend(pl, now) {
 }
 
 function descend(now, survived) {
-  const { hits, maxHp } = boss, pilot = players.get(boss.pilot);
+  const { hits, maxHp, name } = boss, pilot = players.get(boss.pilot);
   boss = null;
   moonFreeAt = now + ASCEND.cooldown * 1000;
   const present = [...hits].map(([id, dealt]) => ({ pl: players.get(id), dealt })).filter((entry) => entry.pl);
   const top = present.reduce((best, entry) => (best && best.dealt >= entry.dealt ? best : entry), null);
-  broadcast({ t: 'ev', k: 'descend', name: pilot ? pilot.name : null, byName: top ? top.pl.name : null, survived: survived ? 1 : undefined });
+  broadcast({ t: 'ev', k: 'descend', name, byName: top ? top.pl.name : null, survived: survived ? 1 : undefined });
   if (top) top.pl.pending.unshift(true);
   for (const { pl, dealt } of present) gainXp(pl, (ASCEND.xp * dealt) / maxHp, 'boss');
   if (top) openOffer(top.pl);
@@ -2626,7 +2699,19 @@ function rebalanceBots() {
   const bots = [...players.values()].filter((pl) => pl.bot).sort((a, b) => a.score - b.score);
   const want = Math.min(MAX_BOTS, Math.max(0, POPULATION - (players.size - bots.length)));
   for (let i = bots.length; i < want; i++) addBot(clock.now());
-  for (let i = 0; i < bots.length - want; i++) players.delete(bots[i].id);
+  for (let i = 0; i < bots.length - want; i++) removePlayer(bots[i]);
+}
+
+function removePlayer(pl) {
+  players.delete(pl.id);
+  if (!timed || timed.target !== pl.id) return;
+  const heir = timed.k === 'potato' && pickOne([...players.values()].filter((other) => !other.dead && !other.piloting));
+  if (!heir) {
+    timed.left = 0;
+    return;
+  }
+  Object.assign(timed, { target: heir.id, name: heir.name });
+  broadcast({ t: 'potato', id: heir.id, name: heir.name });
 }
 
 function botFoe(bot, now) {
@@ -2729,13 +2814,21 @@ function leadPoint(bot, target, speed) {
 }
 
 function coverBetween(from, line, gap, r) {
-  for (const node of nodes) {
-    if (node.hp <= 0) continue;
-    const wx = node.p[0] - from[0], wy = node.p[1] - from[1], wz = node.p[2] - from[2];
-    const along = (wx * line[0] + wy * line[1] + wz * line[2]) * R;
-    if (along < SHOT_LEAD || along > gap - 1) continue;
-    const up = (wx * from[0] + wy * from[1] + wz * from[2]) * R, reach = node.def.radius + r;
-    if ((wx * wx + wy * wy + wz * wz) * R * R - along * along - up * up < reach * reach) return true;
+  if (r > coverReach) {
+    coverReach = Math.max(GRID_REACH, r + 0.1);
+    coverGrid = buildNodeGrid(coverReach + COVER_STEP / 2);
+  }
+  const stamp = ++coverStamp, end = R * Math.asin(Math.min(1, gap / R));
+  for (let s = 0; s < end + COVER_STEP; s += COVER_STEP) {
+    for (const node of coverGrid[cellOf(advance(from, line, s / R))]) {
+      if (node.coverStamp === stamp || node.hp <= 0) continue;
+      node.coverStamp = stamp;
+      const wx = node.p[0] - from[0], wy = node.p[1] - from[1], wz = node.p[2] - from[2];
+      const along = (wx * line[0] + wy * line[1] + wz * line[2]) * R;
+      if (along < SHOT_LEAD || along > gap - 1) continue;
+      const up = (wx * from[0] + wy * from[1] + wz * from[2]) * R, reach = node.def.radius + r;
+      if ((wx * wx + wy * wy + wz * wz) * R * R - along * along - up * up < reach * reach) return true;
+    }
   }
   return false;
 }

@@ -629,18 +629,18 @@ function crownSpire() {
   ]);
 }
 
-function ship() {
+function ship(trim = '#e8483f') {
   return merge([
     prism(0.9, 0.7, 0.2, 12, '#4a5260', [0, 0.62, 0]),
     prism(2.5, 1.2, 0.5, 16, '#f6ecd4', [0, 0.95, 0]),
-    prism(2.54, 2.54, 0.12, 16, '#e8483f', [0, 1.2, 0]),
+    prism(2.54, 2.54, 0.12, 16, trim, [0, 1.2, 0]),
     prism(1.5, 2.5, 0.45, 16, '#fbf4e2', [0, 1.425, 0]),
-    prism(1.2, 1.28, 0.14, 16, '#e8483f', [0, 1.68, 0]),
+    prism(1.2, 1.28, 0.14, 16, trim, [0, 1.68, 0]),
     ball(1, '#9fe8ff', [0, 1.62, 0], [1.1, 0.96, 1.1]),
     ...around(10, (a) => ball(0.17, glow('#ffe27a', 1.6), [Math.sin(a) * 2.05, 1.41, Math.cos(a) * 2.05])),
     ...around(3, (a) => [
       prism(0.07, 0.07, 1.05, 6, '#4a5260', [Math.sin(a) * 1.62, 0.42, Math.cos(a) * 1.62], [-0.62, a, 0, 'YXZ']),
-      prism(0.2, 0.26, 0.08, 8, '#e8483f', [Math.sin(a) * 1.93, 0.04, Math.cos(a) * 1.93]),
+      prism(0.2, 0.26, 0.08, 8, trim, [Math.sin(a) * 1.93, 0.04, Math.cos(a) * 1.93]),
     ]).flat(),
   ]);
 }
@@ -694,6 +694,7 @@ export function buildPlaceGeometries() {
     springRocks: springRocks(),
     crownSpire: crownSpire(),
     ship: ship(),
+    tour: ship('#8a5cff'),
     pod: pod(),
     flag: flag(),
   };

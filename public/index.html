@@ -160,6 +160,8 @@
         <p class="status"><i class="status__dot"></i><span id="status"></span></p>
       </form>
 
+      <button id="tour" class="tour" type="button"><i class="ship"></i>Take a tour</button>
+
       <p class="touch-help panel">Left stick moves. Right stick aims and fires.</p>
       <ul class="keys panel">
         <li>
@@ -186,12 +188,14 @@
           <span class="keys__caps"><kbd class="wide">Shift</kbd><em>or</em><i class="mouse mouse--right"></i></span>
           <span class="keys__what">Ability <small>your class power</small></span>
         </li>
-        <li class="keys__last">
-          <span class="keys__caps"><kbd>1</kbd><em>to</em><kbd>5</kbd></span>
-          <span class="keys__what">Pick <small>an evolution or card</small></span>
-        </li>
       </ul>
     </div>
+  </div>
+
+  <div id="touring" class="touring panel">
+    <i class="ship"></i>
+    <p class="touring__text"><b>Taking the tour</b><span class="touring__keys">A D steer, W S speed, drag to look, scroll to zoom</span><span class="touring__touch">Drag to look around</span></p>
+    <button id="tour-leave" class="touring__leave" type="button">Menu<kbd>Esc</kbd></button>
   </div>
 
   <script type="module" src="/main.js"></script>
