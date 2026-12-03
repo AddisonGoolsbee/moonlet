@@ -31,6 +31,7 @@ const TEST_CLASS = process.env.TEST_CLASS;
 const MAX_CONNS = 40;
 const MAX_PAYLOAD = 16 * 1024;
 const MAX_MESSAGES_PER_S = 80;
+const MESSAGE_BURST_S = 10;
 const MAX_BACKLOG = 1024 * 1024;
 const PING_MS = 15000;
 const SILENT_MS = 40000;
@@ -457,7 +458,7 @@ function onUpgrade(req, socket, head) {
   const now = performance.now();
   const conn = {
     socket, buf: EMPTY, parts: null, partsSize: 0, player: null,
-    lastSeen: now, lastPing: now, windowStart: now, windowCount: 0,
+    lastSeen: now, lastPing: now, allowance: MAX_MESSAGES_PER_S * MESSAGE_BURST_S, allowedAt: now,
   };
   conns.add(conn);
   socket.on('data', (chunk) => onData(conn, chunk));
@@ -503,11 +504,9 @@ function closeConn(conn, code) {
 }
 
 function overRate(conn, now) {
-  if (now - conn.windowStart >= 1000) {
-    conn.windowStart = now;
-    conn.windowCount = 0;
-  }
-  return ++conn.windowCount > MAX_MESSAGES_PER_S;
+  conn.allowance = Math.min(MAX_MESSAGES_PER_S * MESSAGE_BURST_S, conn.allowance + ((now - conn.allowedAt) / 1000) * MAX_MESSAGES_PER_S);
+  conn.allowedAt = now;
+  return --conn.allowance < 0;
 }
 
 function onData(conn, chunk) {
