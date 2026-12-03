@@ -1,18 +1,15 @@
 #!/usr/bin/env node
-import { spawn } from 'node:child_process';
+// Needs Playwright's headless Chromium once: npx playwright-core install chromium-headless-shell
 import fs from 'node:fs';
 import net from 'node:net';
-import os from 'node:os';
 import path from 'node:path';
+import { chromium } from 'playwright-core';
 
-const CHROME = path.join(os.homedir(), 'packages/moonlet-browsers/chrome-headless-shell-linux64/chrome-headless-shell');
 const KEYS = {
-  W: ['KeyW', 'w', 87], A: ['KeyA', 'a', 65], S: ['KeyS', 's', 83], D: ['KeyD', 'd', 68],
-  Q: ['KeyQ', 'q', 81], E: ['KeyE', 'e', 69], F: ['KeyF', 'f', 70], R: ['KeyR', 'r', 82],
-  1: ['Digit1', '1', 49], 2: ['Digit2', '2', 50], 3: ['Digit3', '3', 51], 4: ['Digit4', '4', 52], 5: ['Digit5', '5', 53],
-  SHIFT: ['ShiftLeft', 'Shift', 16],
-  SPACE: ['Space', ' ', 32], ENTER: ['Enter', 'Enter', 13], ESC: ['Escape', 'Escape', 27], BACKSPACE: ['Backspace', 'Backspace', 8],
-  LEFT: ['ArrowLeft', 'ArrowLeft', 37], UP: ['ArrowUp', 'ArrowUp', 38], RIGHT: ['ArrowRight', 'ArrowRight', 39], DOWN: ['ArrowDown', 'ArrowDown', 40],
+  ...Object.fromEntries([...'WASDQEFR'].map((k) => [k, `Key${k}`])),
+  ...Object.fromEntries([...'12345'].map((k) => [k, `Digit${k}`])),
+  SHIFT: 'Shift', SPACE: 'Space', ENTER: 'Enter', ESC: 'Escape', BACKSPACE: 'Backspace',
+  LEFT: 'ArrowLeft', UP: 'ArrowUp', RIGHT: 'ArrowRight', DOWN: 'ArrowDown',
 };
 const USAGE = `commands:
   shot                      screenshot only
@@ -37,60 +34,16 @@ async function start() {
   const sock = path.join(dir, 'ctl.sock');
   fs.rmSync(sock, { force: true });
 
-  const chrome = spawn(CHROME, [
-    '--headless', '--remote-debugging-port=0', `--user-data-dir=${path.join(dir, 'profile')}`, '--window-size=1100,680',
-    '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--hide-scrollbars', '--mute-audio', 'about:blank',
-  ], { stdio: ['ignore', 'ignore', 'pipe'] });
-  const port = await new Promise((resolve, reject) => {
-    let buf = '';
-    chrome.stderr.on('data', (d) => {
-      buf += d;
-      const m = buf.match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//);
-      if (m) resolve(Number(m[1]));
-    });
-    chrome.on('exit', () => reject(new Error('chrome exited before opening its debugging port')));
-  });
-  const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-  const ws = new WebSocket(targets.find((t) => t.type === 'page').webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => {
-    ws.onopen = resolve;
-    ws.onerror = reject;
-  });
-  let nextId = 0;
-  const pending = new Map();
-  ws.onmessage = (e) => {
-    const m = JSON.parse(e.data);
-    const p = pending.get(m.id);
-    if (!p) return;
-    pending.delete(m.id);
-    if (m.error) p.reject(new Error(m.error.message));
-    else p.resolve(m.result);
-  };
-  const cdp = (method, params = {}) => new Promise((resolve, reject) => {
-    const id = ++nextId;
-    pending.set(id, { resolve, reject });
-    ws.send(JSON.stringify({ id, method, params }));
-  });
-
-  await cdp('Page.enable');
-  await cdp('Page.navigate', { url });
+  const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--mute-audio'] });
+  const page = await browser.newPage({ viewport: { width: 1100, height: 680 } });
+  await page.goto(url);
   await sleep(3000);
 
   let shotCount = 0;
   const shot = async () => {
-    const { data } = await cdp('Page.captureScreenshot', { format: 'jpeg', quality: 72 });
     const file = path.join(dir, 'shots', `${String(++shotCount).padStart(4, '0')}.jpg`);
-    fs.writeFileSync(file, Buffer.from(data, 'base64'));
+    await page.screenshot({ path: file, type: 'jpeg', quality: 72 });
     return file;
-  };
-  const key = (type, name) => {
-    const [code, k, vk] = KEYS[name];
-    const down = type === 'down';
-    const enter = down && name === 'ENTER';
-    return cdp('Input.dispatchKeyEvent', {
-      type: down ? (enter ? 'keyDown' : 'rawKeyDown') : 'keyUp',
-      code, key: k, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, ...(enter ? { text: '\r' } : {}),
-    });
   };
   const parseKeys = (text) => {
     const names = text.toUpperCase().split('+');
@@ -102,13 +55,11 @@ async function start() {
     async shot() {},
     async type(text) {
       if (!text) throw new Error('type needs TEXT');
-      await cdp('Input.insertText', { text: text.slice(0, 40) });
+      await page.keyboard.insertText(text.slice(0, 40));
     },
     async press(name) {
       const [k] = parseKeys(name || '');
-      await key('down', k);
-      await sleep(60);
-      await key('up', k);
+      await page.keyboard.press(KEYS[k], { delay: 60 });
       await sleep(250);
     },
     async hold(...steps) {
@@ -120,25 +71,26 @@ async function start() {
         return [parseKeys(k), n];
       });
       for (const [names, ms] of plan) {
-        for (const n of names) await key('down', n);
+        for (const n of names) await page.keyboard.down(KEYS[n]);
         await sleep(ms);
-        for (const n of names) await key('up', n);
+        for (const n of names) await page.keyboard.up(KEYS[n]);
       }
     },
     async click(x, y, ms, button) {
-      const pos = { x: Number(x), y: Number(y), button: button === 'right' || ms === 'right' ? 'right' : 'left', clickCount: 1 };
-      if (!Number.isFinite(pos.x) || !Number.isFinite(pos.y)) throw new Error('click needs X Y');
-      await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', ...pos });
+      const px = Number(x), py = Number(y), opts = { button: button === 'right' || ms === 'right' ? 'right' : 'left' };
+      if (!Number.isFinite(px) || !Number.isFinite(py)) throw new Error('click needs X Y');
+      await page.mouse.move(px, py);
+      await page.mouse.down(opts);
       await sleep(Math.min(Number(ms) > 0 ? Number(ms) : 60, 5000));
-      await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', ...pos });
+      await page.mouse.up(opts);
       await sleep(250);
     },
     async wait(ms) {
       await sleep(Math.min(Number(ms) > 0 ? Number(ms) : 1000, 10000));
     },
     async fps() {
-      const r = await cdp('Runtime.evaluate', { awaitPromise: true, returnByValue: true, expression: 'new Promise(r => { let n = 0; const t = performance.now(); const f = () => { n++; performance.now() - t < 2000 ? requestAnimationFrame(f) : r(n / 2); }; requestAnimationFrame(f); })' });
-      return { fps: r.result.value };
+      const fps = await page.evaluate(() => new Promise((r) => { let n = 0; const t = performance.now(); const f = () => { n++; performance.now() - t < 2000 ? requestAnimationFrame(f) : r(n / 2); }; requestAnimationFrame(f); }));
+      return { fps };
     },
   };
 
@@ -166,7 +118,7 @@ async function start() {
         }
         conn.end(JSON.stringify(reply) + '\n');
         if (name === 'quit') {
-          chrome.kill();
+          await browser.close();
           server.close();
           fs.rmSync(sock, { force: true });
           process.exit(0);
@@ -174,7 +126,7 @@ async function start() {
       });
     });
   });
-  chrome.on('exit', () => process.exit(1));
+  browser.on('disconnected', () => process.exit(1));
   server.listen(sock, () => console.log(`ready: browser on ${url}, control socket ${sock}`));
 }
 
