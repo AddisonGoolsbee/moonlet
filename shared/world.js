@@ -1,6 +1,7 @@
+import alea from 'alea';
+import { createNoise3D } from 'simplex-noise';
 export let R = 54;
 export const SEA_FLOOR = -1.6;
-export const BASE_LIFT = 0.9;
 export const TICK_MS = 50;
 export const SHOT_ALT = 1.0;
 export const JUMP_DODGE = 1.1;
@@ -257,33 +258,10 @@ export function mulberry32(a) {
   };
 }
 
-function hash3(x, y, z, seed) {
-  let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(z, 1540483477) ^ Math.imul(seed, 1274126177);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  h ^= h >>> 16;
-  return (h >>> 0) / 4294967296;
-}
-
-function valueNoise(x, y, z, seed) {
-  const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
-  let fx = x - xi, fy = y - yi, fz = z - zi;
-  fx = fx * fx * (3 - 2 * fx);
-  fy = fy * fy * (3 - 2 * fy);
-  fz = fz * fz * (3 - 2 * fz);
-  const c000 = hash3(xi, yi, zi, seed), c100 = hash3(xi + 1, yi, zi, seed);
-  const c010 = hash3(xi, yi + 1, zi, seed), c110 = hash3(xi + 1, yi + 1, zi, seed);
-  const c001 = hash3(xi, yi, zi + 1, seed), c101 = hash3(xi + 1, yi, zi + 1, seed);
-  const c011 = hash3(xi, yi + 1, zi + 1, seed), c111 = hash3(xi + 1, yi + 1, zi + 1, seed);
-  const x00 = c000 + (c100 - c000) * fx, x10 = c010 + (c110 - c010) * fx;
-  const x01 = c001 + (c101 - c001) * fx, x11 = c011 + (c111 - c011) * fx;
-  const y0 = x00 + (x10 - x00) * fy, y1 = x01 + (x11 - x01) * fy;
-  return y0 + (y1 - y0) * fz;
-}
-
-function fbm(x, y, z, seed, octaves) {
+function fbm(noise, x, y, z, octaves) {
   let sum = 0, amp = 1, norm = 0;
   for (let i = 0; i < octaves; i++) {
-    sum += amp * (valueNoise(x, y, z, seed + i * 17) * 2 - 1);
+    sum += amp * noise(x, y, z);
     norm += amp;
     amp *= 0.5;
     x *= 2; y *= 2; z *= 2;
@@ -315,35 +293,202 @@ function ringPoint(center, radius, angle) {
   return [0, 1, 2].map((i) => center[i] * c + (u[i] * ca + v[i] * sa) * s);
 }
 
-const terrain = { water: null, density: 1 };
+const config = { water: 0.3, density: 1 };
 
 export function configureWorld({ size, water, resources, day }) {
   R = 54 * size;
   DAY_SECONDS = 60 * day;
-  terrain.water = water / 100;
-  terrain.density = size * size * resources;
+  config.water = water / 100;
+  config.density = size * size * resources;
 }
 
-function seaLift(seed) {
-  if (terrain.water === null) return BASE_LIFT;
-  const rng = mulberry32(seed * 31 + 7), samples = [];
-  for (let i = 0; i < 4000; i++) {
-    const y = rng() * 2 - 1, phi = rng() * Math.PI * 2, s = Math.sqrt(1 - y * y);
-    samples.push(fbm(s * Math.cos(phi) * 2.3, y * 2.3, s * Math.sin(phi) * 2.3, seed, 4));
+const WATER = {
+  seas: { count: 4, radius: [12, 30], spacing: 0.8, warp: 0.4, freq: 1.6, shore: 10, depth: 9 },
+  lakes: { count: 3, radius: [8, 13], warp: 0.35, freq: 4, shore: 6, depth: 6 },
+  lagoons: { count: 5, length: [18, 32], width: [3, 4.5], bar: [1.2, 2.4], shore: 5, depth: 4 },
+  rivers: { count: 6, step: 1.6, width: [2.2, 4.6], source: [26, 50], swing: 0.8, wave: 20, drift: 0.4, spacing: 9, steps: 160, shore: 5, depth: 4 },
+};
+
+function unitFrom(rng) {
+  const y = rng() * 2 - 1, phi = rng() * Math.PI * 2, s = Math.sqrt(1 - y * y);
+  return [s * Math.cos(phi), y, s * Math.sin(phi)];
+}
+
+const geodesic = (a, b) => Math.acos(Math.min(1, Math.max(-1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]))) * R;
+const rise = (t) => 1 - (1 - Math.min(1, t)) ** 2;
+const softplus = (x) => (x > 8 ? x : Math.log1p(Math.exp(x)));
+const between = (rng, [lo, hi]) => lo + rng() * (hi - lo);
+const normalize = (v) => {
+  const l = Math.hypot(v[0], v[1], v[2]);
+  return [v[0] / l, v[1] / l, v[2] / l];
+};
+const tangent = (v, p) => {
+  const d = v[0] * p[0] + v[1] * p[1] + v[2] * p[2];
+  return normalize([v[0] - p[0] * d, v[1] - p[1] * d, v[2] - p[2] * d]);
+};
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const move = (p, dir, units) => normalize([0, 1, 2].map((j) => p[j] + (dir[j] * units) / R));
+
+function segmentGap(p, a, b) {
+  const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], ap = [p[0] - a[0], p[1] - a[1], p[2] - a[2]];
+  const t = Math.min(1, Math.max(0, (ap[0] * ab[0] + ap[1] * ab[1] + ap[2] * ab[2]) / (ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2])));
+  return [Math.hypot(ap[0] - ab[0] * t, ap[1] - ab[1] * t, ap[2] - ab[2] * t) * R, t];
+}
+
+function channel(path, widths, { shore, depth }) {
+  const mid = normalize(path.reduce((acc, q) => [acc[0] + q[0], acc[1] + q[1], acc[2] + q[2]], [0, 0, 0]));
+  const reach = Math.max(...path.map((q) => geodesic(q, mid))) + Math.max(...widths) + shore;
+  return { path, widths, mid, reach, shore, depth };
+}
+
+const SAMPLES = Array.from({ length: 1500 }, (_, i) => {
+  const y = 1 - (2 * (i + 0.5)) / 1500, s = Math.sqrt(1 - y * y), a = i * Math.PI * (3 - Math.sqrt(5));
+  return [s * Math.cos(a), y, s * Math.sin(a)];
+});
+const coverage = (wet) => SAMPLES.filter((p) => wet(p)).length / SAMPLES.length;
+
+function makeWater(seed, keepOut) {
+  if (config.water === 0) return () => ({ dry: 1, wet: 0, edge: Infinity });
+  let extras = 0.3 * config.water, built = null;
+  for (let pass = 0; pass < 2; pass++) {
+    built = buildWater(seed, keepOut, config.water - extras);
+    extras = built.total - built.seas;
   }
-  samples.sort((a, b) => a - b);
-  return -7 * samples[Math.min(samples.length - 1, Math.floor(terrain.water * samples.length))];
+  return built.water;
+}
+
+function buildWater(seed, keepOut, seaShare) {
+  const rng = mulberry32(seed * 104729 + 7), warpNoise = createNoise3D(alea(seed + 202));
+  const blobs = [], channels = [];
+  const blobGap = (p, b) => {
+    const d = geodesic(p, b.p);
+    if (d < 0.01) return -b.r;
+    const v = tangent(p, b.p), q = [0, 1, 2].map((j) => (b.p[j] + (v[j] * b.r) / R) * b.freq);
+    return d - b.r * (1 + b.warp * fbm(warpNoise, q[0], q[1], q[2], 2));
+  };
+  const gapTo = (p, list) => Math.min(Infinity, ...list.map((b) => blobGap(p, b)));
+  const clear = (q, pad) => keepOut.every((k) => geodesic(q, k.p) >= k.r + pad);
+  const throwAt = (test) => {
+    for (let i = 0; i < 5000; i++) {
+      const p = unitFrom(rng);
+      if (test(p)) return p;
+    }
+    return null;
+  };
+
+  const { seas, lakes, lagoons, rivers } = WATER;
+  const amount = config.water / 0.3, many = (n) => Math.round(n * amount * (R / 54) ** 2);
+  const radii = Array.from({ length: seas.count + Math.round(Math.max(0, amount - 1) * 2) }, () => between(rng, seas.radius));
+  const capArea = (r) => 2 * Math.PI * R * R * (1 - Math.cos(r / R));
+  let k = 1;
+  for (let i = 0; i < 30; i++) k *= Math.sqrt((seaShare * 4 * Math.PI * R * R) / radii.reduce((sum, r) => sum + capArea(r * k), 0));
+  for (let r of radii.map((r) => r * k).sort((x, y) => y - x)) {
+    for (let p = null; !p; r *= 0.9) {
+      p = throwAt((q) => clear(q, r) && blobs.every((b) => geodesic(q, b.p) >= seas.spacing * (r + b.r)));
+      if (p) blobs.push({ p, r, ...seas });
+    }
+  }
+  const seaBlobs = blobs.slice(), seaGap = (p) => gapTo(p, seaBlobs), base = seaBlobs.map((b) => b.r);
+  let lo = 0.3, hi = 3;
+  for (let i = 0; i < 12; i++) {
+    const scale = (lo + hi) / 2;
+    seaBlobs.forEach((b, j) => (b.r = base[j] * scale));
+    if (coverage((p) => seaGap(p) < 0) < seaShare) lo = scale;
+    else hi = scale;
+  }
+  seaBlobs.forEach((b, j) => (b.r = (base[j] * (lo + hi)) / 2));
+  const seaCover = coverage((p) => seaGap(p) < 0);
+  for (let i = 0; i < many(lakes.count); i++) {
+    const r = between(rng, lakes.radius);
+    const p = throwAt((q) => clear(q, r * (1 + lakes.warp)) && gapTo(q, blobs) > r + 18);
+    if (p) blobs.push({ p, r, ...lakes });
+  }
+
+  for (let i = 0; i < many(lagoons.count); i++) {
+    const width = between(rng, lagoons.width), level = width + between(rng, lagoons.bar), half = between(rng, lagoons.length) / 2;
+    const start = throwAt((q) => clear(q, half + width) && Math.abs(seaGap(q) - level) < 0.5);
+    if (!start) continue;
+    const along = (q) => {
+      const g = [0, 1, 2].map((j) => {
+        const d = [0, 0, 0];
+        d[j] = 0.01;
+        return seaGap(normalize([q[0] + d[0], q[1] + d[1], q[2] + d[2]])) - seaGap(normalize([q[0] - d[0], q[1] - d[1], q[2] - d[2]]));
+      });
+      const down = tangent(g, q);
+      return [cross(q, down), down];
+    };
+    const walk = (sign) => {
+      const out = [];
+      let q = start;
+      for (let s = 0; s < half; s += 1.2) {
+        const [dir, down] = along(q);
+        q = move(q, dir.map((v) => v * sign), 1.2);
+        q = move(q, down, level - seaGap(q));
+        out.push(q);
+      }
+      return out;
+    };
+    const path = [...walk(-1).reverse(), start, ...walk(1)];
+    if (geodesic(path[0], path[path.length - 1]) < half || !path.every((q) => clear(q, width))) continue;
+    const widths = path.map((_, j) => 0.6 + width * Math.max(0, Math.sin((Math.PI * j) / (path.length - 1))) ** 0.7);
+    channels.push(channel(path, widths, lagoons));
+  }
+
+  const riverPaths = [];
+  for (let tries = 0; riverPaths.length < many(rivers.count) && tries < 60; tries++) {
+    let p = throwAt((q) => {
+      const g = seaGap(q);
+      return clear(q, rivers.width[1]) && g > rivers.source[0] && g < rivers.source[1];
+    });
+    if (!p) break;
+    const goal = seaBlobs.reduce((a, b) => (geodesic(p, b.p) - b.r < geodesic(p, a.p) - a.r ? b : a)).p;
+    let phase = rng() * 2 * Math.PI, drift = 0;
+    const path = [p];
+    for (let i = 0; i < rivers.steps && seaGap(p) > -1; i++) {
+      phase += ((2 * Math.PI * rivers.step) / rivers.wave) * (0.6 + 0.8 * rng());
+      drift = Math.max(-rivers.drift, Math.min(rivers.drift, drift + (rng() - 0.5) * 0.15));
+      const bend = rivers.swing * Math.sin(phase) + drift;
+      const to = tangent([goal[0] - p[0], goal[1] - p[1], goal[2] - p[2]], p), side = cross(p, to);
+      p = move(p, [0, 1, 2].map((j) => to[j] * Math.cos(bend) + side[j] * Math.sin(bend)), rivers.step);
+      if (!clear(p, rivers.width[1])) break;
+      path.push(p);
+    }
+    if (seaGap(p) > -1) continue;
+    const upstream = path.slice(0, Math.ceil(path.length * 0.75));
+    if (riverPaths.some((other) => upstream.some((q) => other.some((o) => geodesic(q, o) < rivers.spacing)))) continue;
+    riverPaths.push(path);
+    channels.push(channel(path, path.map((_, i) => rivers.width[0] + ((rivers.width[1] - rivers.width[0]) * i) / (path.length - 1)), rivers));
+  }
+
+  const water = (x, y, z) => {
+    const p = [x, y, z];
+    let dry = 1, wet = 0, edge = Infinity;
+    const add = (e, f) => {
+      edge = Math.min(edge, e);
+      if (e < 0) wet = Math.max(wet, rise(-e / f.depth));
+      else dry = Math.min(dry, rise(e / f.shore));
+    };
+    for (const b of blobs) if (geodesic(p, b.p) < b.r * (1 + b.warp) + b.shore) add(blobGap(p, b), b);
+    for (const c of channels) {
+      if (geodesic(p, c.mid) > c.reach) continue;
+      let e = Infinity;
+      for (let i = 1; i < c.path.length; i++) {
+        const [d, t] = segmentGap(p, c.path[i - 1], c.path[i]);
+        e = Math.min(e, d - (c.widths[i - 1] + (c.widths[i] - c.widths[i - 1]) * t));
+      }
+      add(e, c);
+    }
+    return { dry, wet, edge };
+  };
+  return { water, seas: seaCover, total: coverage((p) => water(p[0], p[1], p[2]).edge < 0) };
 }
 
 export function makeWorld(seed) {
-  const lift = seaLift(seed);
-  const base = (x, y, z) => fbm(x * 2.3, y * 2.3, z * 2.3, seed, 4) * 7 + lift;
+  const terrain = createNoise3D(alea(seed)), moisture = createNoise3D(alea(seed + 101));
+  const relief = (x, y, z) => fbm(terrain, x * 2.3, y * 2.3, z * 2.3, 4) * 6.1 + 1.3;
 
   const rng = mulberry32(seed * 7919 + 13);
-  const randomUnit = () => {
-    const y = rng() * 2 - 1, phi = rng() * Math.PI * 2, s = Math.sqrt(1 - y * y);
-    return [s * Math.cos(phi), y, s * Math.sin(phi)];
-  };
+  const randomUnit = () => unitFrom(rng);
   const crown = [0, 1, 0];
   const placed = [crown];
   const shrink = R / 54;
@@ -358,14 +503,28 @@ export function makeWorld(seed) {
     }
     throw new Error(`seed ${seed} has no room for every landmark`);
   };
-  const volcano = place(55, 33, (p) => base(p[0], p[1], p[2]) > 0.5);
-  const springs = place(45, 28, (p) => base(p[0], p[1], p[2]) > 0.3);
+  const volcano = place(55, 33, (p) => relief(p[0], p[1], p[2]) > 0.5);
+  const springs = place(45, 28, (p) => relief(p[0], p[1], p[2]) > 0.3);
   const holeA = place(40, 25, (p, want) => placed.every((q) => units([-p[0], -p[1], -p[2]], q) >= want));
   const holeB = [-holeA[0], -holeA[1], -holeA[2]];
   placed.push(holeB);
   const geysers = [];
-  for (let i = 0; i < PLACES.geyser.count; i++) geysers.push(place(24, 10, (p) => base(p[0], p[1], p[2]) > 0.4));
+  for (let i = 0; i < PLACES.geyser.count; i++) geysers.push(place(24, 10, (p) => relief(p[0], p[1], p[2]) > 0.4));
   const sentinels = [0, 1, 2, 3].map((i) => ringPoint(crown, PLACES.crown.sentinelRing, (i * Math.PI) / 2 + Math.PI / 4));
+
+  const water = makeWater(seed, [
+    { p: crown, r: 24 },
+    { p: volcano, r: PLACES.volcano.radius + 4 },
+    { p: springs, r: 13 },
+    { p: holeA, r: PLACES.hole.mound + 4 },
+    { p: holeB, r: PLACES.hole.mound + 4 },
+    ...geysers.map((p) => ({ p, r: 5 })),
+  ]);
+  const base = (x, y, z) => {
+    const { dry, wet, edge } = water(x, y, z);
+    if (edge < 0) return SEA_FLOOR * wet;
+    return (0.35 + softplus(relief(x, y, z) - 0.35)) * dry;
+  };
   const landmarks = { crown, volcano, springs, holes: [holeA, holeB], geysers, sentinels };
 
   const height = (x, y, z) => {
@@ -392,10 +551,10 @@ export function makeWorld(seed) {
     if (units(p, volcano) < PLACES.volcano.radius - 1) return 'ash';
     if (landmarks.holes.some((hole) => units(p, hole) < 4)) return 'high';
     if (h < 0.3) return 'sand';
-    const m = fbm(x * 2.9 + 11.3, y * 2.9 - 4.7, z * 2.9 + 7.9, seed + 101, 3);
-    if (Math.abs(y) > 0.86 - m * 0.08 || h > 3.4) return 'snow';
+    const m = fbm(moisture, x * 2.9, y * 2.9, z * 2.9, 3);
+    if (Math.abs(y) > 0.86 - m * 0.07 || h > 3.4) return 'snow';
     if (h > 2.3) return 'high';
-    return m > 0.04 ? 'forest' : 'meadow';
+    return m > 0.046 ? 'forest' : 'meadow';
   };
 
   const clear = (p) => units(p, crown) > 15 && units(p, volcano) > PLACES.volcano.radius + 1 && units(p, springs) > 9
@@ -417,7 +576,7 @@ export function makeWorld(seed) {
     near.get(key).push(node);
     nodes.push(node);
   };
-  const density = terrain.density;
+  const density = config.density;
   for (let attempt = 0; attempt < 14000 * density && nodes.length < 720 * density; attempt++) {
     const p = randomUnit(), pick = rng(), yaw = rng() * Math.PI * 2, scale = 0.85 + rng() * 0.4;
     const [x, y, z] = p;
@@ -450,5 +609,5 @@ export function makeWorld(seed) {
   special('obsidian', volcano, 8.5, PLACES.volcano.obsidian, 4);
   nodes.push({ id: nodes.length, type: 'spire', snowy: false, x: crown[0], y: crown[1], z: crown[2], h: height(...crown) - 0.1, yaw: 0, scale: 1 });
 
-  return { seed, lift, height, biome, nodes, landmarks };
+  return { seed, height, biome, nodes, landmarks };
 }

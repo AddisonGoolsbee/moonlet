@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import {
   R, LEVEL_CAP, makeWorld, NODE_TYPES, CRITTER_KEYS, EVENTS, SHOT_KIND, BASE_STATS, CARD_BY_ID, CLASSES, PLACES, ABILITY, GRAVITY, SHOT_ALT,
   DEATH_LEVEL_KEEP, RESPAWN_MS, AIR_DODGE, PLAYER_HEIGHT, PLAYER_RADIUS, SWIM, CRITTERS, LAUNCH_FADE, MAX_ELEVATION, PROTECT_MS, JUMP_COOLDOWN, REIGN, ASCEND, sizeOf, paceOf, cardText, shotRange, shotAltitude, sunDirection, configureWorld,
-} from '/shared/world.js';
-import { ROOM_CODE } from '/shared/rooms.js';
+} from '../shared/world.js';
+import { ROOM_CODE } from '../shared/rooms.js';
 import { toonMaterial, buildNodeGeometries, buildCritterGeometries, buildPlaceGeometries, Avatar, MoonBoss } from './models.js';
 import { hud } from './hud.js';
 import { lobby } from './lobby.js';
@@ -3401,4 +3401,4 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 
-window.__moonlet = { me, avatars, nodeViews, roster, shots, critters, boss, keys, tick };
+window.__moonlet = { me, avatars, nodeViews, roster, shots, critters, boss, keys, tick, get R() { return R; } };

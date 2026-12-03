@@ -1,5 +1,9 @@
-import { LEVEL_CAP, RARITY_NAMES } from '/shared/world.js';
-import { CARD_ICONS } from '/icons.js';
+import { html, render, nothing } from 'lit-html';
+import { classMap } from 'lit-html/directives/class-map.js';
+import { keyed } from 'lit-html/directives/keyed.js';
+import { unsafeSVG } from 'lit-html/directives/unsafe-svg.js';
+import { LEVEL_CAP, RARITY_NAMES } from '../shared/world.js';
+import { CARD_ICONS } from './icons.js';
 
 const NAME_KEY = 'moonlet.name';
 const SPRING = 'cubic-bezier(.34, 1.56, .64, 1)';
@@ -12,22 +16,20 @@ const $ = (id) => document.getElementById(id);
 const fmt = (n) => n.toLocaleString('en-US');
 const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 const percent = (value, max) => `${Math.max(0, Math.min(100, (value / max) * 100))}%`;
-
-function setText(node, text) {
-  if (node.textContent !== text) node.textContent = text;
-}
-
-function icon(id) {
-  const node = el('span', 'pick__icon');
-  node.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${CARD_ICONS[id]}</svg>`;
-  return node;
-}
+const noFocus = (e) => e.preventDefault();
 
 function el(tag, cls, text) {
   const node = document.createElement(tag);
   node.className = cls;
   if (text !== undefined) node.textContent = text;
   return node;
+}
+
+function selfRemoving(node, parent) {
+  node.addEventListener('animationend', (e) => {
+    if (e.target === node) node.remove();
+  });
+  parent.append(node);
 }
 
 function pop(node, scale = 1.3) {
@@ -48,60 +50,34 @@ function shake(node) {
   );
 }
 
+const pressed = (fn) => (e) => {
+  pop(e.currentTarget, 1.1);
+  fn();
+};
+
 const start = $('start');
 const nameInput = $('name');
 const statusText = $('status');
-const vitals = $('vitals');
-const heart = $('heart');
-const healthFill = $('health-fill');
-const healthGhost = $('health-ghost');
-const healthText = $('health-text');
-const levelBadge = $('level');
-const levelText = $('level-n');
-const xpFill = $('xp-fill');
-const xpText = $('xp-text');
-const xpFx = $('xp-fx');
+const charge = $('charge');
+const boss = $('boss');
+const events = $('events');
 const board = $('board');
+const reign = $('reign');
 const feed = $('feed');
 const build = $('build');
-const className = $('class-name');
 const tag = $('tag');
-const regenRing = $('regen-ring');
-const regenText = $('regen-text');
+const vitals = $('vitals');
 const ability = $('ability');
-const abilityDial = $('ability-dial');
-const abilityLabel = $('ability-label');
-const events = $('events');
-const charge = $('charge');
-const reign = $('reign');
-const reignName = $('reign-name');
-const reignStars = $('reign-stars');
-const reignFill = $('reign-fill');
-const reignText = $('reign-text');
-const reignMult = $('reign-mult');
-const knockouts = $('knockouts');
-const classes = $('classes');
-const evolveHint = $('evolve-hint');
-const offer = $('offer');
-const chooseLeft = $('choose-left');
-const picks = $('picks');
-const boss = $('boss');
-const bossFace = $('boss-face');
-const bossName = $('boss-name');
-const bossFill = $('boss-fill');
-const bossGhost = $('boss-ghost');
-const bossText = $('boss-text');
-const bannerRoot = $('banner');
-const death = $('death');
-const deathBy = $('death-by');
-const deathCount = $('death-count');
-const deathLevel = $('death-level');
-const respawnButton = $('respawn');
+const toasts = $('toasts');
 const evolve = $('evolve');
+const offer = $('offer');
 const prompt = $('prompt');
 const promptKey = $('prompt-key');
 const promptText = $('prompt-text');
-const toasts = $('toasts');
+const xp = $('xp');
+const death = $('death');
+const bannerRoot = $('banner');
+const knockouts = $('knockouts');
 const floaters = $('floaters');
 const hurt = $('hurt');
 
@@ -112,57 +88,48 @@ for (const kind of ['crown', 'boss', 'swarm', 'ship']) {
 }
 
 const listeners = { play() {}, tour() {}, leaveTour() {}, pick() {}, evolve() {}, respawn() {}, home() {} };
-const owned = new Map();
-
-let lastHp = 0;
-let lastLevel = Infinity;
+const health = { hp: 0, maxHp: 1, regen: null, waitMax: 0, left: '1', text: '' };
+const level = { n: Infinity, xp: 0, need: 1, cls: '' };
+let owned = new Map();
 let lastRank = Infinity;
 let lastBossHp = 0;
-let boardKey = '';
 let reignStage = 0;
-let chargeOn = false;
-let chargeFull = false;
-let offerKey = '';
-let buildKey = '';
-let evolveKey = '';
+let abilityReady = false;
 let promptShown = '';
 let dead = false;
-let regenKey = '';
-let regenState = null;
-let regenTotal = 0;
+let deathTimer = 0;
+let banners = 0;
 
 const choosers = {
-  evolve: { node: evolve, lock: 700, liveAt: 0, timer: 0, shown: '' },
-  cards: { node: offer, lock: 400, liveAt: 0, timer: 0, shown: '' },
+  evolve: { node: evolve, lock: 700, want: '', key: '', liveAt: 0, timer: 0 },
+  cards: { node: offer, lock: 400, want: '', key: '', liveAt: 0, timer: 0 },
 };
 
+function openChooser(chooser, key) {
+  if (key === chooser.key) return;
+  chooser.key = key;
+  clearTimeout(chooser.timer);
+  chooser.node.classList.toggle('is-open', key !== '');
+  chooser.node.classList.toggle('is-locked', key !== '');
+  if (key === '') return;
+  chooser.liveAt = performance.now() + chooser.lock;
+  chooser.timer = setTimeout(() => {
+    chooser.node.classList.remove('is-locked');
+    for (const btn of chooser.node.querySelectorAll('button')) pop(btn, 1.08);
+  }, chooser.lock);
+}
+
 function refreshChoosers() {
-  const want = { evolve: dead ? '' : evolveKey, cards: dead || evolveKey ? '' : offerKey };
-  for (const name of ['evolve', 'cards']) {
-    const chooser = choosers[name];
-    if (want[name] === chooser.shown) continue;
-    chooser.shown = want[name];
-    clearTimeout(chooser.timer);
-    chooser.node.classList.toggle('is-open', chooser.shown !== '');
-    chooser.node.classList.toggle('is-locked', chooser.shown !== '');
-    if (chooser.shown === '') continue;
-    chooser.liveAt = performance.now() + chooser.lock;
-    chooser.timer = setTimeout(() => {
-      chooser.node.classList.remove('is-locked');
-      for (const card of chooser.node.querySelectorAll('button')) pop(card, 1.08);
-    }, chooser.lock);
-  }
-  document.body.classList.toggle('is-evolving', choosers.evolve.shown !== '');
-  if (choosers.evolve.shown || choosers.cards.shown) {
+  const { evolve: evo, cards } = choosers;
+  openChooser(evo, dead ? '' : evo.want);
+  openChooser(cards, dead || evo.want ? '' : cards.want);
+  document.body.classList.toggle('is-evolving', evo.key !== '');
+  if (evo.key || cards.key) {
     while (toasts.children.length > 1) toasts.firstChild.remove();
   }
 }
 
-function chooserReady(chooser) {
-  return chooser.shown !== '' && performance.now() >= chooser.liveAt;
-}
-let abilityReady = false;
-let deathTimer = 0;
+const chooserReady = (chooser) => chooser.key !== '' && performance.now() >= chooser.liveAt;
 
 nameInput.value = localStorage.getItem(NAME_KEY);
 
@@ -182,13 +149,9 @@ $('tour').addEventListener('click', () => listeners.tour());
 $('tour-leave').addEventListener('click', () => listeners.leaveTour());
 
 function respawn() {
-  pop(respawnButton, 1.08);
+  pop(death.querySelector('.respawn'), 1.08);
   listeners.respawn();
 }
-
-respawnButton.addEventListener('mousedown', (e) => e.preventDefault());
-respawnButton.addEventListener('click', respawn);
-$('death-home').addEventListener('click', () => listeners.home());
 
 window.addEventListener('keydown', (e) => {
   if (!death.classList.contains('is-ready') || e.repeat) return;
@@ -197,12 +160,44 @@ window.addEventListener('keydown', (e) => {
   respawn();
 });
 
+function drawHealth() {
+  const { hp, maxHp, regen } = health;
+  vitals.classList.toggle('is-low', hp / maxHp <= 0.3);
+  vitals.classList.toggle('is-waiting', regen === 'wait');
+  vitals.classList.toggle('is-healing', regen === 'heal');
+  const width = percent(hp, maxHp);
+  render(html`
+    <i class="heart"></i>
+    <div class="vitals__bars">
+      <div class="health__track">
+        <div class="health__ghost" style="width: ${width}"></div>
+        <div class="health__fill" style="width: ${width}"></div>
+        <span class="health__text">${Math.max(0, Math.ceil(hp))} / ${Math.round(maxHp)}</span>
+      </div>
+      <p class="regen"><i class="regen__ring" style="--left: ${health.left}"></i><span>${health.text}</span></p>
+    </div>
+    <span class="regen__plus">+</span><span class="regen__plus">+</span><span class="regen__plus">+</span>`, vitals);
+}
+
+function drawXp() {
+  const capped = level.n >= LEVEL_CAP;
+  render(html`
+    <div class="xp__fx"></div>
+    <div class="level"><b>${level.n}</b></div>
+    <b class="xp__class">${level.cls}</b>
+    <div class="xp__track">
+      <div class="xp__fill" style="width: ${capped ? '100%' : percent(level.xp, level.need)}"></div>
+      <span class="xp__text">${capped ? 'Max level' : `${fmt(Math.floor(level.xp))} / ${fmt(level.need)} xp`}</span>
+    </div>`, xp);
+}
+
 function levelBurst() {
-  pop(levelBadge, 1.8);
-  xpFill.animate([{ filter: 'brightness(2.4)' }, { filter: 'brightness(1)' }], { duration: 520 });
+  const fx = xp.querySelector('.xp__fx');
+  pop(xp.querySelector('.level'), 1.8);
+  xp.querySelector('.xp__fill').animate([{ filter: 'brightness(2.4)' }, { filter: 'brightness(1)' }], { duration: 520 });
 
   const ring = el('i', 'xp__ring');
-  xpFx.append(ring);
+  fx.append(ring);
   ring.animate(
     [{ transform: 'scale(.3)', opacity: 1 }, { opacity: 1, offset: 0.55 }, { transform: 'scale(3)', opacity: 0 }],
     { duration: 640, easing: 'cubic-bezier(.2, .7, .3, 1)' },
@@ -212,7 +207,7 @@ function levelBurst() {
     const spark = el('i', 'xp__spark');
     const angle = (i / 14) * Math.PI * 2 + Math.random() * 0.4;
     const reach = 64 + Math.random() * 56;
-    xpFx.append(spark);
+    fx.append(spark);
     spark.animate(
       [
         { transform: 'translate(0, 0) scale(1.3) rotate(0deg)', opacity: 1 },
@@ -224,34 +219,57 @@ function levelBurst() {
   }
 }
 
+const rowView = (row, i, myId) => html`<li class=${classMap({ row: true, 'is-first': i === 0, 'is-me': row.id === myId })}>
+  <span class="row__rank">${i === 0 ? html`<i class="crown"></i>` : i + 1}</span>
+  <span class="row__who">
+    <span class="row__name">${row.name}</span>
+    ${row.stars > 0 ? html`<i class="row__stars" style="--n: ${row.stars}"></i>` : nothing}
+    <small class="row__cls">${row.cls}</small>
+  </span>
+  <span class="row__level">${row.level}</span>
+  <span class="row__score">${fmt(row.score)}</span>
+</li>`;
+
+const pickView = (card, i) => html`<button class="pick r${card.rarity}" type="button" style="--i: ${i}" @mousedown=${noFocus} @click=${pressed(() => listeners.pick(i))}>
+  <span class="pick__bg"></span>
+  <kbd class="pick__key">${i + 1}</kbd>
+  <span class="pick__rarity">${RARITY_NAMES[card.rarity]}</span>
+  <span class="pick__icon"><svg viewBox="0 0 24 24" aria-hidden="true">${unsafeSVG(CARD_ICONS[card.id])}</svg></span>
+  <span class="pick__name">${card.name}</span>
+  <span class="pick__desc">${card.desc}</span>
+  ${owned.has(card.id) ? html`<span class="pick__have">have ${owned.get(card.id)}</span>` : nothing}
+  ${card.rarity === 2 ? html`<i class="star pick__star"></i><i class="star pick__star"></i>` : nothing}
+</button>`;
+
+const classView = (option, i) => html`<button class="class" type="button" style="--i: ${i}" @mousedown=${noFocus} @click=${pressed(() => listeners.evolve(option.id))}>
+  <kbd class="class__key">${i + 1}</kbd>
+  <span class="class__name">${option.name}</span>
+  <span class="class__desc">${option.desc}</span>
+</button>`;
+
+const deathView = (byName, left, levelNow) => html`
+  <div class="death__card panel">
+    <div class="death__stars"><i class="star"></i><i class="star"></i><i class="star"></i></div>
+    <h2 class="death__title">Knocked out!</h2>
+    <p class="death__by">by <b>${byName}</b></p>
+    <div class="death__timer">
+      <span>Back on your feet in</span>
+      <b class="death__count">${left}</b>
+    </div>
+    <button class="respawn" type="button" tabindex="-1" @mousedown=${noFocus} @click=${respawn}>Jump back in<kbd>Enter</kbd></button>
+    <p class="death__note">You come back at <b>level <span>${levelNow}</span></b></p>
+    <button id="death-home" class="death__home" type="button" tabindex="-1" @mousedown=${noFocus} @click=${() => listeners.home()}>Home</button>
+  </div>`;
+
 export const hud = {
-  onPlay(cb) {
-    listeners.play = cb;
-  },
+  onPlay(cb) { listeners.play = cb; },
+  onTour(cb) { listeners.tour = cb; },
+  onLeaveTour(cb) { listeners.leaveTour = cb; },
+  onPick(cb) { listeners.pick = cb; },
+  onEvolve(cb) { listeners.evolve = cb; },
+  onRespawn(cb) { listeners.respawn = cb; },
 
-  onTour(cb) {
-    listeners.tour = cb;
-  },
-
-  onLeaveTour(cb) {
-    listeners.leaveTour = cb;
-  },
-
-  onPick(cb) {
-    listeners.pick = cb;
-  },
-
-  onEvolve(cb) {
-    listeners.evolve = cb;
-  },
-
-  onRespawn(cb) {
-    listeners.respawn = cb;
-  },
-
-  onHome(cb) {
-    listeners.home = cb;
-  },
+  onHome(cb) { listeners.home = cb; },
 
   showStart() {
     start.classList.add('is-open');
@@ -277,90 +295,55 @@ export const hud = {
   },
 
   setHealth(hp, maxHp) {
-    const pct = percent(hp, maxHp);
-    healthFill.style.width = healthGhost.style.width = pct;
-    setText(healthText, `${Math.max(0, Math.ceil(hp))} / ${Math.round(maxHp)}`);
-    vitals.classList.toggle('is-low', hp / maxHp <= 0.3);
-    if (hp < lastHp) shake(heart);
-    lastHp = hp;
+    const hit = hp < health.hp;
+    Object.assign(health, { hp, maxHp });
+    drawHealth();
+    if (hit) shake(vitals.querySelector('.heart'));
   },
 
-  setXp(level, xp, need) {
-    const capped = level >= LEVEL_CAP;
-    xpFill.style.width = capped ? '100%' : percent(xp, need);
-    setText(xpText, capped ? 'Max level' : `${fmt(Math.floor(xp))} / ${fmt(need)} xp`);
-    if (level === lastLevel) return;
-    levelText.textContent = level;
-    if (level > lastLevel) levelBurst();
-    lastLevel = level;
+  setRegen(state, seconds) {
+    if (state !== health.regen) health.waitMax = 0;
+    health.regen = state;
+    if (state === 'wait') {
+      health.waitMax = Math.max(health.waitMax, seconds);
+      health.left = health.waitMax > 0 ? (seconds / health.waitMax).toFixed(3) : '0';
+      health.text = `Healing in ${seconds.toFixed(1)}s`;
+    }
+    if (state === 'heal') health.text = 'Healing';
+    drawHealth();
+  },
+
+  setXp(n, xpNow, need) {
+    const leveled = n > level.n;
+    Object.assign(level, { n, xp: xpNow, need });
+    drawXp();
+    if (leveled) levelBurst();
+  },
+
+  setClass(name) {
+    level.cls = name;
+    drawXp();
   },
 
   setLeaderboard(rows, myId) {
     const top = rows.slice(0, 10);
-    const key = JSON.stringify([top, myId]);
-    if (key === boardKey) return;
-    boardKey = key;
-
-    board.replaceChildren(...top.map((row, i) => {
-      const li = el('li', 'row');
-      li.classList.toggle('is-first', i === 0);
-      li.classList.toggle('is-me', row.id === myId);
-      const rank = el('span', 'row__rank');
-      if (i === 0) rank.append(el('i', 'crown'));
-      else rank.textContent = i + 1;
-      const who = el('span', 'row__who');
-      who.append(el('span', 'row__name', row.name));
-      if (row.stars > 0) {
-        const stars = el('i', 'row__stars');
-        stars.style.setProperty('--n', row.stars);
-        who.append(stars);
-      }
-      who.append(el('small', 'row__cls', row.cls));
-      li.append(
-        rank,
-        who,
-        el('span', 'row__level', row.level),
-        el('span', 'row__score', fmt(row.score)),
-      );
-      return li;
-    }));
-
-    const myRank = top.findIndex((row) => row.id === myId);
-    if (myRank !== -1 && myRank < lastRank) pop(board.children[myRank], 1.12);
-    lastRank = myRank === -1 ? Infinity : myRank;
+    render(top.map((row, i) => rowView(row, i, myId)), board);
+    const rank = top.findIndex((row) => row.id === myId);
+    if (rank !== -1 && rank < lastRank) pop(board.children[rank], 1.12);
+    lastRank = rank === -1 ? Infinity : rank;
   },
 
   showCards(cards, left) {
-    setText(chooseLeft, left > 1 ? `${left} picks left` : 'last pick');
-    const key = cards.map((card) => card.id).join();
-    if (key === offerKey) return;
-    offerKey = key;
-    picks.replaceChildren(...cards.map((card, i) => {
-      const btn = el('button', `pick r${card.rarity}`);
-      btn.type = 'button';
-      btn.style.setProperty('--i', i);
-      btn.append(
-        el('span', 'pick__bg'),
-        el('kbd', 'pick__key', i + 1),
-        el('span', 'pick__rarity', RARITY_NAMES[card.rarity]),
-        icon(card.id),
-        el('span', 'pick__name', card.name),
-        el('span', 'pick__desc', card.desc),
-      );
-      if (owned.has(card.id)) btn.append(el('span', 'pick__have', `have ${owned.get(card.id)}`));
-      if (card.rarity === 2) btn.append(el('i', 'star pick__star'), el('i', 'star pick__star'));
-      btn.addEventListener('mousedown', (e) => e.preventDefault());
-      btn.addEventListener('click', () => {
-        pop(btn, 1.1);
-        listeners.pick(i);
-      });
-      return btn;
-    }));
+    const want = cards.map((card) => card.id).join();
+    choosers.cards.want = want;
+    render(html`
+      <p class="choose">Level up! Press <kbd>1</kbd> <kbd>2</kbd> or <kbd>3</kbd><b class="choose__left">${left > 1 ? `${left} picks left` : 'last pick'}</b></p>
+      <div class="picks">${keyed(want, cards.map(pickView))}</div>`, offer);
     refreshChoosers();
   },
 
   hideCards() {
-    offerKey = '';
+    choosers.cards.want = '';
     refreshChoosers();
   },
 
@@ -369,32 +352,19 @@ export const hud = {
   },
 
   showEvolve(options) {
-    const key = options.map((option) => option.id).join();
-    if (key === evolveKey) return;
-    evolveKey = key;
-    classes.style.setProperty('--n', options.length);
-    evolveHint.replaceChildren('Pick your class. Press ', el('kbd', '', 1), ' to ', el('kbd', '', options.length));
-    classes.replaceChildren(...options.map((option, i) => {
-      const btn = el('button', 'class');
-      btn.type = 'button';
-      btn.style.setProperty('--i', i);
-      btn.append(
-        el('kbd', 'class__key', i + 1),
-        el('span', 'class__name', option.name),
-        el('span', 'class__desc', option.desc),
-      );
-      btn.addEventListener('mousedown', (e) => e.preventDefault());
-      btn.addEventListener('click', () => {
-        pop(btn, 1.1);
-        listeners.evolve(option.id);
-      });
-      return btn;
-    }));
+    const want = options.map((option) => option.id).join();
+    choosers.evolve.want = want;
+    render(html`
+      <h2 class="evolve__title" aria-label="Evolve">
+        <i class="star"></i><span>E</span><span>v</span><span>o</span><span>l</span><span>v</span><span>e</span><i class="star"></i>
+      </h2>
+      <p class="choose">Pick your class. Press <kbd>1</kbd> to <kbd>${options.length}</kbd></p>
+      <div class="classes" style="--n: ${options.length}">${keyed(want, options.map(classView))}</div>`, evolve);
     refreshChoosers();
   },
 
   hideEvolve() {
-    evolveKey = '';
+    choosers.evolve.want = '';
     refreshChoosers();
   },
 
@@ -420,38 +390,23 @@ export const hud = {
     prompt.classList.remove('is-open');
   },
 
-  setClass(name) {
-    setText(className, name);
-  },
-
   setAbility(label, ready) {
     ability.classList.toggle('is-on', label !== null);
-    if (label === null) {
-      abilityReady = false;
-      return;
+    const isReady = label !== null && ready >= 1;
+    if (label !== null) {
+      render(html`
+        <div class=${classMap({ ability__dial: true, 'is-ready': isReady })} style="--ready: ${ready}"><kbd>Shift</kbd></div>
+        <span class="ability__label">${label}</span>`, ability);
     }
-    const isReady = ready >= 1;
-    setText(abilityLabel, label);
-    abilityDial.style.setProperty('--ready', ready);
-    abilityDial.classList.toggle('is-ready', isReady);
-    if (isReady && !abilityReady) pop(abilityDial, 1.35);
+    if (isReady && !abilityReady) pop(ability.querySelector('.ability__dial'), 1.35);
     abilityReady = isReady;
   },
 
   setEvents(list) {
-    while (events.children.length > list.length) events.lastChild.remove();
-    list.forEach((item, i) => {
-      if (i === events.children.length) {
-        const chip = el('p', 'event');
-        chip.append(el('span', ''), el('b', ''));
-        events.append(chip);
-      }
-      const chip = events.children[i];
+    render(list.map((item) => {
       const left = Math.max(0, Math.ceil(item.seconds));
-      setText(chip.firstChild, item.label);
-      setText(chip.lastChild, clock(left));
-      chip.classList.toggle('is-ending', left <= 5);
-    });
+      return html`<p class=${classMap({ event: true, 'is-ending': left <= 5 })}><span>${item.label}</span><b>${clock(left)}</b></p>`;
+    }), events);
   },
 
   setEvent(label, secondsLeft) {
@@ -466,30 +421,26 @@ export const hud = {
     reign.classList.toggle('is-open', info !== null);
     if (info === null) return;
     reign.classList.toggle('is-mine', info.mine);
-    setText(reignName, info.mine ? 'Your reign' : info.name);
     const atTop = info.stage >= 4;
-    reignFill.style.width = atTop ? '100%' : percent(info.into, info.step);
     const resting = info.moonIn > 0 && info.into >= info.step;
-    setText(reignText, atTop ? (info.mine ? 'Ascend!' : 'Max') : resting ? `Moon in ${Math.floor(info.moonIn / 60)}:${String(info.moonIn % 60).padStart(2, '0')}` : `${fmt(info.into)} / ${fmt(info.step)}`);
-    setText(reignMult, `x${info.multiplier}`);
-    if (info.stage === reignStage) return;
-    [...reignStars.children].forEach((star, i) => star.classList.toggle('is-on', i < info.stage));
-    if (info.stage > reignStage) pop(reignStars.children[info.stage - 1], 1.7);
+    render(html`
+      <div class="reign__row">
+        <span class="reign__lead"><i class="crown"></i><b class="reign__mult">x${info.multiplier}</b></span>
+        <b class="reign__name">${info.mine ? 'Your reign' : info.name}</b>
+        <span class="reign__stars">${[0, 1, 2, 3].map((i) => html`<i class=${classMap({ star: true, 'is-on': i < info.stage })}></i>`)}</span>
+      </div>
+      <div class="reign__track">
+        <div class="reign__fill" style="width: ${atTop ? '100%' : percent(info.into, info.step)}"></div>
+        <span class="reign__text">${atTop ? (info.mine ? 'Ascend!' : 'Max') : resting ? `Moon in ${clock(info.moonIn)}` : `${fmt(info.into)} / ${fmt(info.step)}`}</span>
+      </div>`, reign);
+    if (info.stage > reignStage) pop(reign.querySelectorAll('.reign__stars .star')[info.stage - 1], 1.7);
     reignStage = info.stage;
   },
 
   setCharge(frac) {
-    const on = frac !== null;
-    if (on !== chargeOn) {
-      chargeOn = on;
-      charge.classList.toggle('is-on', on);
-    }
-    if (!on) return;
-    const full = frac >= 1;
-    if (full !== chargeFull) {
-      chargeFull = full;
-      charge.classList.toggle('is-full', full);
-    }
+    charge.classList.toggle('is-on', frac !== null);
+    if (frac === null) return;
+    charge.classList.toggle('is-full', frac >= 1);
     charge.style.setProperty('--charge', frac);
   },
 
@@ -497,49 +448,19 @@ export const hud = {
     while (knockouts.children.length > 2) knockouts.firstChild.remove();
     const node = el('div', 'knockout');
     node.append(el('span', 'knockout__text', text), el('b', 'knockout__points', points));
-    node.addEventListener('animationend', (e) => {
-      if (e.target === node) node.remove();
-    });
-    knockouts.append(node);
+    selfRemoving(node, knockouts);
   },
 
   setTag(text) {
     tag.textContent = text;
   },
 
-  setRegen(state, seconds) {
-    const shown = state === 'wait' ? seconds.toFixed(1) : '';
-    const key = `${state}${shown}`;
-    if (key === regenKey) return;
-    regenKey = key;
-    if (state !== regenState) {
-      regenState = state;
-      regenTotal = 0;
-      vitals.classList.toggle('is-waiting', state === 'wait');
-      vitals.classList.toggle('is-healing', state === 'heal');
-      if (state === 'heal') regenText.textContent = 'Healing';
-    }
-    if (state !== 'wait') return;
-    regenTotal = Math.max(regenTotal, seconds);
-    regenText.textContent = `Healing in ${shown}s`;
-    regenRing.style.setProperty('--left', regenTotal > 0 ? (seconds / regenTotal).toFixed(3) : '0');
-  },
-
   setBuild(cards) {
-    const key = cards.map((card) => `${card.id}${card.count}`).join();
-    if (key === buildKey) return;
-    buildKey = key;
-    const grown = [];
-    build.replaceChildren(...cards.map((card) => {
-      const chip = el('span', `chip r${card.rarity}`);
-      chip.append(el('i', ''), card.name);
-      if (card.count > 1) chip.append(el('b', '', `×${card.count}`));
-      if (!(owned.get(card.id) >= card.count)) grown.push(chip);
-      return chip;
-    }));
-    owned.clear();
-    for (const card of cards) owned.set(card.id, card.count);
-    for (const chip of grown) pop(chip, 1.25);
+    render(cards.map((card) => html`<span class="chip r${card.rarity}"><i></i>${card.name}${card.count > 1 ? html`<b>×${card.count}</b>` : nothing}</span>`), build);
+    cards.forEach((card, i) => {
+      if (!(owned.get(card.id) >= card.count)) pop(build.children[i], 1.25);
+    });
+    owned = new Map(cards.map((card) => [card.id, card.count]));
   },
 
   showDeath(byName, seconds, levelNow) {
@@ -550,14 +471,12 @@ export const hud = {
       const left = Math.max(0, Math.ceil((endsAt - performance.now()) / 1000));
       if (left === shown) return;
       shown = left;
-      deathCount.textContent = left;
-      pop(deathCount, 1.4);
+      render(deathView(byName, left, levelNow), death);
+      pop(death.querySelector('.death__count'), 1.4);
       if (left > 0) return;
       clearInterval(deathTimer);
       death.classList.add('is-ready');
     };
-    deathBy.textContent = byName;
-    deathLevel.textContent = levelNow;
     death.classList.remove('is-ready');
     deathTimer = setInterval(tick, 100);
     tick();
@@ -577,11 +496,9 @@ export const hud = {
     for (const old of [...toasts.children]) {
       if (old.textContent === text) old.remove();
     }
-    const room = choosers.evolve.shown || choosers.cards.shown ? 0 : 2;
+    const room = choosers.evolve.key || choosers.cards.key ? 0 : 2;
     while (toasts.children.length > room) toasts.firstChild.remove();
-    const node = el('div', 'toast', text);
-    node.addEventListener('animationend', () => node.remove());
-    toasts.append(node);
+    selfRemoving(el('div', 'toast', text), toasts);
   },
 
   floater(text, x, y, kind) {
@@ -589,8 +506,7 @@ export const hud = {
     node.style.left = `${x}px`;
     node.style.top = `${y}px`;
     node.style.setProperty('--drift', `${Math.round(Math.random() * 36 - 18)}px`);
-    node.addEventListener('animationend', () => node.remove());
-    floaters.append(node);
+    selfRemoving(node, floaters);
   },
 
   flashHurt() {
@@ -601,40 +517,38 @@ export const hud = {
   },
 
   banner(title, subtitle, kind) {
-    const node = el('div', `banner__show b-${kind}`);
-    const heading = el('h2', 'banner__title');
     let i = 0;
-    for (const word of title.split(' ')) {
-      const group = el('span', 'banner__word');
-      for (const ch of word) {
-        const letter = el('span', '', ch);
-        letter.style.setProperty('--i', i++);
-        group.append(letter);
-      }
-      heading.append(group, ' ');
-    }
-    const text = el('div', 'banner__text');
-    text.append(heading, el('p', 'banner__sub', subtitle));
-    if (BANNER_ICON[kind]) node.append(el('i', `${BANNER_ICON[kind]} banner__icon`));
-    node.append(el('div', 'banner__band'), text);
-    node.addEventListener('animationend', (e) => {
-      if (e.animationName === 'banner-life') node.remove();
-    });
-    bannerRoot.replaceChildren(node);
+    const word = (w) => html`<span class="banner__word">${[...w].map((ch) => html`<span style="--i: ${i++}">${ch}</span>`)}</span> `;
+    const end = (e) => {
+      if (e.animationName === 'banner-life') render(nothing, bannerRoot);
+    };
+    render(keyed(++banners, html`<div class="banner__show b-${kind}" @animationend=${end}>
+      ${BANNER_ICON[kind] ? html`<i class="${BANNER_ICON[kind]} banner__icon"></i>` : nothing}
+      <div class="banner__band"></div>
+      <div class="banner__text">
+        <h2 class="banner__title">${title.split(' ').map(word)}</h2>
+        <p class="banner__sub">${subtitle}</p>
+      </div>
+    </div>`), bannerRoot);
   },
 
   killFeed(text) {
     while (feed.children.length > 3) feed.firstChild.remove();
-    const line = el('li', 'feed__line', text);
-    line.addEventListener('animationend', () => line.remove());
-    feed.append(line);
+    selfRemoving(el('li', 'feed__line', text), feed);
   },
 
   setBoss(name, hp, maxHp) {
-    setText(bossName, name);
-    bossFill.style.width = bossGhost.style.width = percent(hp, maxHp);
-    setText(bossText, `${fmt(Math.max(0, Math.ceil(hp)))} / ${fmt(Math.round(maxHp))}`);
-    if (hp < lastBossHp && bossFace.getAnimations().length === 0) shake(bossFace);
+    const width = percent(hp, maxHp);
+    render(html`
+      <i class="moonface"></i>
+      <b class="boss__name">${name}</b>
+      <div class="boss__track">
+        <div class="boss__ghost" style="width: ${width}"></div>
+        <div class="boss__fill" style="width: ${width}"></div>
+        <span class="boss__text">${fmt(Math.max(0, Math.ceil(hp)))} / ${fmt(Math.round(maxHp))}</span>
+      </div>`, boss);
+    const face = boss.querySelector('.moonface');
+    if (hp < lastBossHp && face.getAnimations().length === 0) shake(face);
     lastBossHp = hp;
     boss.classList.add('is-open');
   },

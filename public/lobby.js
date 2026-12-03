@@ -1,4 +1,4 @@
-import { ROOM_SETTINGS, EVENT_NAMES, ROOM_CODE } from '/shared/rooms.js';
+import { ROOM_SETTINGS, EVENT_NAMES, ROOM_CODE } from '../shared/rooms.js';
 
 const SETTINGS_KEY = 'moonlet.private';
 const $ = (id) => document.getElementById(id);

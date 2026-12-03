@@ -1,27 +1,20 @@
+// Tone's package entry creates an AudioContext on import, before the autoplay unlock, so its modules are imported directly.
+import * as Tone from 'tone/build/esm/classes.js';
+import { getContext, setContext } from 'tone/build/esm/core/Global.js';
+import { mulberry32 } from '../shared/world.js';
+
 const MAX_VOICES = 24;
-const LOOKAHEAD = 0.15;
-const TICK_MS = 40;
 const MUSIC_GAIN = 0.2;
-const FADE_TIME_CONSTANT = 0.45;
-// DynamicsCompressorNode adds this much makeup gain at these settings (measured); the trim cancels it.
-const COMP_MAKEUP = 1.51;
-const CLIP_RANGE = 2;
-const CLIP_KNEE = 0.5;
-const CLIP_CEILING = 0.95;
+const SFX_GAIN = 0.55;
+const FADE = 1.5;
 
 const hz = (midi) => 440 * 2 ** ((midi - 69) / 12);
 const mod = (a, n) => ((a % n) + n) % n;
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
-
-function mulberry32(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+const rnd = (n) => Math.floor(Math.random() * n);
+const pick = (list) => list[rnd(list.length)];
+const fold = (midi, floor) => floor + mod(midi - floor, 12);
+const bounce = (i, n) => (mod(i, 2 * n - 2) < n ? mod(i, 2 * n - 2) : 2 * n - 2 - mod(i, 2 * n - 2));
 
 function noiseBuffer(ctx, rand) {
   const buf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), data = buf.getChannelData(0);
@@ -29,31 +22,9 @@ function noiseBuffer(ctx, rand) {
   return buf;
 }
 
-function softClipCurve() {
-  const n = 2049, curve = new Float32Array(n), span = CLIP_CEILING - CLIP_KNEE;
-  for (let i = 0; i < n; i++) {
-    const x = ((i / (n - 1)) * 2 - 1) * CLIP_RANGE, a = Math.abs(x);
-    curve[i] = a <= CLIP_KNEE ? x : Math.sign(x) * (CLIP_KNEE + span * Math.tanh((a - CLIP_KNEE) / span));
-  }
-  return curve;
-}
-
-function masterChain(ctx) {
-  const input = ctx.createGain(), comp = ctx.createDynamicsCompressor(), trim = ctx.createGain(), clip = ctx.createWaveShaper();
-  comp.threshold.value = -10;
-  comp.knee.value = 8;
-  comp.ratio.value = 8;
-  comp.attack.value = 0.003;
-  comp.release.value = 0.15;
-  trim.gain.value = 1 / COMP_MAKEUP / CLIP_RANGE;
-  clip.curve = softClipCurve();
-  input.connect(comp).connect(trim).connect(clip).connect(ctx.destination);
-  return input;
-}
-
 function echoSend(ctx, dest) {
   const input = ctx.createGain(), delay = ctx.createDelay(1), feedback = ctx.createGain(), damp = ctx.createBiquadFilter();
-  input.gain.value = 0.4;
+  input.gain.value = 0.4 * MUSIC_GAIN;
   feedback.gain.value = 0.42;
   damp.type = 'lowpass';
   damp.frequency.value = 2400;
@@ -132,7 +103,7 @@ function noise(v, kind, f, dur, vol, { at = 0, atk = 0.004, hold = 0, q = 0.8 } 
   track(v, src, t + dur);
 }
 
-function pick(v, list) {
+function choose(v, list) {
   return list[Math.floor(v.rand() * list.length)];
 }
 
@@ -147,7 +118,7 @@ function brass(v, midis, at, dur, vol = 0.09) {
 const SPARKLE_NOTES = [96, 98, 100, 103, 105, 108];
 
 function sparkles(v, count, at, span, vol = 0.07) {
-  for (let i = 0; i < count; i++) tone(v, 'sine', hz(pick(v, SPARKLE_NOTES)), 0.25, vol, { at: at + v.rand() * span });
+  for (let i = 0; i < count; i++) tone(v, 'sine', hz(choose(v, SPARKLE_NOTES)), 0.25, vol, { at: at + v.rand() * span });
 }
 
 function bubbles(v, count, at, vol = 0.1) {
@@ -292,7 +263,7 @@ const FX = {
     noise(v, 'highpass', [2000, 8000], 0.3, 0.07, { atk: 0.12 });
   },
   xp(v) {
-    const f = hz(pick(v, [84, 86, 88, 91, 93]));
+    const f = hz(choose(v, [84, 86, 88, 91, 93]));
     tone(v, 'sine', [f, f * 1.5], 0.08, 0.22);
     tone(v, 'triangle', f * 2, 0.05, 0.06);
   },
@@ -571,6 +542,39 @@ const TUNED = new Set([
   'countdownTick', 'joinGame', 'potatoTick',
 ]);
 
+const mono = (type, [attack, decay, sustain, release], [baseFrequency, octaves], osc = {}) => ({
+  oscillator: { type, ...osc },
+  envelope: { attack, decay, sustain, release },
+  filterEnvelope: { attack, decay, sustain, release, baseFrequency, octaves },
+});
+
+const LEAD = {
+  keys: [mono('triangle', [0.004, 0.9, 0, 0.3], [500, 1.9]), 0.3],
+  bite: [mono('sawtooth', [0.004, 0.24, 0, 0.1], [600, 2.4]), 0.3],
+  chip: [mono('square', [0.004, 0.18, 0, 0.1], [900, 1.5]), 0.3],
+  growl: [mono('fatsawtooth', [0.04, 0.3, 0.7, 0.3], [700, 1.3], { spread: 18 }), 0],
+  glass: [mono('fatsine', [0.09, 2.4, 0, 0.5], [5000, 0], { spread: 40 }), 0.3],
+};
+
+const thud = (note, octaves, pitchDecay, decay) => (keep, out) => {
+  const s = keep(new Tone.MembraneSynth({ octaves, pitchDecay, envelope: { attack: 0.001, decay, sustain: 0 } })).connect(out);
+  return (time, vel) => s.triggerAttackRelease(note, decay, time, vel);
+};
+
+const hiss = (type, frequency, attack, decay, gain) => (keep, out) => {
+  const f = keep(new Tone.Filter(frequency, type)).connect(out);
+  const s = keep(new Tone.NoiseSynth({ envelope: { attack, decay, sustain: 0 }, volume: Tone.gainToDb(gain) })).connect(f);
+  return (time, vel) => s.triggerAttackRelease(decay, time, vel);
+};
+
+const DRUM = {
+  kick: thud(46, 1.7, 0.05, 0.2),
+  stomp: thud(30, 2, 0.15, 0.55),
+  snare: hiss('bandpass', 1900, 0.001, 0.12, 1.6),
+  hat: hiss('highpass', 7500, 0.001, 0.035, 1),
+  shaker: hiss('bandpass', 5200, 0.02, 0.07, 2),
+};
+
 const MAJ = [0, 4, 7], MIN = [0, 3, 7], MAJ7 = [0, 4, 7, 11], MIN7 = [0, 3, 7, 10];
 const MINMAJ7 = [0, 3, 7, 11], DIM7 = [0, 3, 6, 9];
 const MINOR_PENTA = [0, 3, 5, 7, 10], DARK_PENTA = [0, 1, 3, 7, 8];
@@ -578,60 +582,59 @@ const BASS_STEP = { x: 0, f: 7, o: 12 };
 
 const MOODS = {
   menu: {
-    bpm: 72, swing: 0, key: 57, bars: 2, gain: 0.24,
+    bpm: 72, swing: 0, key: 57, bars: 2, gain: 0.33,
     chords: [[0, MIN7], [-4, MAJ7], [5, MIN7], [-5, MIN7]],
-    pad: { wave: 'triangle', vol: 0.6, atk: 1.2, rel: 2, det: 6, lp: 800 },
+    pad: { wave: 'triangle', vol: 0.6, atk: 1.2, rel: 2, det: 6, lp: [800, 0] },
     lead: {
       mode: 'arp', patch: 'keys', oct: 0, span: 2, rise: 0, vol: 0.26,
       rhythms: ['x.......x.....x.', 'x.....x.....x...', '....x.......x.x.', 'x...........x...'],
       shapes: [[1], [2, -1], [-1]],
     },
-    bass: { pattern: 'x.......x.......', wave: 'triangle', vol: 0.16, len: 7, hold: 0.5, lp: 300 },
+    bass: { pattern: 'x.......x.......', wave: 'triangle', vol: 0.16, len: 7, lp: [300, 0] },
     drums: [['kick', 'x...............', 0.18]],
-    sparkle: 0,
   },
   day: {
-    bpm: 132, swing: 0, key: 57, scale: MINOR_PENTA, bars: 1, gain: 0.42,
+    bpm: 132, swing: 0, key: 57, scale: MINOR_PENTA, bars: 1, gain: 0.39,
     chords: [[0, MIN], [3, MAJ], [-2, MAJ], [5, MAJ]],
-    pad: { wave: 'sawtooth', vol: 0.2, atk: 0.05, rel: 0.4, det: 9, lp: 800 },
+    pad: { wave: 'sawtooth', vol: 0.2, atk: 0.05, rel: 0.4, det: 9, lp: [800, 0] },
     lead: {
       mode: 'tune', patch: 'bite', oct: 12, vol: 0.26,
       rhythms: ['x.xx..x.x.xx..x.', 'x..x..x.x..x.xx.', 'xx.x..x.x.x..x..', 'x.x..xx.x..x.x..'],
     },
-    bass: { pattern: 'x.x.x.xox.x.x.fo', wave: 'sawtooth', vol: 0.26, len: 1.7, hold: 0.4, lp: [800, 240] },
+    bass: { pattern: 'x.x.x.xox.x.x.fo', wave: 'sawtooth', vol: 0.26, len: 1.7, lp: [240, 1.7] },
     drums: [
       ['kick', 'x...x..xx...x...', 0.5],
       ['snare', '....x.......x...', 0.22],
       ['hat', 'x.x.x.x.x.x.x.x.', 0.1, 0.2],
     ],
-    fill: 'snare', sparkle: 0,
+    fill: 'snare',
   },
   night: {
-    bpm: 116, swing: 0, key: 57, scale: MINOR_PENTA, bars: 1, gain: 0.445,
+    bpm: 116, swing: 0, key: 57, scale: MINOR_PENTA, bars: 1, gain: 0.49,
     chords: [[0, MIN7], [0, MIN7], [-4, MAJ7], [-5, MIN7]],
-    pad: { wave: 'sawtooth', vol: 0.2, atk: 0.3, rel: 0.8, det: 12, lp: 450 },
+    pad: { wave: 'sawtooth', vol: 0.2, atk: 0.3, rel: 0.8, det: 12, lp: [450, 0] },
     lead: {
       mode: 'tune', patch: 'bite', oct: 0, vol: 0.2,
       rhythms: ['x.....x...x.....', 'x..x........x...', '..x.....x..x....', 'x.......x.x.....'],
     },
-    bass: { pattern: 'x.x.x...x.x...xo', wave: 'sawtooth', vol: 0.26, len: 1.7, hold: 0.4, lp: [600, 180] },
+    bass: { pattern: 'x.x.x...x.x...xo', wave: 'sawtooth', vol: 0.26, len: 1.7, lp: [180, 1.7] },
     drums: [
       ['kick', 'x.......x..x....', 0.45],
       ['snare', '............x...', 0.14],
       ['hat', '..x...x...x...x.', 0.08, 0.12],
     ],
-    crickets: 0.35, sparkle: 0,
+    crickets: 0.35,
   },
   danger: {
-    bpm: 160, swing: 0, key: 62, bars: 1, gain: 0.465,
+    bpm: 160, swing: 0, key: 62, bars: 1, gain: 0.35,
     chords: [[0, MIN], [0, MIN], [-4, MAJ], [-2, MAJ]],
-    pad: { wave: 'sawtooth', vol: 0.22, atk: 0.05, rel: 0.3, det: 10, lp: 700 },
+    pad: { wave: 'sawtooth', vol: 0.22, atk: 0.05, rel: 0.3, det: 10, lp: [700, 0] },
     lead: {
       mode: 'arp', patch: 'chip', oct: 0, span: 2, rise: 0, vol: 0.26,
       rhythms: ['x.xx.xx.x.xx.xx.', 'xx.xx.x.xx.xx.x.', 'x.x.xx.xx.x.xxx.'],
       shapes: [[1], [2, -1], [-1], [1, 1, -2]],
     },
-    bass: { pattern: 'x.x.x.x.x.x.x.xo', wave: 'sawtooth', vol: 0.26, len: 1.6, hold: 0.4, lp: [900, 250] },
+    bass: { pattern: 'x.x.x.x.x.x.x.xo', wave: 'sawtooth', vol: 0.26, len: 1.6, lp: [250, 1.8] },
     stabs: { pattern: '..x..x....x..x..', vol: 0.1 },
     drums: [
       ['kick', 'x...x...x...x.x.', 0.5],
@@ -639,29 +642,29 @@ const MOODS = {
       ['hat', 'x.x.x.x.x.x.x.x.', 0.13, 0.4],
       ['shaker', 'xxxxxxxxxxxxxxxx', 0.04],
     ],
-    fill: 'snare', riser: 0.1, sparkle: 0,
+    fill: 'snare', riser: 0.1,
   },
   boss: {
-    bpm: 92, swing: 0.15, key: 52, scale: DARK_PENTA, bars: 1, gain: 0.31,
+    bpm: 92, swing: 0.22, key: 52, scale: DARK_PENTA, bars: 1, gain: 0.29,
     chords: [[0, MIN], [1, MAJ], [0, MIN], [-2, MIN]],
-    pad: { wave: 'sawtooth', vol: 0.3, atk: 0.2, rel: 0.5, det: 12, lp: 500 },
+    pad: { wave: 'sawtooth', vol: 0.3, atk: 0.2, rel: 0.5, det: 12, lp: [500, 0] },
     lead: {
       mode: 'tune', patch: 'growl', oct: 12, vol: 0.26,
       rhythms: ['x.....x.....x...', 'x.......x...x.x.', 'x...x.......x...'],
     },
-    bass: { pattern: 'x.....x.x.....xo', wave: 'sawtooth', vol: 0.4, len: 2.5, hold: 0.4, lp: [500, 150] },
+    bass: { pattern: 'x.....x.x.....xo', wave: 'sawtooth', vol: 0.4, len: 2.5, lp: [150, 1.7] },
     drums: [
       ['stomp', 'x.......x.......', 0.9],
       ['kick', '......x.......xx', 0.5],
       ['snare', '....x.......x...', 0.35],
       ['shaker', '..x...x...x...x.', 0.06],
     ],
-    fill: 'kick', sparkle: 0,
+    fill: 'kick',
   },
   eclipse: {
     bpm: 56, swing: 0, key: 61, bars: 2, gain: 0.175,
     chords: [[0, MINMAJ7], [6, MINMAJ7], [0, MINMAJ7], [3, DIM7]],
-    pad: { wave: 'triangle', vol: 0.4, atk: 2, rel: 2.5, det: 28, lp: 800 },
+    pad: { wave: 'triangle', vol: 0.4, atk: 2, rel: 2.5, det: 28, lp: [800, 0] },
     lead: {
       mode: 'arp', patch: 'glass', oct: 12, span: 1, rise: 0, vol: 0.2,
       rhythms: ['x...........x...', '......x.........', 'x.......x.....x.', '..........x.....'],
@@ -671,15 +674,15 @@ const MOODS = {
     drone: 0.28, sparkle: 0.15,
   },
   ship: {
-    bpm: 124, swing: 0, key: 62, bars: 1, gain: 0.3,
+    bpm: 124, swing: 0, key: 62, bars: 1, gain: 0.345,
     chords: [[0, MAJ7], [2, MAJ], [4, MIN7], [7, MAJ]],
-    pad: { wave: 'triangle', vol: 0.3, atk: 0.3, rel: 0.8, det: 9, lp: [700, 2200] },
+    pad: { wave: 'triangle', vol: 0.3, atk: 0.3, rel: 0.8, det: 9, lp: [700, 1.6] },
     lead: {
       mode: 'arp', patch: 'chip', oct: 0, span: 2, rise: 1, vol: 0.26,
       rhythms: ['x.x.x.x.x.x.x.x.', 'x.xxx.x.x.xxx.x.', 'x.x.x.xxx.x.x.xx'],
       shapes: [[1], [2, -1], [1, 1, 1, -2]],
     },
-    bass: { pattern: 'x.......x.....o.', wave: 'triangle', vol: 0.22, len: 6, hold: 0.5, lp: 500 },
+    bass: { pattern: 'x.......x.....o.', wave: 'triangle', vol: 0.22, len: 6, lp: [500, 0] },
     drums: [
       ['kick', 'x.......x.......', 0.45],
       ['hat', '..x...x...x...x.', 0.1, 0.1],
@@ -688,348 +691,203 @@ const MOODS = {
   },
 };
 
-const LEAD = {
-  keys(v, f, len, vol) {
-    tone(v, 'triangle', f, 0.9, vol, { lp: [1800, 500], echo: true });
-  },
-  bite(v, f, len, vol) {
-    tone(v, 'sawtooth', f, 0.24, vol * 0.7, { lp: [3200, 600], echo: true });
-    tone(v, 'square', f, 0.14, vol * 0.4, { lp: [2000, 700] });
-  },
-  chip(v, f, len, vol) {
-    tone(v, 'square', f, 0.16, vol * 0.5, { lp: [2600, 900], echo: true });
-    tone(v, 'triangle', f, 0.2, vol * 0.6);
-  },
-  growl(v, f, len, vol) {
-    for (const det of [-9, 9]) {
-      tone(v, 'sawtooth', f, len, vol * 0.6, { atk: 0.04, hold: len * 0.6, det, vib: [5.5, 0.012], lp: [700, 1700, 900] });
-    }
-  },
-  glass(v, f, len, vol) {
-    tone(v, 'sine', f, 2.4, vol, { atk: 0.09, det: -18, echo: true });
-    tone(v, 'sine', f, 2.4, vol, { atk: 0.09, det: 22 });
-  },
-};
-
-const DRUM = {
-  kick(v, vol) {
-    tone(v, 'sine', [150, 46], 0.2, vol);
-    noise(v, 'lowpass', 1200, 0.02, vol * 0.3);
-  },
-  snare(v, vol) {
-    noise(v, 'bandpass', 1900, 0.12, vol * 1.6, { q: 0.9 });
-    tone(v, 'triangle', [220, 150], 0.08, vol * 0.5);
-  },
-  hat(v, vol) {
-    noise(v, 'highpass', 7500, 0.035, vol);
-  },
-  shaker(v, vol) {
-    noise(v, 'bandpass', 5200, 0.07, vol * 2, { atk: 0.02, q: 1.5 });
-  },
-  stomp(v, vol) {
-    thump(v, 0, vol, 115, 0.55);
-    tone(v, 'sawtooth', [58, 29], 0.4, vol * 0.3, { lp: [400, 90] });
-  },
-};
-
-function chordTones(m, slot) {
-  const [root, intervals] = m.chords[slot % m.chords.length];
-  return intervals.map((i) => m.key + root + i);
+function motif(m) {
+  let d = rnd(5);
+  return [...pick(m.lead.rhythms)].map((c) => (c === 'x' ? (d = clamp(d + pick([-2, -1, -1, 0, 1, 1, 2]), -1, 7)) : null));
 }
 
-function snap(midi, tones) {
-  let best = tones[0];
-  for (const t of tones) {
-    const near = t + 12 * Math.round((midi - t) / 12);
-    if (Math.abs(near - midi) < Math.abs(best - midi)) best = near;
+function mutate(src) {
+  const out = src.slice(), hits = out.flatMap((d, i) => (d === null ? [] : [i]));
+  for (let n = 0; n < 2; n++) {
+    const i = pick(hits);
+    out[i] = clamp(out[i] + pick([-1, 1]), -1, 7);
   }
-  return best;
+  return out;
 }
 
-function fold(midi, floor) {
-  return floor + mod(midi - floor, 12);
-}
-
-function bounce(i, n) {
-  const k = mod(i, 2 * (n - 1));
-  return k < n ? k : 2 * (n - 1) - k;
-}
-
-function musicEngine(kit, bus, echo) {
-  const { ctx, rand } = kit;
-  const roll = (list) => list[Math.floor(rand() * list.length)];
-  let name = null, m = null, deck = null, step = 0, next = 0, stepDur = 0, motif = null, line = [], tones = [];
-
-  function freshMotif() {
-    const rhythm = roll(m.lead.rhythms), degs = [];
-    let d = Math.floor(rand() * 5);
-    for (const c of rhythm) {
-      if (c !== 'x') continue;
-      degs.push(d);
-      d = clamp(d + roll([-2, -1, -1, 0, 1, 1, 2]), -1, 7);
+function composer(m) {
+  let theme = null;
+  const degree = (d) => m.key + m.lead.oct + 12 * Math.floor(d / m.scale.length) + m.scale[mod(d, m.scale.length)];
+  const tune = (bar) => {
+    const phase = bar % 4;
+    if (phase === 0) theme = !theme || Math.random() < 0.25 ? motif(m) : mutate(theme);
+    const degs = (phase === 1 ? mutate(theme) : phase === 2 ? motif(m) : theme).slice();
+    if (phase === 3) {
+      const last = degs.findLastIndex((d) => d !== null), n = m.scale.length;
+      degs[last] = Math.round(degs[last] / n) * n;
     }
-    return { rhythm, degs };
-  }
-
-  function mutate(src) {
-    const degs = src.degs.slice();
-    for (let n = 0; n < 2; n++) {
-      const i = Math.floor(rand() * degs.length);
-      degs[i] = clamp(degs[i] + roll([-1, 1]), -1, 7);
-    }
-    return { rhythm: src.rhythm, degs };
-  }
-
-  function degree(d) {
-    const n = m.scale.length;
-    return m.key + m.lead.oct + 12 * Math.floor(d / n) + m.scale[mod(d, n)];
-  }
-
-  function tuneBar(bar) {
-    const phase = bar % 4, out = new Array(16);
-    if (phase === 0) motif = !motif || rand() < 0.25 ? freshMotif() : mutate(motif);
-    const src = phase === 2 ? freshMotif() : phase === 1 ? mutate(motif) : motif;
-    let i = 0, last = 0;
-    for (let s = 0; s < 16; s++) {
-      if (src.rhythm[s] !== 'x') continue;
-      const note = degree(src.degs[i++]);
-      out[s] = s % 8 === 0 ? snap(note, tones) : note;
-      last = s;
-    }
-    if (phase === 3) out[last] = snap(out[last], [tones[0]]);
-    return out;
-  }
-
-  function arpBar(bar) {
-    const { span, rise, oct, rhythms, shapes } = m.lead, ladder = [], out = new Array(16);
-    for (let o = 0; o < span; o++) for (const t of tones) ladder.push(t + oct + 12 * o);
-    ladder.push(tones[0] + oct + 12 * span);
-    ladder.sort((a, b) => a - b);
-    const rhythm = roll(rhythms), shape = roll(shapes);
-    let i = rise ? (bar % 4) * rise : Math.floor(rand() * ladder.length), n = 0;
-    for (let s = 0; s < 16; s++) {
-      if (rhythm[s] !== 'x') continue;
-      out[s] = ladder[bounce(i, ladder.length)];
-      i += rand() < 0.15 ? roll([-2, 2, 3]) : shape[n++ % shape.length];
-    }
-    return out;
-  }
-
-  function padChord(v, span) {
-    const p = m.pad, floor = m.key - 5;
-    for (const t of tones) {
-      for (const det of [-p.det, p.det]) {
-        tone(v, p.wave, hz(fold(t, floor)), span + p.rel, p.vol / tones.length, { atk: p.atk, hold: span - p.atk, det, lp: p.lp });
-      }
-    }
-  }
-
-  function drone(v, span) {
-    const f = hz(fold(tones[0], 36)), dur = span + 2.5, shape = { atk: 1.5, hold: span - 1.5 };
-    tone(v, 'sine', f, dur, m.drone, { ...shape, det: -14 });
-    tone(v, 'sine', f, dur, m.drone, { ...shape, det: 14 });
-    tone(v, 'triangle', f * 1.5, dur, m.drone * 0.25, { ...shape, det: 9 });
-    noise(v, 'bandpass', [300, 700, 300], dur, m.drone * 1.5, { ...shape, q: 2 });
-  }
-
-  function sparkle(v) {
-    const at = Math.floor(rand() * 12) * stepDur, first = Math.floor(rand() * tones.length);
-    for (let i = 0; i < 4; i++) {
-      const note = tones[(first + i) % tones.length] + 24 + (i > 1 ? 12 : 0);
-      tone(v, 'sine', hz(note), 0.5, 0.05, { at: at + i * stepDur * 0.5, echo: true });
-    }
-  }
-
-  function crickets(v) {
-    const at = Math.floor(rand() * 14) * stepDur, f = 4100 + rand() * 500;
-    for (let i = 0; i < 3; i++) tone(v, 'sine', f, 0.03, 0.035, { at: at + i * 0.05, atk: 0.002 });
-  }
-
-  function riser(v) {
-    const dur = stepDur * 16;
-    noise(v, 'bandpass', [500, 5000], dur, m.riser, { atk: dur * 0.9, q: 2 });
-  }
-
-  function startBar(v, bar) {
-    const span = m.bars * 16 * stepDur;
-    tones = chordTones(m, Math.floor(bar / m.bars));
-    line = m.lead.mode === 'tune' ? tuneBar(bar) : arpBar(bar);
-    if (bar % m.bars === 0) {
-      padChord(v, span);
-      if (m.drone) drone(v, span);
-    }
-    if (rand() < m.sparkle) sparkle(v);
-    if (m.crickets && rand() < m.crickets) crickets(v);
-    if (m.riser && bar % 4 === 3) riser(v);
-  }
-
-  function gap(s) {
-    let n = 1;
-    while (n < 8 && line[s + n] === undefined) n++;
-    return n;
-  }
-
-  function playLead(v, s) {
-    if (line[s] !== undefined) LEAD[m.lead.patch](v, hz(line[s]), gap(s) * stepDur, m.lead.vol);
-  }
-
-  function playBass(v, s) {
-    const b = m.bass, offset = BASS_STEP[b.pattern[s]];
-    if (offset === undefined) return;
-    const f = hz(fold(tones[0], 36) + offset), dur = b.len * stepDur, shape = { atk: 0.008, hold: dur * b.hold };
-    tone(v, b.wave, f, dur, b.vol, { ...shape, lp: b.lp });
-    tone(v, 'sine', f, dur, b.vol * 0.5, shape);
-  }
-
-  function playStabs(v, s) {
-    if (m.stabs.pattern[s] !== 'x') return;
-    for (const t of tones) tone(v, 'sawtooth', hz(fold(t, m.key)), 0.14, m.stabs.vol, { lp: [2600, 700] });
-  }
-
-  function playDrums(v, s, bar) {
-    for (const [drum, pattern, vol, ghost = 0] of m.drums) {
-      const c = pattern[step % pattern.length];
-      if (c === 'x') DRUM[drum](v, vol);
-      else if (c === 'o') DRUM[drum](v, vol * 0.45);
-      else if (rand() < ghost) DRUM[drum](v, vol * 0.35);
-    }
-    if (m.fill && bar % 4 === 3 && s >= 12 && rand() < 0.6) DRUM[m.fill](v, 0.3);
-  }
-
-  function playStep(t) {
-    const s = step % 16, bar = (step - s) / 16, v = voice(kit, deck, t, 1);
-    if (s === 0) startBar(v, bar);
-    playLead(v, s);
-    if (m.bass) playBass(v, s);
-    if (m.stabs) playStabs(v, s);
-    playDrums(v, s, bar);
-  }
-
-  function setMood(mood, when) {
-    if (mood === name) return;
-    if (!MOODS[mood]) throw new Error(`audio: unknown music mood "${mood}"`);
-    if (deck) deck.gain.setTargetAtTime(0, when, FADE_TIME_CONSTANT);
-    name = mood;
-    m = MOODS[mood];
-    stepDur = 15 / m.bpm;
-    deck = ctx.createGain();
-    deck.gain.setValueAtTime(0, when);
-    deck.gain.setTargetAtTime(m.gain, when, FADE_TIME_CONSTANT);
-    deck.connect(bus);
-    echo.delay.delayTime.setTargetAtTime(3 * stepDur, when, 0.2);
-    step = 0;
-    motif = null;
-    next = Math.max(next, when + 0.03);
-  }
-
-  function resync() {
-    step += mod(-step, 16);
-    next = ctx.currentTime + 0.03;
-  }
-
-  function schedule(until) {
-    if (!m) return;
-    if (next < ctx.currentTime) resync();
-    while (next < until) {
-      playStep(next + (step % 2) * m.swing * stepDur);
-      step++;
-      next += stepDur;
-    }
-  }
-
-  return { setMood, schedule };
-}
-
-export function create(ctx, seed) {
-  const rand = mulberry32(seed), out = masterChain(ctx), sfx = ctx.createGain(), musicBus = ctx.createGain();
-  musicBus.gain.value = MUSIC_GAIN;
-  sfx.connect(out);
-  musicBus.connect(out);
-  const echo = echoSend(ctx, musicBus);
-  const kit = { ctx, rand, buf: noiseBuffer(ctx, rand), echo: echo.input };
-  const music = musicEngine(kit, musicBus, echo);
-  let voices = [];
-
-  function loudness(v, t) {
-    return (v.level * (v.end - t)) / (v.end - v.t);
-  }
-
-  function steal(v, t) {
-    v.out.gain.setTargetAtTime(0, t, 0.006);
-    for (const src of v.srcs) src.stop(t + 0.04);
-    voices.splice(voices.indexOf(v), 1);
-  }
-
-  function admit(level, t) {
-    voices = voices.filter((v) => v.end > t);
-    if (voices.length < MAX_VOICES) return true;
-    let quietest = voices[0];
-    for (const v of voices) if (loudness(v, t) < loudness(quietest, t)) quietest = v;
-    if (level < loudness(quietest, t)) return false;
-    steal(quietest, t);
-    return true;
-  }
-
-  function play(name, { volume = 1, pitch = 1 } = {}, when = ctx.currentTime) {
-    const level = volume * (BIG.has(name) ? 4 : 1);
-    if (volume < 0.002 || !admit(level, when)) return;
-    const bus = ctx.createGain(), spread = TUNED.has(name) ? 0.006 : 0.05;
-    bus.gain.value = volume;
-    bus.connect(sfx);
-    const v = voice(kit, bus, when, pitch * (1 + (rand() * 2 - 1) * spread));
-    v.level = level;
-    FX[name](v);
-    voices.push(v);
-  }
-
-  return {
-    play,
-    schedule: music.schedule,
-    setMusic: (mood, when = ctx.currentTime) => music.setMood(mood, when),
-    setVolume: (level) => out.gain.setTargetAtTime(level, ctx.currentTime, 0.02),
-    voiceCount: () => voices.length,
+    return degs.map((d) => (d === null ? null : degree(d)));
   };
+  const climb = (bar, tones) => {
+    const { span, rise, oct, shapes } = m.lead, shape = pick(shapes);
+    const ladder = [...Array(span).keys()].flatMap((o) => tones.map((t) => t + oct + 12 * o)).concat(tones[0] + oct + 12 * span);
+    let i = rise ? (bar % 4) * rise : rnd(ladder.length), n = 0;
+    return [...pick(m.lead.rhythms)].map((c) => {
+      if (c !== 'x') return null;
+      const note = ladder[bounce(i, ladder.length)];
+      i += Math.random() < 0.15 ? pick([-2, 2, 3]) : shape[n++ % shape.length];
+      return note;
+    });
+  };
+  return (bar, tones) => (m.lead.mode === 'tune' ? tune(bar) : climb(bar, tones));
 }
 
-let ctx = null, engine = null, timer = 0, mood = 'menu', volume = 1, paused = false;
+function deck(m, dest) {
+  const nodes = [], keep = (node) => (nodes.push(node), node), stepDur = 15 / m.bpm;
+  const poly = (patch) => keep(new Tone.PolySynth(Tone.MonoSynth, patch));
+  const out = keep(new Tone.Gain(0)).connect(dest);
+  out.gain.rampTo(m.gain, FADE);
+  const echo = keep(new Tone.FeedbackDelay({ delayTime: 3 * stepDur, feedback: 0.42 })).connect(out);
+  const [leadPatch, wet] = LEAD[m.lead.patch];
+  echo.wet.value = wet;
+  const lead = poly(leadPatch).connect(echo);
+  const p = m.pad, pad = poly(mono(`fat${p.wave}`, [p.atk, 0.01, 1, p.rel], p.lp, { spread: 2 * p.det })).connect(out);
+  const bass = m.bass && poly(mono(m.bass.wave, [0.008, m.bass.len * stepDur, 0, 0.05], m.bass.lp)).connect(out);
+  const stabs = m.stabs && poly(mono('sawtooth', [0.004, 0.14, 0, 0.05], [700, 1.9])).connect(out);
+  const sparkle = m.sparkle && poly(mono('sine', [0.004, 0.5, 0, 0.1], [5000, 0])).connect(echo);
+  const cricket = m.crickets && poly(mono('sine', [0.002, 0.03, 0, 0.01], [8000, 0])).connect(out);
+  const drone = m.drone && poly(mono('fatsine', [1.5, 0.01, 1, 2.5], [2000, 0], { spread: 28 })).connect(out);
+  const riseFilter = m.riser && keep(new Tone.Filter({ type: 'bandpass', Q: 2 })).connect(out);
+  const riser = m.riser && keep(new Tone.NoiseSynth({ envelope: { attack: 14 * stepDur, decay: 2 * stepDur, sustain: 0 } })).connect(riseFilter);
+  const kit = Object.fromEntries(m.drums.map(([name]) => [name, DRUM[name](keep, out)]));
+  const compose = composer(m);
+  let tones = [], line = [];
 
-function tick() {
-  engine.schedule(ctx.currentTime + LOOKAHEAD);
+  function bar(n, time) {
+    const span = m.bars * 16 * stepDur;
+    const [root, intervals] = m.chords[Math.floor(n / m.bars) % m.chords.length];
+    tones = intervals.map((i) => m.key + root + i);
+    line = compose(n, tones);
+    if (n % m.bars === 0) {
+      pad.triggerAttackRelease(tones.map((t) => hz(fold(t, m.key - 5))), span, time, p.vol / tones.length);
+      if (drone) drone.triggerAttackRelease([hz(fold(tones[0], 36)), hz(fold(tones[0], 36) + 7)], span, time, m.drone);
+    }
+    if (sparkle && Math.random() < m.sparkle) {
+      const at = rnd(12) * stepDur, first = rnd(tones.length);
+      for (let i = 0; i < 4; i++) sparkle.triggerAttackRelease(hz(tones[(first + i) % tones.length] + (i > 1 ? 36 : 24)), 0.5, time + at + i * stepDur * 0.5, 0.05);
+    }
+    if (cricket && Math.random() < m.crickets) {
+      const at = rnd(14) * stepDur, f = 4100 + Math.random() * 500;
+      for (let i = 0; i < 3; i++) cricket.triggerAttackRelease(f, 0.03, time + at + i * 0.05, 0.035);
+    }
+    if (riser && n % 4 === 3) {
+      riseFilter.frequency.setValueAtTime(500, time);
+      riseFilter.frequency.exponentialRampToValueAtTime(5000, time + 16 * stepDur);
+      riser.triggerAttackRelease(16 * stepDur, time, m.riser);
+    }
+  }
+
+  let step = 0;
+  function play(time) {
+    const k = step++, s = k % 16, n = (k - s) / 16;
+    if (s === 0) bar(n, time);
+    // After a main thread stall Tone replays every missed step at once; dropping late ones avoids a burst.
+    if (time < ctx.currentTime) return;
+    if (line[s] !== null) {
+      let gap = 1;
+      while (gap < 8 && line[s + gap] === null) gap++;
+      lead.triggerAttackRelease(hz(line[s]), gap * stepDur, time, m.lead.vol);
+    }
+    const bassStep = bass && BASS_STEP[m.bass.pattern[s]];
+    if (bassStep !== undefined) bass.triggerAttackRelease(hz(fold(tones[0], 36) + bassStep), m.bass.len * stepDur * 0.5, time, m.bass.vol);
+    if (stabs && m.stabs.pattern[s] === 'x') stabs.triggerAttackRelease(tones.map((t) => hz(fold(t, m.key))), 0.14, time, m.stabs.vol);
+    const fill = m.fill && n % 4 === 3 && s >= 12 && Math.random() < 0.6;
+    for (const [name, pattern, vol, ghost = 0] of m.drums) {
+      const c = pattern[k % pattern.length];
+      const hit = c === 'x' ? vol : c === 'o' ? vol * 0.45 : Math.random() < ghost ? vol * 0.35 : 0;
+      const vel = fill && name === m.fill ? Math.max(hit, 0.3) : hit;
+      if (vel) kit[name](time, vel);
+    }
+  }
+
+  function stop() {
+    out.gain.rampTo(0, FADE);
+    setTimeout(() => nodes.forEach((node) => node.dispose()), (FADE + 3) * 1000);
+  }
+
+  return { play, stop };
+}
+
+let ctx = null, kit = null, sfx = null, music = null, current = null, mood = 'menu', volume = 1, paused = false, voices = [];
+
+function startMusic() {
+  const transport = getContext().transport, m = MOODS[mood];
+  current?.stop();
+  current = deck(m, music);
+  transport.bpm.value = m.bpm;
+  transport.swing = m.swing;
+  kit.echoDelay.delayTime.setTargetAtTime(45 / m.bpm, ctx.currentTime, 0.2);
+}
+
+function loudness(v, t) {
+  return (v.level * (v.end - t)) / (v.end - v.t);
+}
+
+function admit(level, t) {
+  voices = voices.filter((v) => v.end > t);
+  if (voices.length < MAX_VOICES) return true;
+  const quietest = voices.reduce((a, v) => (loudness(v, t) < loudness(a, t) ? v : a));
+  if (level < loudness(quietest, t)) return false;
+  quietest.out.gain.setTargetAtTime(0, t, 0.006);
+  for (const src of quietest.srcs) src.stop(t + 0.04);
+  voices.splice(voices.indexOf(quietest), 1);
+  return true;
+}
+
+function play(name, { volume = 1, pitch = 1 }) {
+  const t = ctx.currentTime, level = volume * (BIG.has(name) ? 4 : 1);
+  if (volume < 0.002 || !admit(level, t)) return;
+  const bus = ctx.createGain(), spread = TUNED.has(name) ? 0.006 : 0.05;
+  bus.gain.value = volume;
+  bus.connect(sfx);
+  const v = voice(kit, bus, t, pitch * (1 + (kit.rand() * 2 - 1) * spread));
+  v.level = level;
+  FX[name](v);
+  voices.push(v);
 }
 
 function applyPaused() {
-  if (paused) {
-    clearInterval(timer);
-    timer = 0;
-    ctx.suspend();
-    return;
-  }
-  ctx.resume();
-  if (!timer) timer = setInterval(tick, TICK_MS);
+  if (paused) ctx.suspend();
+  else ctx.resume();
 }
 
 export const audio = {
   unlock() {
     if (!ctx) {
       ctx = new AudioContext();
-      engine = create(ctx, Date.now());
-      engine.setVolume(volume);
-      engine.setMusic(mood);
+      setContext(ctx);
+      const dest = getContext().destination;
+      dest.chain(
+        new Tone.Compressor({ threshold: -10, knee: 8, ratio: 8, attack: 0.003, release: 0.15 }),
+        new Tone.Compressor({ threshold: -3, knee: 0, ratio: 20, attack: 0.003, release: 0.01 }),
+        new Tone.WaveShaper((x) => (Math.abs(x) < 0.7 ? x : Math.sign(x) * (0.7 + 0.25 * Math.tanh((Math.abs(x) - 0.7) / 0.25)))),
+      );
+      dest.volume.value = Tone.gainToDb(volume);
+      sfx = ctx.createGain();
+      sfx.gain.value = SFX_GAIN;
+      Tone.connect(sfx, dest);
+      const rand = mulberry32(Date.now()), echo = echoSend(ctx, sfx);
+      kit = { ctx, rand, buf: noiseBuffer(ctx, rand), echo: echo.input, echoDelay: echo.delay };
+      music = new Tone.Gain(MUSIC_GAIN).connect(dest);
+      startMusic();
+      getContext().transport.scheduleRepeat((time) => current.play(time), '16n');
+      getContext().transport.start();
     }
     applyPaused();
   },
   setMusic(next) {
     if (!MOODS[next]) throw new Error(`audio: unknown music mood "${next}"`);
+    if (next === mood) return;
     mood = next;
-    if (engine) engine.setMusic(next);
+    if (ctx) startMusic();
   },
-  play(name, opts) {
+  play(name, opts = {}) {
     if (!FX[name]) throw new Error(`audio: unknown effect "${name}"`);
-    if (engine && !paused) engine.play(name, opts);
+    if (ctx && !paused) play(name, opts);
   },
-  setVolume(master) {
-    volume = master;
-    if (engine) engine.setVolume(master);
+  setVolume(level) {
+    volume = level;
+    if (ctx) getContext().destination.volume.rampTo(Tone.gainToDb(level), 0.02);
   },
   setPaused(value) {
     paused = value;

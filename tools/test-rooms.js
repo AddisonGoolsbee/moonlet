@@ -361,7 +361,7 @@ async function browser() {
   check('room hides the make-a-game row', await host.run(`getComputedStyle(document.querySelector('.private-row')).display === 'none'`));
   const roomInfo = await (await api(`/api/rooms/${code}`)).json();
   check('server got the browser settings', roomInfo.settings.bots === 3 && roomInfo.settings.size === 0.6 && roomInfo.settings.water === 50 && !roomInfo.settings.eventList.includes('meteor'), JSON.stringify(roomInfo.settings));
-  check('browser planet uses the room radius', await host.run(`import('/shared/world.js').then((m) => m.R)`) === 54 * 0.6);
+  check('browser planet uses the room radius', await host.run('window.__moonlet.R') === 54 * 0.6);
   await host.shot('room-start');
   await host.run(`(() => { const i = document.querySelector('#name'); i.value = 'Host'; document.querySelector('.play').click(); })()`);
   check('host joins and plays', await host.until(`document.body.classList.contains('is-playing')`));
