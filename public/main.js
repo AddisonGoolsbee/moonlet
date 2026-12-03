@@ -513,7 +513,7 @@ function buildPlaces() {
   ship.mesh = new THREE.Mesh(geos.ship, propMaterial);
   ship.mesh.visible = false;
   scene.add(ship.mesh);
-  tour.mesh = saucer();
+  tour.mesh = saucer(false);
   tour.mesh.visible = false;
   placeOn(new THREE.Mesh(geos.springRocks, propMaterial), places.springs, 0.25);
   flatDisc(places.springs, 6.4, R + 0.08, '#5ff2d6', 0.75);
@@ -1323,22 +1323,24 @@ function updateShip(dt, now) {
   ship.mesh.rotateY(now / 900);
 }
 
-const TOUR = { altitude: 20, scale: 1.5, speed: 11, turn: 0.55, look: 1.4, near: 14, linger: 16000, entry: 2.5 };
+const TOUR = { altitude: 15, scale: 1.5, speed: 11, turn: 0.55, look: 1.4, near: 14, reach: 24, linger: 16000, entry: 2.5 };
 const tour = {
   on: false, id: 0, mesh: null, follow: null, nextAim: 0, sentAt: 0, blend: 0,
   p: new THREE.Vector3(0, 1, 0), f: new THREE.Vector3(0, 0, 1), view: new THREE.Vector3(0, 0, 1), aim: new THREE.Vector3(0, 1, 0),
   lookDir: new THREE.Vector3(0, 1, 0), from: new THREE.Vector3(), cam: new THREE.Vector3(), look: new THREE.Vector3(),
 };
 const visitors = new Map();
-const beamGeo = new THREE.ConeGeometry(2.6, 12, 20, 1, true);
+const beamGeo = new THREE.ConeGeometry(2.6, 9, 20, 1, true);
 const beamMaterial = new THREE.MeshBasicMaterial({ color: '#c9b6ff', transparent: true, opacity: 0.16, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
 
-function saucer() {
+function saucer(beamed) {
   const mesh = new THREE.Mesh(placeGeos.tour, propMaterial);
-  const beam = new THREE.Mesh(beamGeo, beamMaterial);
-  beam.position.y = -6;
-  beam.rotation.x = Math.PI;
-  mesh.add(beam);
+  if (beamed) {
+    const beam = new THREE.Mesh(beamGeo, beamMaterial);
+    beam.position.y = -beamGeo.parameters.height / 2;
+    beam.rotation.x = Math.PI;
+    mesh.add(beam);
+  }
   mesh.scale.setScalar(TOUR.scale);
   scene.add(mesh);
   return mesh;
@@ -1356,7 +1358,7 @@ function applyVisitors(rows) {
     if (id === tour.id) continue;
     let v = visitors.get(id);
     if (!v) {
-      v = { mesh: saucer(), p: new THREE.Vector3(x, y, z), tp: new THREE.Vector3() };
+      v = { mesh: saucer(true), p: new THREE.Vector3(x, y, z), tp: new THREE.Vector3() };
       visitors.set(id, v);
     }
     v.tp.set(x, y, z);
@@ -1441,7 +1443,8 @@ function updateTour(dt, now) {
   tangentize(tour.f, tour.p);
   tangentize(tour.view, tour.p);
   if (goal.distanceTo(tour.p) * R > 3) turnToward(tour.view, tour.p, goal, TOUR.look * dt);
-  tour.lookDir.lerp(goal, 1 - Math.exp(-3 * dt)).normalize();
+  tmpA.copy(tour.p).addScaledVector(tour.view, Math.min(goal.distanceTo(tour.p) * R, TOUR.reach) / R).normalize();
+  tour.lookDir.lerp(tmpA, 1 - Math.exp(-3 * dt)).normalize();
   placeSaucer(tour.mesh, tour.p, now, 0);
   if (now - tour.sentAt < 100) return;
   tour.sentAt = now;
@@ -1452,7 +1455,7 @@ function updateTour(dt, now) {
 function tourCamera(dt) {
   tour.blend = Math.min(1, tour.blend + dt / TOUR.entry);
   const ease = smooth(0, 1, tour.blend);
-  tour.cam.copy(tour.mesh.position).addScaledVector(tour.view, -16).addScaledVector(tour.p, 7);
+  tour.cam.copy(tour.mesh.position).addScaledVector(tour.view, -14).addScaledVector(tour.p, 6);
   tour.look.copy(tour.lookDir).multiplyScalar(R + ground(tour.lookDir));
   camera.position.lerpVectors(tour.from, tour.cam, ease);
   camera.up.lerpVectors(Y_AXIS, tour.p, ease).normalize();
@@ -2049,7 +2052,7 @@ const handlers = {
     else if (m.from === me.id) hud.toast(`Passed the hot potato to ${m.name}`);
     else if (!m.from) banner('Hot potato', `${m.name} has it. Run, or take it and pass it on.`, 'swarm');
   },
-  boom(m) {
+  popcorn(m) {
     const dir = tmpB.set(m.p[0], m.p[1], m.p[2]).normalize();
     const at = tmpA.copy(dir).multiplyScalar(R + ground(dir) + 0.8);
     burst(at, dir, '#fff6d5', 12, 6, 0.9);
@@ -3092,4 +3095,4 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 
-window.__moonlet = { me, avatars, nodeViews, roster, shots, critters, boss, keys, tick, tour, camera };
+window.__moonlet = { me, avatars, nodeViews, roster, shots, critters, boss, keys, tick };
