@@ -1809,8 +1809,9 @@ function nearestPlayer(p, range, now, reach) {
   for (const pl of players.values()) {
     if (pl.dead || untouchable(pl, now)) continue;
     const gap = dist(p, pl.p);
+    if (gap >= range) continue;
     const rank = reach(pl.p) ? gap : gap + range;
-    if (gap < range && rank < bestRank) {
+    if (rank < bestRank) {
       best = pl;
       bestRank = rank;
     }
