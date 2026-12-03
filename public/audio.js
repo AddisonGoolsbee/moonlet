@@ -503,6 +503,16 @@ const FX = {
     noise(v, 'bandpass', [700, 4200], 0.16, 0.9, { atk: 0.03, q: 1.5 });
     tone(v, 'sine', [300, 900], 0.1, 0.12, { atk: 0.02 });
   },
+  grapple(v) {
+    noise(v, 'bandpass', 2600, 0.03, 0.5, { q: 3 });
+    tone(v, 'square', [900, 1400], 0.05, 0.08, { lp: 3000 });
+    noise(v, 'bandpass', [500, 2600], 0.45, 0.7, { at: 0.06, atk: 0.12, q: 1.2 });
+  },
+  stasis(v) {
+    tone(v, 'sine', [520, 130], 0.9, 0.22, { atk: 0.02, vib: [6, 0.04] });
+    tone(v, 'triangle', [1040, 260], 0.7, 0.08, { atk: 0.05, echo: true });
+    noise(v, 'lowpass', [1800, 300], 0.6, 0.25, { atk: 0.05 });
+  },
   plantTurret(v) {
     noise(v, 'bandpass', 1200, 0.03, 0.6, { q: 2 });
     tone(v, 'sine', [185, 90], 0.08, 0.36);
