@@ -555,8 +555,8 @@ const me = {
   y: 0,
   vy: 0,
   pitch: 0.5,
-  dist: 11,
-  camDist: 11,
+  dist: 20,
+  camDist: 20,
   moving: false,
   level: 1,
   hp: 100,
@@ -1147,18 +1147,19 @@ const landing = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: '#f
 landing.visible = false;
 scene.add(landing);
 
-const lobTilt = () => (me.stats.lob === 1 && !me.pilot ? clamp((me.pitch - 0.3) * 1.3, 0, MAX_ELEVATION) : 0);
+const lobTilt = () => (me.stats.lob === 1 && !me.pilot ? clamp((me.pitch - 0.25) * 1.5, 0, MAX_ELEVATION) : 0);
 
 function updateAim() {
   aimLine.visible = false;
-  landing.visible = me.playing && !me.dead && (me.stats.lob === 1 || me.pilot);
+  landing.visible = me.playing && !me.dead && !me.stats.lap;
   if (!landing.visible) return;
-  if (landing.visible) {
+  {
     const a = (me.pilot ? EVENTS.ship.strikeRange : shotRange(me.stats) * Math.cos(lobTilt())) / R;
     tmpA.copy(me.p).multiplyScalar(Math.cos(a)).addScaledVector(me.c, Math.sin(a));
     landing.position.copy(tmpA).multiplyScalar(R + ground(tmpA) + 0.3);
     landing.quaternion.setFromUnitVectors(tmpB.set(0, 0, 1), tmpA);
-    landing.scale.setScalar(me.pilot ? EVENTS.ship.strikeSplash : me.stats.splash);
+    landing.scale.setScalar(me.pilot ? EVENTS.ship.strikeSplash : me.stats.lob ? me.stats.splash : 0.5 + me.stats.shotRadius);
+    landing.material.opacity = me.pilot || me.stats.lob ? 0.5 : 0.28;
   }
 }
 
@@ -1553,7 +1554,6 @@ window.addEventListener('mousemove', (e) => {
   yawDelta -= e.movementX * 0.0026;
   me.pitch = clamp(me.pitch + e.movementY * 0.002, 0.08, 1.25);
 });
-canvas.addEventListener('wheel', (e) => { me.dist = clamp(me.dist * (1 + Math.sign(e.deltaY) * 0.08), 6, 20); }, { passive: true });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
 const moveDir = new THREE.Vector3(), rightDir = new THREE.Vector3(), nextP = new THREE.Vector3();
@@ -1833,7 +1833,7 @@ function updateHud(now) {
   const span = (me.stats.dash ? ABILITY.dash.cooldown : ABILITY.turret.cooldown) * 1000;
   hud.setAbility(me.playing ? label : null, clamp(1 - (me.abilityAt - now) / span, 0, 1));
   sound.setMusic(!me.playing ? 'menu' : boss.state === 1 || boss.state === 2 ? 'boss' : eventOn('ship') ? 'ship' : eventOn('eclipse') ? 'eclipse'
-    : 'danger');
+    : meteors.size > 0 || eventOn('swarm') ? 'danger' : sky.material.uniforms.uDay.value > 0.5 ? 'day' : 'night');
   const wait = me.stats.regenDelay - (now - me.hurtAt) / 1000;
   hud.setRegen(!me.playing || me.dead || me.hp >= me.maxHp ? null : wait > 0 ? 'wait' : 'heal', Math.max(0, wait));
   const left = (timed.until - serverNow()) / 1000;

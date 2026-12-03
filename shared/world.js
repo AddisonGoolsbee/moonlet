@@ -8,7 +8,7 @@ export const LEVEL_CAP = 30;
 export const EVOLVE_LEVELS = [10, 20];
 export const POPULATION = 10;
 export const PROTECT_MS = 3000;
-export const UNDERDOG = { perLevel: 0.04, max: 2, min: 0.6 };
+export const UNDERDOG = { perLevel: 0.015, max: 1.5, min: 0.8 };
 export const SHOT_CANCEL = { survive: 0.25 };
 export const SPAWN_CLEARANCE = 18;
 export const RESPAWN_MS = 3500;
@@ -18,13 +18,13 @@ export const RARITY_NAMES = ['common', 'uncommon', 'rare'];
 export const DAY_SECONDS = 360;
 export const GRAVITY = 22;
 export const STOMP_RADIUS = 4.5;
-export const MAX_ELEVATION = 1.15;
+export const MAX_ELEVATION = 1.45;
 export const PLAYER_HEIGHT = 1.9;
 export const LAUNCH_FADE = 8;
 export const SWIM = { depth: -0.02, speed: 0.6, diveSpeed: 0.35, diveTime: 2, diveCooldown: 3, diveDepth: -1 };
 export const LUCKY = { chance: 0.06, xp: 5, heal: 35 };
 
-export const xpNeed = (level) => Math.round(36 * Math.pow(1.16, level - 1));
+export const xpNeed = (level) => Math.round(36 * Math.pow(1.13, level - 1));
 export const xpTotal = (level) => {
   let sum = 0;
   for (let i = 1; i < level; i++) sum += xpNeed(i);
@@ -32,7 +32,7 @@ export const xpTotal = (level) => {
 };
 export const BOUNTY_SHARE = 0.4;
 export const bounty = (score, multiplier) => Math.round(20 + score * Math.min(1, BOUNTY_SHARE * multiplier));
-export const maxHpAt = (stats, level) => Math.round(stats.maxHp * (1 + 0.015 * (level - 1)));
+export const maxHpAt = (stats, level) => Math.round(stats.maxHp * (1 + 0.025 * (level - 1)));
 export const sizeOf = (level) => 1 + 0.02 * (level - 1);
 
 export function sunDirection(ms, out) {
@@ -59,14 +59,14 @@ export const NODE_TYPES = {
 };
 
 export const CRITTERS = {
-  blob: { hp: 68, speed: 4.4, radius: 0.8, height: 1.0, touch: 18, xp: 12, sense: 13, count: 24 },
+  blob: { hp: 68, speed: 4.4, radius: 0.8, height: 1.0, touch: 8, xp: 12, sense: 13, count: 24 },
   hopper: { hp: 30, speed: 7, radius: 0.6, height: 1.0, touch: 0, xp: 16, sense: 10, count: 14 },
   spitter: { hp: 82, speed: 2.6, radius: 0.8, height: 1.4, touch: 0, xp: 24, sense: 20, count: 12, shoot: { every: 1.6, damage: 24, speed: 13, range: 17, radius: 0.45, burst: 1 } },
-  golem: { hp: 780, speed: 3.4, radius: 1.7, height: 2.9, touch: 100, xp: 220, sense: 18, count: 6 },
-  sentinel: { hp: 1050, speed: 0, radius: 1.5, height: 3.3, touch: 0, xp: 300, sense: 26, count: 0, respawn: 90, shoot: { every: 1.3, damage: 40, speed: 22, range: 28, radius: 0.5, burst: 3 } },
+  golem: { hp: 780, speed: 3.4, radius: 1.7, height: 2.9, touch: 60, xp: 220, sense: 18, count: 6 },
+  sentinel: { hp: 1050, speed: 0, radius: 1.5, height: 3.3, touch: 0, xp: 300, sense: 26, count: 0, respawn: 90, shoot: { every: 1.3, damage: 25, speed: 22, range: 28, radius: 0.5, burst: 3 } },
   golden: { hp: 120, speed: 10, radius: 0.6, height: 1.1, touch: 0, xp: 400, sense: 18, count: 0 },
   shard: { hp: 60, speed: 0, radius: 0.9, height: 1.6, touch: 0, xp: 150, sense: 0, count: 0 },
-  warden: { hp: 1350, speed: 3, radius: 1.8, height: 3.3, touch: 75, xp: 400, sense: 22, count: 0, shoot: { every: 1.5, damage: 40, speed: 18, range: 22, radius: 0.55, burst: 3 } },
+  warden: { hp: 1350, speed: 3, radius: 1.8, height: 3.3, touch: 40, xp: 400, sense: 22, count: 0, shoot: { every: 1.5, damage: 22, speed: 18, range: 22, radius: 0.55, burst: 3 } },
   turret: { hp: 120, speed: 0, radius: 0.7, height: 1.0, touch: 0, xp: 20, sense: 16, count: 0, shoot: { every: 0.7, damage: 0.5, speed: 26, range: 16, radius: 0.35, burst: 1 } },
 };
 export const CRITTER_KEYS = Object.keys(CRITTERS);
@@ -78,7 +78,7 @@ export const ABILITY = {
   stealth: { still: 2, reveal: 1.5 },
   ramp: { time: 3 },
   minion: { life: 60 },
-  drone: { every: 0.6, range: 18, damage: 0.8 },
+  drone: { every: 0.8, range: 18, damage: 0.25 },
   split: { count: 3, damage: 0.5, range: 14, angle: 0.5 },
   blast: { damage: 0.4 },
   barrels: { gap: 0.5 },
@@ -111,7 +111,7 @@ export const EVENTS = {
 export const SHOT_KIND = { normal: 0, shell: 1, boss: 2, critter: 3, boulder: 4 };
 
 export const BASE_STATS = {
-  damage: 22, fireRate: 2.4, shotSpeed: 28, range: 23, shotRadius: 0.4, pierce: 0, barrels: 1, rear: 0, split: 0, blast: 0,
+  damage: 22, fireRate: 2.4, shotSpeed: 28, range: 23, shotRadius: 0.5, pierce: 0, barrels: 1, rear: 0, split: 0, blast: 0,
   maxHp: 200, regenDelay: 5, regenRate: 0.15, moveSpeed: 7.5, jump: 7.5, view: 1,
   stomp: 0, lifesteal: 0, xpGain: 1, resist: 0, crit: 0, keep: 0, overcharge: 0,
   spread: 0, ring: 0, ramp: 0, fireSlow: 1, dash: 0, drones: 0, raise: 0, turrets: 0, lob: 0, splash: 0, lap: 0, stealth: 0, boulder: 0,
@@ -122,16 +122,16 @@ export const CLASSES = {
   sprout: { name: 'Sprout', tier: 0, from: null, desc: 'A plain pea shooter.', mods: {} },
   longshot: { name: 'Longshot', tier: 1, from: 'sprout', desc: 'Slow, heavy shots that fly far. You see farther.', mods: { damage: 2.4, fireRate: 0.3, shotSpeed: 1.7, range: 2.2, view: 1.35 } },
   ghost: { name: 'Ghost', tier: 2, from: 'longshot', desc: 'Stand still for 2 seconds and you vanish. Shooting gives you away.', mods: { damage: 2.8, fireRate: 0.28, shotSpeed: 1.8, range: 2.4, view: 1.35, stealth: 1 } },
-  orbiter: { name: 'Orbiter', tier: 2, from: 'longshot', desc: 'Your shots fly a full lap of the planet and pass through 2 targets.', mods: { damage: 1.5, fireRate: 0.35, shotSpeed: 2, view: 1.35, lap: 1, pierce: 2 } },
+  orbiter: { name: 'Orbiter', tier: 2, from: 'longshot', desc: 'Your shots fly a full lap of the planet and pass through 2 targets.', mods: { damage: 1.9, fireRate: 0.35, shotSpeed: 2, view: 1.35, lap: 1, pierce: 2 } },
   sprayer: { name: 'Sprayer', tier: 1, from: 'sprout', desc: 'A fast, loose stream of small shots.', mods: { damage: 0.3, fireRate: 2.4, range: 0.8, spread: 0.12 } },
-  hedgehog: { name: 'Hedgehog', tier: 2, from: 'sprayer', desc: 'Every volley fires in 8 directions at once.', mods: { damage: 0.34, fireRate: 1.3, range: 0.7, ring: 8 } },
+  hedgehog: { name: 'Hedgehog', tier: 2, from: 'sprayer', desc: 'Every volley fires in 8 directions at once.', mods: { damage: 0.42, fireRate: 1.3, range: 0.7, ring: 8 } },
   gatling: { name: 'Gatling', tier: 2, from: 'sprayer', desc: 'Fire rate climbs while you hold the trigger. You walk slower while firing.', mods: { damage: 0.26, fireRate: 2, range: 0.9, spread: 0.16, ramp: 2.5, fireSlow: 0.6 } },
-  bruiser: { name: 'Bruiser', tier: 1, from: 'sprout', desc: 'Tough and fast, with a short gun. Jump on things: your landing hits everything nearby.', mods: { maxHp: 1.8, moveSpeed: 1.2, damage: 0.6, range: 0.6, jump: 1.3, stomp: 90 } },
-  comet: { name: 'Comet', tier: 2, from: 'bruiser', desc: 'Right mouse or Shift: a blazing dash that ends in a shockwave.', mods: { maxHp: 2, moveSpeed: 1.3, damage: 0.5, range: 0.5, jump: 1.3, stomp: 130, dash: 1 } },
-  pogo: { name: 'Pogo', tier: 2, from: 'bruiser', desc: 'Leap sky-high. Shots pass under you and your landing shakes the ground.', mods: { maxHp: 1.9, moveSpeed: 1.15, damage: 0.6, range: 0.6, jump: 2.4, stomp: 180 } },
-  keeper: { name: 'Keeper', tier: 1, from: 'sprout', desc: 'Three fireflies circle you and shoot the nearest enemy on their own.', mods: { damage: 0.85, drones: 3 } },
-  shepherd: { name: 'Shepherd', tier: 2, from: 'keeper', desc: 'Critters you knock out get back up and fight for you, up to 6.', mods: { damage: 0.9, drones: 3, raise: 6 } },
-  gardener: { name: 'Gardener', tier: 2, from: 'keeper', desc: 'Right mouse or Shift: plant a turret sprout, up to 3.', mods: { damage: 0.85, drones: 4, turrets: 3 } },
+  bruiser: { name: 'Bruiser', tier: 1, from: 'sprout', desc: 'Tough and fast, with a short gun. Jump on things: your landing hits everything nearby.', mods: { maxHp: 1.5, moveSpeed: 1.2, damage: 0.6, range: 0.6, jump: 1.3, stomp: 60 } },
+  comet: { name: 'Comet', tier: 2, from: 'bruiser', desc: 'Right mouse or Shift: a blazing dash that ends in a shockwave.', mods: { maxHp: 1.6, moveSpeed: 1.3, damage: 0.5, range: 0.5, jump: 1.3, stomp: 80, dash: 1 } },
+  pogo: { name: 'Pogo', tier: 2, from: 'bruiser', desc: 'Leap sky-high. Shots pass under you and your landing shakes the ground.', mods: { maxHp: 1.5, moveSpeed: 1.15, damage: 0.6, range: 0.6, jump: 2.4, stomp: 130 } },
+  keeper: { name: 'Keeper', tier: 1, from: 'sprout', desc: 'Three fireflies circle you and shoot the nearest enemy on their own.', mods: { damage: 0.7, drones: 3 } },
+  shepherd: { name: 'Shepherd', tier: 2, from: 'keeper', desc: 'Critters you knock out get back up and fight for you, up to 6.', mods: { damage: 0.75, drones: 3, raise: 6 } },
+  gardener: { name: 'Gardener', tier: 2, from: 'keeper', desc: 'Right mouse or Shift: plant a turret sprout, up to 3.', mods: { damage: 0.7, drones: 4, turrets: 3 } },
   lobber: { name: 'Lobber', tier: 1, from: 'sprout', desc: 'Lobs heavy shells over everything. Tilt the camera to choose where they burst.', mods: { damage: 2.2, fireRate: 0.5, range: 0.9, lob: 1, splash: 3.4 } },
   mortar: { name: 'Mortar', tier: 2, from: 'lobber', desc: 'Shells land far over the horizon with a huge blast.', mods: { damage: 3.2, fireRate: 0.35, range: 1.9, view: 1.2, lob: 1, splash: 5 } },
   bertha: { name: 'Bertha', tier: 2, from: 'lobber', desc: 'One enormous rolling boulder that flattens everything in its path.', mods: { damage: 3, fireRate: 0.3, shotRadius: 4.5, shotSpeed: 0.55, range: 1.2, pierce: 99, boulder: 1 } },

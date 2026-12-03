@@ -918,6 +918,8 @@ function stomp(pl, now) {
   for (const other of players.values()) {
     if (other === pl || other.dead || dist(pl.p, other.p) > STOMP_RADIUS) continue;
     hurtPlayer(other, power, pl, now);
+  }  for (const node of nodes) {
+    if (node.hp > 0 && dist(pl.p, node.p) <= STOMP_RADIUS + node.def.radius) hurtNode(node, power, pl, now);
   }
 }
 
