@@ -373,15 +373,23 @@ function onRequest(req, res) {
   const pathname = req.url.split('?')[0];
   const route = (req.method === 'GET' || req.method === 'HEAD') && routes.get(pathname === '/' ? '/index.html' : pathname);
   if (!route) return notFound(res);
-  fs.readFile(route.file, (err, data) => {
+  fs.stat(route.file, (err, stat) => {
     if (err) return notFound(res);
-    res.writeHead(200, {
+    const head = {
       'Content-Type': route.type,
-      'Content-Length': data.length,
       'Cache-Control': 'no-cache',
+      'ETag': `"${stat.size.toString(36)}-${Math.floor(stat.mtimeMs).toString(36)}"`,
       'X-Content-Type-Options': 'nosniff',
+    };
+    if (req.headers['if-none-match'] === head.ETag) {
+      res.writeHead(304, head);
+      return res.end();
+    }
+    fs.readFile(route.file, (failed, data) => {
+      if (failed) return notFound(res);
+      res.writeHead(200, { ...head, 'Content-Length': data.length });
+      res.end(req.method === 'HEAD' ? undefined : data);
     });
-    res.end(req.method === 'HEAD' ? undefined : data);
   });
 }
 
