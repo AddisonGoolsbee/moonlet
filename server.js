@@ -111,7 +111,7 @@ const SWARM_SPREAD = 5;
 const BOSS_BLOBS = 3;
 const BOSS_BLOB_GAP = 1.5;
 const BOSS_XP_FLOOR = 50;
-const TIMED = new Set(['swarm', 'gravity', 'eclipse', 'bounty', 'hill', 'flood', 'rush', 'erupt', 'tiny', 'shuffle', 'fog', 'potato']);
+const TIMED = new Set(['swarm', 'gravity', 'eclipse', 'bounty', 'hill', 'flood', 'rush', 'erupt', 'tiny', 'shuffle', 'fog', 'potato', 'blackhole', 'giant']);
 const FIREBALL = { id: 0, name: 'a fireball' };
 const FIREBALL_BURN_S = 3;
 const FIREBALL_NEAR = 10;
@@ -125,6 +125,7 @@ const METEOR = { id: 0, name: 'a meteor' };
 const LAVA = { id: 0, name: 'the lava' };
 const FIRE = { id: 0, name: 'the fire' };
 const WRECK = { id: 0, name: 'the ship' };
+const HOLE = { id: 0, name: 'the black hole' };
 
 const BOT_NAMES = Array.from('ABCDEFGHIJKLMNOPQRSTUVWX', (letter) => `Explorer ${letter}`);
 const BOT_THREAT_RANGE = 6;
@@ -156,6 +157,8 @@ const BOT_SHELL_S = 1.2;
 const BOT_WOBBLE = 0.5;
 const BOT_ARC_PAST = 0.6;
 const BOT_CHARGE_CHANCE = 0.3;
+const BOT_GIANT_RANGE = 70;
+const BOT_HOLE_GAP = 3;
 const DUEL_SPREAD = [20, 30];
 const DUEL_LIMIT_S = 90;
 const FFA_BOTS = 10;
@@ -669,7 +672,7 @@ function helloMessage() {
     boss: bossView(),
     zones: [...zones.values()].map(zoneView),
     geysers: geyserRest,
-    ev: timed && { k: timed.k, name: timed.name, p: timed.p, until: Math.round(now + timed.left * 1000) },
+    ev: timed && { k: timed.k, id: timed.target, name: timed.name, p: timed.p, until: Math.round(now + timed.left * 1000) },
   };
 }
 
@@ -695,7 +698,9 @@ function flushMe(now) {
 const isHidden = (pl, now) => pl.stats.stealth > 0 && !pl.dead && now >= pl.revealUntil
   && now - pl.stillSince >= ABILITY.stealth.still * 1000;
 const swimming = (pl) => heightAt(pl.p) < SWIM.depth + sea;
-const sizeFor = (pl) => sizeOf(pl.level) * shrink * (pl.id === reign.id ? 1 + REIGN.giant * reign.stage : 1);
+const isGiant = (pl) => timed !== null && timed.k === 'giant' && timed.target === pl.id;
+const paceSize = (pl) => sizeOf(pl.level) * (pl.id === reign.id ? 1 + REIGN.giant * reign.stage : 1);
+const sizeFor = (pl) => sizeOf(pl.level) * shrink * (pl.id === reign.id ? 1 + REIGN.giant * reign.stage : 1) * (isGiant(pl) ? EVENTS.giant.scale : 1);
 const canAscend = (pl) => !moonFreeAt && pl.id === reign.id && reign.stage >= REIGN.stages && !pl.piloting && !pl.dead && !(boss && boss.pilot);
 const rushing = () => timed !== null && timed.k === 'rush';
 const regrowAt = (node, now) => now + (rushing() ? RUSH_REGROW_MS : node.def.respawn * 1000);
@@ -832,12 +837,16 @@ function lineage(cls) {
 
 function refreshMaxHp(pl) {
   const before = pl.maxHp;
-  pl.maxHp = Math.round(maxHpAt(pl.stats, pl.level) * (1 + ASCEND.starHp * pl.stars));
+  pl.maxHp = Math.round(maxHpAt(pl.stats, pl.level) * (1 + ASCEND.starHp * pl.stars) * (isGiant(pl) ? EVENTS.giant.hp : 1));
   if (!pl.dead) pl.hp = Math.min(pl.maxHp, pl.hp + Math.max(0, pl.maxHp - before));
 }
 
 function refreshStats(pl) {
   pl.stats = deriveStats(pl.cls, pl.cards);
+  if (isGiant(pl)) {
+    pl.stats.damage *= EVENTS.giant.damage;
+    pl.stats.stompBoost *= EVENTS.giant.damage;
+  }
   refreshMaxHp(pl);
   if (pl.drones.length !== pl.stats.drones) {
     pl.drones = Array.from({ length: pl.stats.drones }, (_, i) => ((i + 1) * ABILITY.drone.every) / pl.stats.drones);
@@ -954,6 +963,7 @@ function hurtPlayer(pl, damage, source, now, powered) {
   reveal(pl, now);
   while (pl.hits.length && now - pl.hits[0].at > ASSIST_MS) pl.hits.shift();
   pl.hits.push({ by: source.id, n: dealt, at: now });
+  if (isGiant(pl) && source.id > 0 && source.id !== pl.id) timed.hits.set(source.id, (timed.hits.get(source.id) || 0) + dealt);
   if (pl.bot && source.id > 0 && source.id !== pl.id) {
     pl.bot.foe = source.id;
     pl.bot.foeLeft = BOT_GRUDGE_S;
@@ -987,6 +997,7 @@ function kill(victim, source, now) {
   }
   victim.score = Math.floor(victim.score * DEATH_SCORE_KEEP);
   if (victim.id === reign.id) endReign();
+  if (isGiant(victim)) fellGiant(victim, source);
   victim.respawnAt = now + RESPAWN_MS;
   victim.mv = 0;
   victim.y = 0;
@@ -1018,6 +1029,7 @@ function respawn(pl, now) {
 }
 
 function stomp(pl, now) {
+  if (isGiant(pl)) broadcast({ t: 'thud', p: pl.p.map(r4) });
   const power = pl.stats.stomp * pl.stats.stompBoost;
   if (power <= 0 || now - pl.lastStomp < STOMP_GAP_MS) return;
   pl.lastStomp = now;
@@ -1514,6 +1526,7 @@ const newWalker = () => ({ side: Math.random() < 0.5 ? 1 : -1, detour: 0, detour
 const above = (floor) => (pos) => heightAt(pos) >= floor;
 const onLand = above(LAND_MIN);
 const onHighGround = above(GOLEM_FLOOR);
+const footing = (critter) => (critter.type === 'golem' && critter.owner === 0 ? onHighGround : onLand);
 
 function walk(walker, p, dir, angle, dt, allowed) {
   walker.detourLeft -= dt;
@@ -1673,6 +1686,7 @@ function critterTick(critter, now, dt) {
   if (critter.life <= 0 || (critter.owner > 0 && !players.has(critter.owner))) return removeCritter(critter, 0);
   if (critter.burn) smoulder(critter, dt, (owner, n) => hurtCritter(critter, n, owner));
   if (critter.hp <= 0) return;
+  if (timedIs('blackhole') && drawIn(critter, now, dt)) return;
   const { def } = critter;
   if (def.sense === 0) return;
   const mad = critter.owner === 0 && (critter.frenzy || eclipsed() || isNight(critter.p, sun));
@@ -1718,14 +1732,31 @@ function critterTick(critter, now, dt) {
       speed *= habits.pace;
     }
   }
-  const allowed = critter.type === 'golem' && critter.owner === 0 ? onHighGround : onLand;
-  const step = walk(critter.walker, critter.p, dir, (speed * dt) / R, dt, allowed);
+  const step = walk(critter.walker, critter.p, dir, (speed * dt) / R, dt, footing(critter));
   if (!step || (critter.anchor && dist(step.pos, critter.anchor) > WARDEN_LEASH)) {
     if (!line) critter.f = flip(critter.f);
     return;
   }
   critter.p = pushOutOfNodes(step.pos, def.radius * CRITTER_BODY);
   critter.f = tangent(critter.p, step.dir);
+}
+
+function holePull(p, speed, dt) {
+  const cfg = EVENTS.blackhole, toward = tangent(p, timed.p);
+  if (!toward) return p;
+  const strength = Math.max(0, Math.min(1, (cfg.duration - timed.left) / cfg.grow, timed.left / cfg.grow));
+  return advance(p, toward, Math.min(dist(p, timed.p), speed * cfg.pull * strength * dt) / R);
+}
+
+function drawIn(critter, now, dt) {
+  if (dist(critter.p, timed.p) <= EVENTS.blackhole.core) {
+    removeCritter(critter, -1);
+    return true;
+  }
+  if (critter.def.speed === 0) return false;
+  const to = holePull(critter.p, critter.def.speed * slowed(critter, now), dt);
+  if (footing(critter)(to)) critter.p = to;
+  return false;
 }
 
 function fuse(critter, prey, now) {
@@ -1832,6 +1863,7 @@ function hazards(now) {
     if (pl.y < LAVA_CEILING && dist(pl.p, lm.volcano) <= PLACES.volcano.crater) {
       hurtPlayer(pl, PLACES.volcano.lavaDps * HAZARD_S, LAVA, now);
     }
+    if (timedIs('blackhole') && dist(pl.p, timed.p) <= EVENTS.blackhole.core) hurtPlayer(pl, EVENTS.blackhole.dps * HAZARD_S, HOLE, now);
     if (pl.dead || pl.y >= JUMP_DODGE) continue;
     for (const zone of zones.values()) {
       if (zone.kind !== 'fire' || dist(pl.p, zone.p) > zone.r) continue;
@@ -1960,7 +1992,7 @@ const runGold = () => critters.has(goldenId);
 
 function startTimed(k, target, extra) {
   timed = { k, name: target ? target.name : undefined, target: target ? target.id : 0, left: EVENTS[k].duration, tickIn: 0, ...extra };
-  broadcast({ t: 'ev', k, name: timed.name, dur: timed.left, ...extra });
+  broadcast({ t: 'ev', k, id: timed.target, name: timed.name, dur: timed.left, ...extra });
 }
 
 function tickHill(now, dt) {
@@ -2002,7 +2034,7 @@ function endSwarm() {
 
 const TIMED_TICK = { hill: tickHill, flood: tickFlood, erupt: tickErupt, shuffle: tickShuffle };
 const timedIs = (k) => timed !== null && timed.k === k;
-const TIMED_END = { swarm: endSwarm, flood: () => { sea = 0; }, tiny: () => resize(1), potato: endPotato };
+const TIMED_END = { swarm: endSwarm, flood: () => { sea = 0; }, tiny: () => resize(1), potato: endPotato, giant: endGiant };
 
 function runTimed(now, dt) {
   timed.left -= dt;
@@ -2377,7 +2409,42 @@ const EVENT_START = {
   shuffle: () => startTimed('shuffle', null, { tickIn: EVENTS.shuffle.delay }),
   fog: () => startTimed('fog', null),
   potato: startPotato,
+  blackhole: () => startTimed('blackhole', null, { p: spawnPointNear(crowdSpot(), EVENTS.blackhole.near).map(r4) }),
+  giant: startGiant,
 };
+
+function startGiant() {
+  const alive = [...players.values()].filter((pl) => !pl.dead && !pl.piloting);
+  if (!alive.length) return startTimed('giant', null);
+  const giant = pickOne(alive);
+  startTimed('giant', giant);
+  timed.hits = new Map();
+  refreshStats(giant);
+  setProgress(giant);
+  broadcastRoster();
+}
+
+function fellGiant(giant, source) {
+  const top = [...timed.hits].reduce((best, entry) => (best && best[1] >= entry[1] ? best : entry), null);
+  const most = top && players.get(top[0]);
+  Object.assign(timed, { target: 0, left: 0 });
+  broadcast({ t: 'ev', k: 'giantdown', name: giant.name, byName: source.name, topName: most ? most.name : null });
+  for (const pl of new Set([players.get(source.id), most])) if (pl && pl !== giant) gainXp(pl, EVENTS.giant.xp, 'boss');
+}
+
+function endGiant() {
+  const giant = players.get(timed.target);
+  if (!giant) return;
+  const share = giant.hp / giant.maxHp;
+  timed.target = 0;
+  refreshStats(giant);
+  giant.hp = Math.max(1, Math.round(share * giant.maxHp));
+  giant.hpDirty = true;
+  setProgress(giant);
+  broadcastRoster();
+  broadcast({ t: 'ev', k: 'giantkept', name: giant.name });
+  gainXp(giant, EVENTS.giant.survive, 'boss');
+}
 
 function startPotato() {
   const alive = [...players.values()].filter((pl) => !pl.dead && !pl.piloting);
@@ -2503,6 +2570,8 @@ function botFoe(bot, now) {
   const s = bot.bot;
   const rival = players.get(s.rival);
   if (rival) return targetable(rival, now) ? rival : null;
+  const giant = timedIs('giant') ? players.get(timed.target) : null;
+  if (giant && giant !== bot && targetable(giant, now) && dist(bot.p, giant.p) < BOT_GIANT_RANGE) return giant;
   const foe = players.get(s.foe);
   if (foe && s.foeLeft > 0 && targetable(foe, now)) return foe;
   s.foe = 0;
@@ -2631,11 +2700,15 @@ function botTarget(bot) {
 
 function dangerAt(p, bot) {
   if (dist(p, lm.volcano) < LAVA_KEEPOUT) return lm.volcano;
+  if (timedIs('blackhole') && dist(p, timed.p) < EVENTS.blackhole.core + BOT_HOLE_GAP) return timed.p;
   if (bot.level < BOT_SENTINEL_LEVEL && dist(p, lm.crown) < CROWN_KEEPOUT - 3) return lm.crown;
   for (const zone of zones.values()) if (dist(p, zone.p) < zone.r + 0.5) return zone.p;
   for (const rock of falling) if (dist(p, rock.p) < rock.r + 0.5) return rock.p;
   return null;
 }
+
+const botStride = (bot, now) => bot.stats.moveSpeed * paceOf(paceSize(bot)) * slowed(bot, now) * (swimming(bot) ? SWIM.speed : 1)
+  * (now - bot.firedAt < BOT_FIRING_MS ? 1 - (1 - bot.stats.fireSlow) * (bot.stats.ramp ? bot.heat : 1) : 1);
 
 function botMove(bot, dir, dt, now, swim) {
   const s = bot.bot, afloat = swimming(bot);
@@ -2644,8 +2717,7 @@ function botMove(bot, dir, dt, now, swim) {
   const heading = escape ? tangent(bot.p, escape) : s.evade ?? dir;
   const dry = (pos) => swim || afloat || heightAt(pos) >= SWIM.depth + sea;
   const allowed = escape ? dry : (pos) => dry(pos) && !dangerAt(pos, bot);
-  const speed = bot.stats.moveSpeed * paceOf(sizeFor(bot) / shrink) * (now < bot.dashUntil ? ABILITY.dash.speed : 1)
-    * (now - bot.firedAt < BOT_FIRING_MS ? 1 - (1 - bot.stats.fireSlow) * (bot.stats.ramp ? bot.heat : 1) : 1) * slowed(bot, now) * (afloat ? SWIM.speed : 1);
+  const speed = botStride(bot, now) * (now < bot.dashUntil ? ABILITY.dash.speed : 1);
   const step = heading && walk(s.walker, bot.p, heading, (speed * dt) / R, dt, allowed);
   bot.mv = step ? 1 : 0;
   if (step) {
@@ -2824,7 +2896,7 @@ function botEngage(bot, target, now, dt) {
   if (duel && stats.turrets > 0 && botUrge(bot, true, OUT.ability)) act(bot, now);
   if (stomper && bot.y === 0 && s.vy === 0 && now >= s.jumpAt) {
     const air = (2 * stats.jump) / GRAVITY;
-    if (gap - stats.moveSpeed * paceOf(sizeFor(bot) / shrink) * air * 0.8 <= STOMP_RADIUS - 1 && now + air * 1000 - bot.lastStomp >= STOMP_GAP_MS) s.vy = stats.jump;
+    if (gap - stats.moveSpeed * paceOf(paceSize(bot)) * air * 0.8 <= STOMP_RADIUS - 1 && now + air * 1000 - bot.lastStomp >= STOMP_GAP_MS) s.vy = stats.jump;
   }
   const rushing = now < bot.dashUntil || (stomper && bot.y > 0);
   if (rushing) s.evade = null;
@@ -2907,6 +2979,7 @@ function botTick(bot, now, dt) {
     s.vy = 0;
     return;
   }
+  if (timedIs('blackhole') && !bot.piloting) bot.p = pushOutOfNodes(holePull(bot.p, botStride(bot, now), dt), BOT_BODY);
   botAir(bot, now, dt);
   botDive(bot, now);
   if (canAscend(bot)) ascend(bot, now);

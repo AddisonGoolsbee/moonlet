@@ -1386,6 +1386,43 @@ body:not(.is-playing) .pointer {
   color: var(--berry);
 }
 
+.b-blackhole {
+  --band: #12051f;
+  --line: #ff9a3d;
+}
+
+.b-blackhole .banner__band {
+  background: #12051f radial-gradient(rgba(162, 107, 255, .55) 1.4px, transparent 1.9px) 0 0 / 18px 18px;
+  box-shadow: 0 7px 0 #7a3cff, 0 -7px 0 #ff9a3d;
+}
+
+.b-blackhole .banner__title {
+  color: #ffc27a;
+  -webkit-text-stroke-color: #12051f;
+}
+
+.b-blackhole .banner__word span {
+  animation: slam .42s var(--spring) calc(.1s + var(--i) * 26ms) both, letter-bob 1.4s calc(var(--i) * -160ms) ease-in-out infinite;
+}
+
+.b-giant {
+  --band: var(--berry);
+  --line: var(--gold);
+}
+
+.b-giant .banner__band {
+  background: repeating-linear-gradient(-55deg, var(--berry) 0 30px, #e8304f 30px 60px);
+}
+
+.b-giant .banner__title {
+  color: var(--gold);
+  font-size: clamp(40px, 5vw, 76px);
+}
+
+.b-giant .banner__text {
+  animation: rumble .5s .15s linear 2;
+}
+
 .floaters,
 .hurt {
   position: fixed;
@@ -1423,9 +1460,59 @@ body:not(.is-playing) .pointer {
 }
 
 .pip--jump {
-  width: 22px;
-  border-radius: 50%;
-  background: conic-gradient(var(--go) calc(var(--p) * 1turn), #c9b784 0);
+  width: 40px;
+  height: 40px;
+  border: none;
+  box-shadow: none;
+}
+
+.pip--jump svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.pip__track {
+  fill: rgba(26, 33, 56, .72);
+  stroke: var(--ink);
+  stroke-width: 7;
+}
+
+.pip__fill {
+  fill: none;
+  stroke: var(--go);
+  stroke-width: 4.5;
+  stroke-linecap: round;
+  transform: rotate(-90deg);
+  transform-origin: center;
+}
+
+.pip__arrow {
+  fill: none;
+  stroke: var(--paper);
+  stroke-width: 3.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: .45;
+}
+
+.pip--jump.is-ready {
+  animation: pip-pop .35s ease-out both;
+}
+
+.pip--jump.is-ready .pip__track {
+  fill: var(--go);
+}
+
+.pip--jump.is-ready .pip__arrow {
+  stroke: var(--ink);
+  opacity: 1;
+}
+
+@keyframes pip-pop {
+  from { scale: 1; opacity: 1; }
+  40% { scale: 1.35; opacity: 1; }
+  to { scale: 1.1; opacity: 0; }
 }
 
 .pip--ability {
