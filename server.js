@@ -128,6 +128,7 @@ const GOLD_RING = [16.5, 23.5];
 const SWARM_SPREAD = 5;
 const BOSS_BLOBS = 3;
 const BOSS_BLOB_GAP = 1.5;
+const BOSS_BLOB_LIFE = 30;
 const BOSS_XP_FLOOR = 50;
 const TIMED = new Set(['swarm', 'gravity', 'eclipse', 'bounty', 'hill', 'flood', 'rush', 'erupt', 'shuffle', 'fog', 'potato', 'blackhole', 'giant']);
 const FIREBALL = { id: 0, name: 'a fireball' };
@@ -2582,7 +2583,7 @@ function bossRing(owner, count, now) {
 function bossBlobs() {
   for (let i = 0; i < BOSS_BLOBS; i++) {
     const p = advance(boss.p, randomTangent(boss.p), (EVENTS.moon.radius + BOSS_BLOB_GAP) / R);
-    if (onLand(p)) spawnCritter('blob', p, { temp: true });
+    if (onLand(p)) spawnCritter('blob', p, { temp: true, life: BOSS_BLOB_LIFE });
   }
 }
 
