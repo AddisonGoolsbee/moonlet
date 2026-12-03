@@ -1804,7 +1804,7 @@ const handlers = {
       burst(chest, a.p, '#ffffff', 4, 8, 0.7);
       if (m.by !== me.id && (m.id === me.id || eye.distanceTo(a.p) * R < 40)) {
         const [x, y] = screenPoint(tmpB.copy(a.av.group.position).addScaledVector(a.p, 2.6 * a.size));
-        hud.floater(`-${m.n}`, x + (Math.random() - 0.5) * 24, y, 'hurt');
+        if (tmpB.z < 1) hud.floater(`-${m.n}`, x + (Math.random() - 0.5) * 24, y, 'hurt');
       }
     }
     if (m.id === me.id) {
@@ -1818,7 +1818,7 @@ const handlers = {
       if (m.by !== me.id) markAttacker(m.by);
     } else if (m.by === me.id && a) {
       const [x, y] = screenPoint(tmpA.copy(a.av.group.position).addScaledVector(a.p, 2.6 * a.size));
-      hud.floater(String(m.n), x + (Math.random() - 0.5) * 24, y, m.c ? 'crit' : 'hit');
+      if (tmpB.z < 1) hud.floater(String(m.n), x + (Math.random() - 0.5) * 24, y, m.c ? 'crit' : 'hit');
       play(m.c ? 'crit' : 'hitmarker');
     }
   },
