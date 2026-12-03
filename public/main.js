@@ -866,7 +866,7 @@ shotOutline.frustumCulled = false;
 shotOutline.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
 shotOutline.count = 0;
 scene.add(shotOutline);
-const SHOT_RIM = 0.14;
+const SHOT_RIM = 0.1;
 const EMBER_SPARKS = ['#ffd34a', '#ff7a2e', '#ff3b2f'];
 
 function shotColor(owner, kind, flags, out) {
@@ -985,12 +985,12 @@ function updateShots() {
     tmpD.crossVectors(tmpA, tmpB);
     tmpQ.setFromRotationMatrix(tmpM.makeBasis(tmpD, tmpA, tmpB));
     const fat = shell ? 0.9 : s.r;
-    tmpS.set(fat, fat, fat * (round ? 1 : 2.6));
+    tmpS.set(fat, fat, fat * (round ? 1 : 1.2));
     shotMesh.setMatrixAt(n, tmpM.compose(tmpC, tmpQ, tmpS));
     shotMesh.setColorAt(n, s.color);
     if (s.kind === SHOT_KIND.ember && Math.random() < 0.4) burst(tmpC, tmpA, EMBER_SPARKS[Math.floor(Math.random() * 3)], 1, 1.4, 0.7);
-    const rim = SHOT_RIM + fat * 0.18;
-    tmpS.set(fat + rim, fat + rim, fat * (round ? 1 : 2.6) + rim);
+    const rim = SHOT_RIM + fat * 0.12;
+    tmpS.set(fat + rim, fat + rim, fat * (round ? 1 : 1.2) + rim);
     shotOutline.setMatrixAt(n, tmpM.compose(tmpC, tmpQ, tmpS));
     n++;
   }
