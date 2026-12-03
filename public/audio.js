@@ -544,59 +544,59 @@ const TUNED = new Set([
   'countdownTick', 'joinGame',
 ]);
 
-const MAJ = [0, 4, 7], MIN = [0, 3, 7], MAJ7 = [0, 4, 7, 11], MIN7 = [0, 3, 7, 10], MAJ9 = [0, 4, 7, 11, 14];
+const MAJ = [0, 4, 7], MIN = [0, 3, 7], MAJ7 = [0, 4, 7, 11], MIN7 = [0, 3, 7, 10];
 const MINMAJ7 = [0, 3, 7, 11], DIM7 = [0, 3, 6, 9];
-const MAJOR_PENTA = [0, 2, 4, 7, 9], MINOR_PENTA = [0, 3, 5, 7, 10], DARK_PENTA = [0, 1, 3, 7, 8];
+const MINOR_PENTA = [0, 3, 5, 7, 10], DARK_PENTA = [0, 1, 3, 7, 8];
 const BASS_STEP = { x: 0, f: 7, o: 12 };
 
 const MOODS = {
   menu: {
-    bpm: 66, swing: 0, key: 60, bars: 2, gain: 0.23,
-    chords: [[0, MAJ7], [5, MAJ7], [0, MAJ9], [5, MAJ7]],
-    pad: { wave: 'triangle', vol: 0.6, atk: 1.2, rel: 2, det: 6, lp: 900 },
+    bpm: 72, swing: 0, key: 57, bars: 2, gain: 0.23,
+    chords: [[0, MIN7], [-4, MAJ7], [5, MIN7], [-5, MIN7]],
+    pad: { wave: 'triangle', vol: 0.6, atk: 1.2, rel: 2, det: 6, lp: 800 },
     lead: {
-      mode: 'arp', patch: 'bell', oct: 0, span: 2, rise: 0, vol: 0.26,
+      mode: 'arp', patch: 'keys', oct: 0, span: 2, rise: 0, vol: 0.26,
       rhythms: ['x.......x.....x.', 'x.....x.....x...', '....x.......x.x.', 'x...........x...'],
       shapes: [[1], [2, -1], [-1]],
     },
-    bass: { pattern: 'x...............', wave: 'triangle', vol: 0.16, len: 14, hold: 0.5, lp: 300 },
-    drums: [],
-    sparkle: 0.5,
+    bass: { pattern: 'x.......x.......', wave: 'triangle', vol: 0.16, len: 7, hold: 0.5, lp: 300 },
+    drums: [['kick', 'x...............', 0.18]],
+    sparkle: 0,
   },
   day: {
-    bpm: 112, swing: 0.3, key: 60, scale: MAJOR_PENTA, bars: 1, gain: 0.3,
-    chords: [[0, MAJ], [-3, MIN7], [5, MAJ7], [7, MAJ]],
-    pad: { wave: 'triangle', vol: 0.42, atk: 0.15, rel: 0.6, det: 5, lp: 1400 },
+    bpm: 132, swing: 0, key: 57, scale: MINOR_PENTA, bars: 1, gain: 0.3,
+    chords: [[0, MIN], [3, MAJ], [-2, MAJ], [5, MAJ]],
+    pad: { wave: 'sawtooth', vol: 0.2, atk: 0.05, rel: 0.4, det: 9, lp: 800 },
     lead: {
-      mode: 'tune', patch: 'pluck', oct: 12, vol: 0.34,
-      rhythms: ['x..xx.x.x..x....', 'x..xx..xx.x.x...', 'x.x.x..xx..xx...', 'x..x..x.x..xx.x.'],
+      mode: 'tune', patch: 'bite', oct: 12, vol: 0.26,
+      rhythms: ['x.xx..x.x.xx..x.', 'x..x..x.x..x.xx.', 'xx.x..x.x.x..x..', 'x.x..xx.x..x.x..'],
     },
-    bass: { pattern: 'x.....o.x..f..o.', wave: 'triangle', vol: 0.24, len: 2.5, hold: 0.3, lp: 700 },
+    bass: { pattern: 'x.x.x.xox.x.x.fo', wave: 'sawtooth', vol: 0.26, len: 1.7, hold: 0.4, lp: [800, 240] },
     drums: [
-      ['kick', 'x.......x.x.....', 0.5],
-      ['snare', '....x.......x...', 0.14],
-      ['hat', '..x...x...x...x.', 0.14, 0.12],
-      ['shaker', 'x..x..x.x..x..x.', 0.1],
+      ['kick', 'x...x..xx...x...', 0.5],
+      ['snare', '....x.......x...', 0.22],
+      ['hat', 'x.x.x.x.x.x.x.x.', 0.1, 0.2],
     ],
-    fill: 'snare', sparkle: 0.3,
+    fill: 'snare', sparkle: 0,
   },
   night: {
-    bpm: 80, swing: 0.12, key: 57, scale: MINOR_PENTA, bars: 1, gain: 0.25,
-    chords: [[0, MIN7], [-4, MAJ7], [5, MIN7], [-5, MIN7]],
-    pad: { wave: 'triangle', vol: 0.5, atk: 0.6, rel: 1.2, det: 7, lp: 800 },
+    bpm: 116, swing: 0, key: 57, scale: MINOR_PENTA, bars: 1, gain: 0.25,
+    chords: [[0, MIN7], [0, MIN7], [-4, MAJ7], [-5, MIN7]],
+    pad: { wave: 'sawtooth', vol: 0.2, atk: 0.3, rel: 0.8, det: 12, lp: 450 },
     lead: {
-      mode: 'tune', patch: 'bell', oct: 12, vol: 0.2,
-      rhythms: ['x.....x...x.....', 'x...x.......x...', '..x.....x.x.....', 'x.......x.....x.'],
+      mode: 'tune', patch: 'bite', oct: 0, vol: 0.2,
+      rhythms: ['x.....x...x.....', 'x..x........x...', '..x.....x..x....', 'x.......x.x.....'],
     },
-    bass: { pattern: 'x.........x.....', wave: 'triangle', vol: 0.18, len: 6, hold: 0.4, lp: 300 },
+    bass: { pattern: 'x.x.x...x.x...xo', wave: 'sawtooth', vol: 0.26, len: 1.7, hold: 0.4, lp: [600, 180] },
     drums: [
-      ['kick', 'x.........o.....', 0.3],
-      ['shaker', '....x.......x...', 0.07, 0.06],
+      ['kick', 'x.......x..x....', 0.45],
+      ['snare', '............x...', 0.14],
+      ['hat', '..x...x...x...x.', 0.08, 0.12],
     ],
-    crickets: 0.8, sparkle: 0.2,
+    crickets: 0.35, sparkle: 0,
   },
   danger: {
-    bpm: 152, swing: 0, key: 62, bars: 1, gain: 0.43,
+    bpm: 160, swing: 0, key: 62, bars: 1, gain: 0.43,
     chords: [[0, MIN], [0, MIN], [-4, MAJ], [-2, MAJ]],
     pad: { wave: 'sawtooth', vol: 0.22, atk: 0.05, rel: 0.3, det: 10, lp: 700 },
     lead: {
@@ -605,12 +605,14 @@ const MOODS = {
       shapes: [[1], [2, -1], [-1], [1, 1, -2]],
     },
     bass: { pattern: 'x.x.x.x.x.x.x.xo', wave: 'sawtooth', vol: 0.26, len: 1.6, hold: 0.4, lp: [900, 250] },
+    stabs: { pattern: '..x..x....x..x..', vol: 0.1 },
     drums: [
       ['kick', 'x...x...x...x.x.', 0.5],
       ['snare', '....x.......x..o', 0.25],
       ['hat', 'x.x.x.x.x.x.x.x.', 0.13, 0.4],
+      ['shaker', 'xxxxxxxxxxxxxxxx', 0.04],
     ],
-    fill: 'snare', sparkle: 0,
+    fill: 'snare', riser: 0.1, sparkle: 0,
   },
   boss: {
     bpm: 92, swing: 0.15, key: 52, scale: DARK_PENTA, bars: 1, gain: 0.31,
@@ -660,13 +662,12 @@ const MOODS = {
 };
 
 const LEAD = {
-  pluck(v, f, len, vol) {
-    tone(v, 'triangle', f, 0.3, vol);
-    tone(v, 'square', f * 2, 0.12, vol * 0.12, { lp: [4000, 1500] });
+  keys(v, f, len, vol) {
+    tone(v, 'triangle', f, 0.9, vol, { lp: [1800, 500], echo: true });
   },
-  bell(v, f, len, vol) {
-    tone(v, 'sine', f, 1.1, vol, { echo: true });
-    tone(v, 'sine', f * 3.01, 0.35, vol * 0.18);
+  bite(v, f, len, vol) {
+    tone(v, 'sawtooth', f, 0.24, vol * 0.7, { lp: [3200, 600], echo: true });
+    tone(v, 'square', f, 0.14, vol * 0.4, { lp: [2000, 700] });
   },
   chip(v, f, len, vol) {
     tone(v, 'square', f, 0.16, vol * 0.5, { lp: [2600, 900], echo: true });
@@ -853,6 +854,11 @@ function musicEngine(kit, bus, echo) {
     tone(v, 'sine', f, dur, b.vol * 0.5, shape);
   }
 
+  function playStabs(v, s) {
+    if (m.stabs.pattern[s] !== 'x') return;
+    for (const t of tones) tone(v, 'sawtooth', hz(fold(t, m.key)), 0.14, m.stabs.vol, { lp: [2600, 700] });
+  }
+
   function playDrums(v, s, bar) {
     for (const [drum, pattern, vol, ghost = 0] of m.drums) {
       const c = pattern[step % pattern.length];
@@ -868,6 +874,7 @@ function musicEngine(kit, bus, echo) {
     if (s === 0) startBar(v, bar);
     playLead(v, s);
     if (m.bass) playBass(v, s);
+    if (m.stabs) playStabs(v, s);
     playDrums(v, s, bar);
   }
 

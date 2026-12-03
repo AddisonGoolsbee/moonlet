@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import {
-  R, TICK_MS, JUMP_DODGE, PLAYER_RADIUS, LEVEL_CAP, EVOLVE_LEVELS, POPULATION, RESPAWN_MS,
+  R, TICK_MS, JUMP_DODGE, PLAYER_RADIUS, LEVEL_CAP, EVOLVE_LEVELS, POPULATION, PROTECT_MS, RESPAWN_MS,
   DEATH_LEVEL_KEEP, RARITY_WEIGHTS, UNDERDOG, SHOT_CANCEL, STOMP_RADIUS, SWIM, SPAWN_CLEARANCE, LUCKY, maxHpAt, xpNeed, xpTotal, bounty, sizeOf, sunDirection, isNight, NODE_TYPES,
   CRITTERS, CRITTER_KEYS, ENRAGE, ABILITY, PLACES, EVENTS, SHOT_KIND, CLASSES, CLASS_KEYS, evolutionsOf,
   classForLevel, CARDS, deriveStats, shotRange, shotPosition, shotAltitude, LAUNCH_FADE, MAX_ELEVATION, PLAYER_HEIGHT, makeWorld,
@@ -626,7 +626,8 @@ const isHidden = (pl, now) => pl.stats.stealth > 0 && !pl.dead && now >= pl.reve
   && now - pl.stillSince >= ABILITY.stealth.still * 1000;
 const swimming = (pl) => heightAt(pl.p) < SWIM.depth;
 const isDiving = (pl, now) => pl.under && pl.diveOk && !pl.dead && now - pl.diveAt <= (SWIM.diveTime + DIVE_SLACK_S) * 1000;
-const untouchable = (pl, now) => pl.piloting || isDiving(pl, now);
+const isProtected = (pl, now) => !pl.dead && now < pl.protectedUntil;
+const untouchable = (pl, now) => pl.piloting || isDiving(pl, now) || isProtected(pl, now);
 const inSprings = (p) => dist(p, lm.springs) <= PLACES.springs.radius;
 const eclipsed = () => timed !== null && timed.k === 'eclipse';
 
@@ -637,7 +638,7 @@ function reveal(pl, now) {
 function snapshot(now) {
   const p = [], c = [];
   for (const pl of players.values()) {
-    const flags = (pl.dead ? 1 : 0) | (isHidden(pl, now) ? 4 : 0)
+    const flags = (pl.dead ? 1 : 0) | (isProtected(pl, now) ? 2 : 0) | (isHidden(pl, now) ? 4 : 0)
       | (isDiving(pl, now) ? 8 : 0) | (pl.piloting ? 16 : 0) | (regenerating(pl, now) ? 32 : 0);
     p.push([pl.id, r4(pl.p[0]), r4(pl.p[1]), r4(pl.p[2]), r4(pl.f[0]), r4(pl.f[1]), r4(pl.f[2]), r4(pl.y), pl.mv, Math.ceil(pl.hp), flags]);
   }
@@ -684,6 +685,7 @@ function place(pl, now) {
   pl.hp = pl.maxHp;
   pl.dead = false;
   pl.dashing = false;
+  pl.protectedUntil = now + PROTECT_MS;
   pl.stillAt = pl.p;
   pl.stillSince = now;
   pl.heat = 0;
@@ -695,7 +697,7 @@ function addPlayer(name, conn, now) {
     id: nextPlayerId++, name, hue: Math.floor(Math.random() * 360), conn, bot: null,
     cls: 'sprout', evo: null, level: 1, xp: 0, score: 0, radius: PLAYER_RADIUS, tall: PLAYER_HEIGHT, cards: [], stats,
     maxHp: maxHpAt(stats, 1), hp: maxHpAt(stats, 1), offer: null, pending: [],
-    p: null, f: null, y: 0, mv: 0, airborne: false, dead: false, respawnAt: 0, hits: [],
+    p: null, f: null, y: 0, mv: 0, airborne: false, dead: false, protectedUntil: 0, respawnAt: 0, hits: [],
     fireAt: 0, firedAt: 0, heat: 0, volleys: 0, lastHurt: -Infinity, lastStomp: -Infinity,
     stillAt: null, stillSince: now, revealUntil: 0, dashUntil: 0, actAt: 0, warpAt: 0,
     drones: [], dashing: false, under: false, diveOk: false, diveAt: 0, surfacedAt: -Infinity, piloting: false,
@@ -978,7 +980,7 @@ function trimOwned(pl, type, max) {
 
 function act(pl, now) {
   const { stats } = pl;
-  if (pl.dead || pl.piloting || inSprings(pl.p) || swimming(pl) || now < pl.actAt) return;
+  if (pl.dead || pl.piloting || isProtected(pl, now) || inSprings(pl.p) || swimming(pl) || now < pl.actAt) return;
   let cd = 0;
   if (stats.dash > 0) {
     pl.dashUntil = now + ABILITY.dash.time * 1000;
@@ -1088,7 +1090,7 @@ function strikeFromOrbit(pl, aim, now) {
 
 function fire(pl, aim, e, now) {
   const { stats } = pl;
-  if (pl.dead || shots.size >= MAX_SHOTS) return;
+  if (pl.dead || isProtected(pl, now) || shots.size >= MAX_SHOTS) return;
   if (pl.piloting) return strikeFromOrbit(pl, aim, now);
   const flat = stats.lob > 0 ? 1 : Math.cos(e);
   if (inSprings(pl.p) || swimming(pl) || now < pl.fireAt - FIRE_SLACK_MS) return;

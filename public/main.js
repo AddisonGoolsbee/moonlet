@@ -159,7 +159,7 @@ function updateClouds(dt, now) {
   for (const c of clouds) {
     c.dir.applyAxisAngle(Y_AXIS, c.speed * dt);
     anyTangent(c.dir, tmpB);
-    tmpD.crossVectors(c.dir, tmpB);
+    tmpD.crossVectors(tmpB, c.dir);
     tmpQ.setFromRotationMatrix(tmpM.makeBasis(tmpB, c.dir, tmpD));
     for (const puff of c.puffs) {
       tmpC.copy(c.dir).multiplyScalar(R + c.alt + puff.up).addScaledVector(tmpB, puff.x).addScaledVector(tmpD, puff.z);

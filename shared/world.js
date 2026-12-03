@@ -7,7 +7,7 @@ export const PLAYER_RADIUS = 0.7;
 export const LEVEL_CAP = 30;
 export const EVOLVE_LEVELS = [10, 20];
 export const POPULATION = 10;
-export const PROTECT_MS = 4000;
+export const PROTECT_MS = 3000;
 export const UNDERDOG = { perLevel: 0.04, max: 2, min: 0.6 };
 export const SHOT_CANCEL = { survive: 0.25 };
 export const SPAWN_CLEARANCE = 18;
@@ -73,8 +73,7 @@ export const CRITTER_KEYS = Object.keys(CRITTERS);
 export const ENRAGE = { speed: 1.35, touch: 1.5, sense: 1.4 };
 
 export const ABILITY = {
-  dash: { time: 0.45, speed: 3.6, ram: 1, cooldown: 3.5 },
-  body: { every: 0.5 },
+  dash: { time: 0.45, speed: 3.6, cooldown: 3.5 },
   turret: { cooldown: 6, life: 40 },
   stealth: { still: 2, reveal: 1.5 },
   ramp: { time: 3 },
@@ -114,7 +113,7 @@ export const SHOT_KIND = { normal: 0, shell: 1, boss: 2, critter: 3, boulder: 4 
 export const BASE_STATS = {
   damage: 22, fireRate: 2.4, shotSpeed: 28, range: 23, shotRadius: 0.4, pierce: 0, barrels: 1, rear: 0, split: 0, blast: 0,
   maxHp: 200, regenDelay: 5, regenRate: 0.15, moveSpeed: 7.5, jump: 7.5, view: 1,
-  body: 0, stomp: 0, lifesteal: 0, xpGain: 1, resist: 0, crit: 0, keep: 0, overcharge: 0,
+  stomp: 0, lifesteal: 0, xpGain: 1, resist: 0, crit: 0, keep: 0, overcharge: 0,
   spread: 0, ring: 0, ramp: 0, fireSlow: 1, dash: 0, drones: 0, raise: 0, turrets: 0, lob: 0, splash: 0, lap: 0, stealth: 0, boulder: 0,
 };
 const MULTIPLIED = new Set(['damage', 'fireRate', 'shotSpeed', 'range', 'shotRadius', 'maxHp', 'moveSpeed', 'jump', 'view']);
