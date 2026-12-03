@@ -187,6 +187,7 @@ let meteor = null;
 let sea = 0;
 let goldenId = 0;
 let boss = null;
+let moonFreeAt = 0;
 let ship = null;
 let nextPlayerId = 1;
 let nextShotId = 1;
@@ -665,7 +666,7 @@ const isHidden = (pl, now) => pl.stats.stealth > 0 && !pl.dead && now >= pl.reve
   && now - pl.stillSince >= ABILITY.stealth.still * 1000;
 const swimming = (pl) => heightAt(pl.p) < SWIM.depth + sea;
 const sizeFor = (pl) => sizeOf(pl.level) * (pl.id === reign.id ? 1 + REIGN.giant * reign.stage : 1);
-const canAscend = (pl) => pl.id === reign.id && reign.stage >= REIGN.stages && !pl.piloting && !pl.dead && !(boss && boss.pilot);
+const canAscend = (pl) => !moonFreeAt && pl.id === reign.id && reign.stage >= REIGN.stages && !pl.piloting && !pl.dead && !(boss && boss.pilot);
 const rushing = () => timed !== null && timed.k === 'rush';
 const regrowAt = (node, now) => now + (rushing() ? RUSH_REGROW_MS : node.def.respawn * 1000);
 const isDiving = (pl, now) => pl.under && pl.diveOk && !pl.dead && now - pl.diveAt <= (SWIM.diveTime + DIVE_SLACK_S) * 1000;
@@ -1899,19 +1900,23 @@ function endReign() {
   broadcast({ t: 'reign', id: 0 });
 }
 
-function huntPack(top) {
-  const { blobs, spitters, near } = REIGN.hunters, clump = spawnPointNear(top.p, near);
+function huntPack(top, stage) {
+  const { near } = REIGN.hunters, clump = spawnPointNear(top.p, near);
+  const pack = [['blob', REIGN.hunters.blobs[stage]], ['spitter', REIGN.hunters.spitters[stage]], ['golem', REIGN.hunters.golems[stage]]];
+  const size = pack.reduce((n, [, count]) => n + count, 0);
   let out = 0;
   for (const critter of critters.values()) if (critter.hunt) out++;
-  if (out >= HUNT_PACKS * (blobs + spitters)) return;
-  for (let i = 0; i < blobs + spitters; i++) {
-    const p = scatter(clump, SWARM_SPREAD);
-    spawnCritter(i < blobs ? 'blob' : 'spitter', onLand(p) ? p : clump.slice(), { temp: true, frenzy: true, prey: top.id, hunt: true });
+  if (out >= HUNT_PACKS * size) return;
+  for (const [type, count] of pack) {
+    for (let i = 0; i < count; i++) {
+      const p = scatter(clump, SWARM_SPREAD);
+      spawnCritter(type, onLand(p) ? p : clump.slice(), { temp: true, frenzy: true, prey: top.id, hunt: true });
+    }
   }
 }
 
-function dropPods(top, now) {
-  for (let i = 0; i < REIGN.pods.count; i++) {
+function dropPods(top, stage, now) {
+  for (let i = 0; i < REIGN.pods.count[stage]; i++) {
     const spot = scatter(top.p, REIGN.pods.near), pod = { p: onLand(spot) ? spot : top.p.slice(), at: now + POD_WARN_MS };
     reign.pods.push(pod);
     broadcast({ t: 'pod', p: pod.p.map(r4), at: pod.at });
@@ -1924,14 +1929,26 @@ function landPods(now) {
   }
 }
 
+const reignFloor = (stage) => REIGN.steps.slice(0, stage).reduce((sum, step) => sum + step, 0);
+
+function reignStage(gained) {
+  let stage = 0;
+  while (stage < REIGN.stages && gained >= reignFloor(stage + 1)) stage++;
+  return stage;
+}
+
 function tickReign(now, dt) {
   const top = leader();
   if ((top ? top.id : 0) !== reign.id) {
     if (reign.id) endReign();
     if (top) Object.assign(reign, { id: top.id, base: top.score, huntIn: REIGN.hunters.every, barrageIn: REIGN.barrage.every, podIn: REIGN.pods.every });
   }
+  if (moonFreeAt && now >= moonFreeAt) {
+    moonFreeAt = 0;
+    if (top) top.meDirty = true;
+  }
   if (!top) return;
-  const stage = Math.min(REIGN.stages, Math.floor((top.score - reign.base) / REIGN.step));
+  const stage = Math.min(moonFreeAt ? REIGN.stages - 1 : REIGN.stages, reignStage(top.score - reign.base));
   if (stage !== reign.stage) {
     reign.stage = stage;
     setProgress(top);
@@ -1944,15 +1961,16 @@ function tickReign(now, dt) {
   reign.podIn -= dt;
   if (stage >= 1 && reign.huntIn <= 0) {
     reign.huntIn = REIGN.hunters.every;
-    huntPack(top);
+    huntPack(top, stage);
   }
   if (stage >= 2 && reign.barrageIn <= 0) {
     reign.barrageIn = REIGN.barrage.every;
     dropRock(top.p, EVENTS.meteor.warn, 'stray', now);
+    for (let i = 0; i < REIGN.barrage.rocks[stage]; i++) dropRock(scatter(top.p, REIGN.barrage.spread), EVENTS.meteor.warn, 'stray', now);
   }
   if (stage >= 3 && reign.podIn <= 0) {
     reign.podIn = REIGN.pods.every;
-    dropPods(top, now);
+    dropPods(top, stage, now);
   }
   if (stage < REIGN.stages) return;
   if (!boss && !reign.woke) startMoon();
@@ -2116,6 +2134,7 @@ function ascend(pl, now) {
 function descend(now) {
   const { hits, maxHp } = boss, pilot = players.get(boss.pilot);
   boss = null;
+  moonFreeAt = now + ASCEND.cooldown * 1000;
   const present = [...hits].map(([id, dealt]) => ({ pl: players.get(id), dealt })).filter((entry) => entry.pl);
   const top = present.reduce((best, entry) => (best && best.dealt >= entry.dealt ? best : entry), null);
   broadcast({ t: 'ev', k: 'descend', name: pilot ? pilot.name : null, byName: top ? top.pl.name : null });
@@ -2637,8 +2656,10 @@ function upkeep() {
   if (rosterDirty) broadcastRoster();
   const top = players.get(reign.id);
   if (top) {
-    const into = Math.min(REIGN.step, top.score - reign.base - reign.stage * REIGN.step);
-    broadcast({ t: 'reign', id: top.id, name: top.name, stage: reign.stage, into, step: REIGN.step });
+    const step = REIGN.steps[Math.min(reign.stage, REIGN.stages - 1)];
+    const into = Math.min(step, top.score - reign.base - reignFloor(reign.stage));
+    const moonIn = moonFreeAt ? Math.ceil((moonFreeAt - clock.now()) / 1000) : undefined;
+    broadcast({ t: 'reign', id: top.id, name: top.name, stage: reign.stage, into, step, moonIn });
   }
 }
 

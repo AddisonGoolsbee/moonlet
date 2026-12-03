@@ -11,15 +11,15 @@ export const PROTECT_MS = 3000;
 export const UNDERDOG = { perLevel: 0.015, max: 1.5, min: 0.8 };
 export const SHOT_CANCEL = { ratio: 1.5, survive: 0.25 };
 export const REIGN = {
-  step: 400,
+  steps: [2500, 5000, 10000, 20000],
   stages: 4,
   multiplier: [1, 1.5, 2, 2.5, 3],
-  hunters: { every: 30, blobs: 4, spitters: 2, near: 22 },
-  barrage: { every: 9 },
-  pods: { every: 45, count: 2, near: 12, life: 40 },
+  hunters: { every: 18, blobs: [0, 6, 8, 10, 12], spitters: [0, 2, 4, 5, 6], golems: [0, 0, 0, 1, 2], near: 22 },
+  barrage: { every: 4, rocks: [0, 0, 1, 2, 3], spread: 7 },
+  pods: { every: 30, count: [0, 0, 0, 2, 3], near: 12, life: 40 },
   giant: 0.15,
 };
-export const ASCEND = { duration: 75, hp: 4000, hpPerPlayer: 350, speed: 2.4, ringEvery: 1.4, ringShots: 14, spawnEvery: 7, xp: 2500, starHp: 0.05, maxStars: 5 };
+export const ASCEND = { duration: 75, cooldown: 900, hp: 4000, hpPerPlayer: 350, speed: 2.4, ringEvery: 1.4, ringShots: 14, spawnEvery: 7, xp: 2500, starHp: 0.05, maxStars: 5 };
 export const DEATH_SCORE_KEEP = 0.5;
 export const SPAWN_CLEARANCE = 18;
 export const RESPAWN_MS = 3500;
@@ -134,7 +134,7 @@ export const SHOT_KIND = { normal: 0, shell: 1, boss: 2, critter: 3, boulder: 4 
 
 export const BASE_STATS = {
   damage: 22, fireRate: 2.4, shotSpeed: 28, range: 23, shotRadius: 0.5, pierce: 0, barrels: 1, rear: 0, split: 0, blast: 0,
-  maxHp: 200, regenDelay: 10, regenRate: 0.15, moveSpeed: 7.5, jump: 7.5, view: 1,
+  maxHp: 200, regenDelay: 20, regenRate: 0.15, moveSpeed: 7.5, jump: 7.5, view: 1,
   stomp: 0, lifesteal: 0, xpGain: 1, resist: 0, crit: 0, keep: 0, overcharge: 0,
   reflect: 0, prism: 0, dome: 0, charge: 0, burn: 0, slow: 0, knock: 0,
   spread: 0, ring: 0, ramp: 0, fireSlow: 1, dash: 0, drones: 0, raise: 0, turrets: 0, lob: 0, splash: 0, lap: 0, stealth: 0, boulder: 0,

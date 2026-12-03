@@ -439,7 +439,8 @@ export const hud = {
     setText(reignName, info.mine ? 'Your reign' : info.name);
     const atTop = info.stage >= 4;
     reignFill.style.width = atTop ? '100%' : percent(info.into, info.step);
-    setText(reignText, atTop ? (info.mine ? 'Ascend!' : 'Max') : `${fmt(info.into)} / ${fmt(info.step)}`);
+    const resting = info.moonIn > 0 && info.into >= info.step;
+    setText(reignText, atTop ? (info.mine ? 'Ascend!' : 'Max') : resting ? `Moon in ${Math.floor(info.moonIn / 60)}:${String(info.moonIn % 60).padStart(2, '0')}` : `${fmt(info.into)} / ${fmt(info.step)}`);
     setText(reignMult, `x${info.multiplier}`);
     if (info.stage === reignStage) return;
     [...reignStars.children].forEach((star, i) => star.classList.toggle('is-on', i < info.stage));

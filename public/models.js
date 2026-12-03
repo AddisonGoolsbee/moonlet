@@ -1053,6 +1053,7 @@ export class Avatar {
     this.joy = -1;
     this.side = 1;
     this.airTime = 0;
+    this.fall = 0;
     this.lastRecoil = 0;
     this.wasAir = false;
     this.wasMoving = false;
@@ -1349,7 +1350,7 @@ export class Avatar {
     this.s.squash.v -= 4.5;
   }
 
-  update(dt, { moving, recoil, airborne, dash, swim, dive, jump, speed = 1 }) {
+  update(dt, { moving, recoil, airborne, dash, swim, dive, vy = 0, speed = 1 }) {
     const spec = this.spec;
     const s = this.s;
     const h = Math.min(dt, 0.05);
@@ -1384,15 +1385,23 @@ export class Avatar {
       this.wasAir = airborne;
       this.airTime = 0;
       if (airborne) {
-        s.squash.v += 7;
+        const launch = clamp(vy / 8, 0.4, 1.4);
+        s.squash.v += 10 * launch;
+        s.whip.v += 12 * launch;
+        s.pack.v += 6 * launch;
+        s.nod.v -= 5 * launch;
       } else {
-        s.squash.v -= 11;
-        s.whip.v += 14;
-        s.nod.v += 9;
-        s.pack.v -= 10;
-        s.sag.v -= 17;
+        const impact = clamp(this.fall / 9, 0.35, 1.5);
+        s.squash.v -= 13 * impact;
+        s.whip.v += 16 * impact;
+        s.nod.v += 10 * impact;
+        s.pack.v -= 11 * impact;
+        s.sag.v -= 18 * impact;
+        s.wobble.v += 3 * impact * (Math.random() < 0.5 ? -1 : 1);
       }
+      this.fall = 0;
     }
+    if (airborne) this.fall = Math.max(this.fall, -vy);
     if (moving !== this.wasMoving) {
       this.wasMoving = moving;
       s.sag.v += moving ? -6 : 8;
@@ -1434,13 +1443,15 @@ export class Avatar {
     const breath = Math.sin(t * 2.2) * (1 - this.walk);
     const lean = Math.max(this.rush * 0.75, this.wet * 0.9, this.deep * 1.45);
 
-    const crouch = jump || (happy && leap === 0) ? -0.32 : 0;
-    const soar = airborne ? 0.22 * Math.exp(-this.airTime * 4) : 0;
+    const crouch = happy && leap === 0 ? -0.32 : 0;
+    const rising = clamp(vy / 8, -1, 1);
+    const apex = Math.exp(-vy * vy * 0.25);
+    const soar = airborne ? clamp(Math.abs(vy) * 0.03, 0, 0.26) - 0.08 * apex : 0;
     settle(s.squash, crouch + soar + leap * 0.2 - (winding ? 0.06 : 0), 300, 14, h);
     settle(s.kick, winding ? -0.2 : 0, 220, 16, h);
     settle(s.punch, winding ? -0.35 : 0, 420, 16, h);
     settle(s.pitch, this.gait * 0.14 * grounded, 140, 10, h);
-    settle(s.whip, -0.2 - this.gait * 0.4 + lean * 0.4 + this.air * 0.4, 90, 5, h);
+    settle(s.whip, -0.2 - this.gait * 0.4 + lean * 0.4 + this.air * (0.15 + 0.4 * rising), 90, 5, h);
     settle(s.sway, -s.yaw.x * 0.8, 90, 5, h);
     settle(s.pack, -s.pitch.x * 1.5, 150, 7, h);
     settle(s.sag, 0, 110, 9, h);
@@ -1455,7 +1466,7 @@ export class Avatar {
     const beat = (t * (1.9 + 0.7 * this.walk)) % 1;
     const hop = 4 * beat * (1 - beat) * spec.bounce * (0.45 + 0.55 * this.walk) * grounded;
     const press = Math.max(0, 1 - 5 * Math.min(beat, 1 - beat)) * grounded;
-    const coil = 1 - 0.5 * press + 0.12 * this.air + hop * 0.4;
+    const coil = 1 - 0.5 * press + this.air * (0.12 + 0.25 * Math.max(0, rising)) + hop * 0.4;
     this.spring.position.y = hop;
     this.spring.scale.set(1 + 0.25 * press, coil, 1 + 0.25 * press);
 
@@ -1469,11 +1480,13 @@ export class Avatar {
       -WAIST * Math.sin(lean) - s.kick.x * 0.22,
     );
     this.rise.position.x = Math.sin(t * 55) * 0.012 * this.charged * this.charged;
-    this.rise.rotation.set(lean + s.pitch.x - s.kick.x * 0.35 - this.charged * 0.28, s.yaw.x, stride * 0.14 + s.wobble.x);
+    this.rise.rotation.set(lean + s.pitch.x - s.kick.x * 0.35 - this.charged * 0.28 - this.air * 0.16 * rising, s.yaw.x, stride * 0.14 + s.wobble.x);
 
-    const kick = lerp(lerp(stride - this.air * 1.1, 0.25 + 0.5 * Math.sin(t * 11), this.wet), 0.25 * Math.sin(t * 14), this.deep);
+    const reach = clamp(-vy / 7, 0, 1);
+    const tuck = this.air * (1.1 * (1 - reach) + 0.25 * reach);
+    const kick = lerp(lerp(stride - tuck - this.air * 0.18 * (1 - reach), 0.25 + 0.5 * Math.sin(t * 11), this.wet), 0.25 * Math.sin(t * 14), this.deep);
     this.legL.rotation.x = kick;
-    this.legR.rotation.x = lerp(-stride - this.air * 1.1, 0.5 - kick, Math.max(this.wet, this.deep));
+    this.legR.rotation.x = lerp(-stride - tuck + this.air * 0.18 * (1 - reach), 0.5 - kick, Math.max(this.wet, this.deep));
 
     this.body.position.y = HIP + step * 0.09 + breath * 0.012 + this.air * 0.04;
     this.body.scale.set(1 - breath * 0.015, 1 + breath * 0.03, 1 - breath * 0.015);

@@ -605,7 +605,6 @@ const me = {
   wet: false,
   base: 0,
   pace: 1,
-  jumpUntil: 0,
   warp: 0,
   warpT: 0,
   warpTo: null,
@@ -1506,7 +1505,7 @@ const handlers = {
       hud.killFeed(fresh ? `${m.name} took the crown` : `${m.name}'s reign reached stage ${m.stage}`);
     }
     Object.assign(reign, { id: m.id, stage: m.stage, mine });
-    hud.setReign({ name: m.name, stage: m.stage, into: m.into, step: m.step, multiplier: REIGN.multiplier[m.stage], mine });
+    hud.setReign({ name: m.name, stage: m.stage, into: m.into, step: m.step, moonIn: m.moonIn, multiplier: REIGN.multiplier[m.stage], mine });
   },
   pod(m) {
     addMeteor({ id: `pod${podId++}`, p: m.p, at: m.at, pod: 1 });
@@ -1856,7 +1855,6 @@ function updateMe(dt, now) {
     if (me.y > 0) me.landAt = now;
     if (keys.has('Space') && me.y === 0 && !me.swimming && !me.pilot && now - me.landAt > JUMP_COOLDOWN * 1000) {
       me.vy = me.stats.jump;
-      me.jumpUntil = now + 140;
       play('jump', 0.6);
     }
     if (me.y === 0 && !me.pilot && now > me.geyserAt && places.geysers.some((g) => inPlace(g, PLACES.geyser.radius))) {
@@ -1910,15 +1908,18 @@ function updateAvatars(dt) {
   beam.visible = false;
   for (const a of avatars.values()) {
     const mine = a.id === me.id;
+    const lastY = a.y;
     if (mine) {
       a.p.copy(me.p);
       a.f.copy(me.f);
       a.y = me.y;
+      a.vy = me.vy;
     } else {
       a.p.lerp(a.tp, k).normalize();
       a.f.lerp(a.tf, k);
       tangentize(a.f, a.p);
       a.y += (a.ty - a.y) * k;
+      if (dt > 0) a.vy = (a.vy ?? 0) + ((a.y - lastY) / dt - (a.vy ?? 0)) * k;
     }
     a.recoil = Math.max(0, a.recoil - dt * 7);
     if (a.prot && !a.hidden) {
@@ -1937,7 +1938,7 @@ function updateAvatars(dt) {
     const q = a.recoil * a.recoil;
     if (mine && me.warp) a.av.group.scale.setScalar(a.size * Math.max(0.03, me.warp === 1 ? 1 - me.warpT / 0.65 : me.warpT / 0.5));
     else a.av.group.scale.set(a.shown * (1 + 0.1 * q), a.shown * (1 - 0.12 * q), a.shown * (1 + 0.16 * q));
-    a.av.update(dt, { moving: mine ? me.moving : a.mv === 1, recoil: a.recoil, airborne: a.y > 0.4, dash: mine && performance.now() < me.dashUntil, swim: wet && a.y > -0.5, dive: wet && a.y <= -0.5, jump: mine && performance.now() < me.jumpUntil, speed: mine ? me.pace : 1 });
+    a.av.update(dt, { moving: mine ? me.moving : a.mv === 1, recoil: a.recoil, airborne: a.y > 0.05, dash: mine && performance.now() < me.dashUntil, swim: wet && a.y > -0.5, dive: wet && a.y <= -0.5, vy: a.vy ?? 0, speed: mine ? me.pace : 1 });
     if (a.id === leaderId && !a.dead && !mine) {
       beam.visible = true;
       beam.position.copy(a.p).multiplyScalar(R + ground(a.p) + 36);
