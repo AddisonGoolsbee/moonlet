@@ -1273,7 +1273,7 @@ function detonate(pod, owner, now) {
     }
   }
   for (const critter of critters.values()) {
-    if (dist(pod.p, critter.p) <= radius) hurtCritter(critter, damage, owner);
+    if (critter.owner !== owner.id && dist(pod.p, critter.p) <= radius) hurtCritter(critter, damage, owner);
   }
   if (moonFoe(owner.id) && dist(pod.p, boss.p) <= radius + EVENTS.moon.radius) hurtBoss(damage, owner, now);
   for (const pl of players.values()) {
