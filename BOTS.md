@@ -39,7 +39,7 @@ node tools/evolve.js eval --brain a.json --vs b.json --matches 64 --minutes 10
 ## The first run (stopped)
 
 - Ran 2026-12-02 20:46 to 21:00 PST on Addison's Mac with the `run` command above, then stopped on purpose: training moves to another computer.
-- `tools/brains/` holds its final state (generation 15 done). Running the same `run` command in this directory resumes from it. Delete `tools/brains/` first to start fresh instead.
+- `tools/brains/` holds its final state (15 generations done, 0 to 14). Running the same `run` command in this directory resumes from it. Delete `tools/brains/` first to start fresh instead.
 - The branch was merged with `main` first, so it trains on the current game, including the black hole and giant events and the new cards.
 - About 55 s per generation on the Mac while class balance sims shared the CPU, so a full 400 generations would take roughly 6 to 7 hours there; scale by core count on another machine.
 - Checks, as the centre brain's score relative to the scripted bots (95% CI):
