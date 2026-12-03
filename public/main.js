@@ -3053,9 +3053,9 @@ function updatePips(now) {
   const { label, ready } = abilityState(now);
   pipAbility.classList.toggle('is-on', label !== null);
   if (label === null) return;
-  if (label !== knownAbility) {
+  if (pipAbilityLabel.textContent !== label) pipAbilityLabel.textContent = label;
+  if (label !== knownAbility && !moonPilot()) {
     knownAbility = label;
-    pipAbilityLabel.textContent = label;
     banner(`New ability: ${label}`, touch.on ? `Tap the ${label} button to use it` : 'Press Shift or right click to use it', 'reign');
   }
   pipAbility.style.setProperty('--p', ready.toFixed(3));
