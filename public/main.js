@@ -1708,6 +1708,8 @@ function evolve(id) {
   play('evolve');
 }
 
+const HELD = new Set(['potato', 'giant', 'bounty']);
+
 function setTimed(k, name, until) {
   timed.set(k, { name, until });
 }
@@ -1734,9 +1736,10 @@ const handlers = {
     applyBoss(m.boss);
     for (const z of m.zones) addZone(z);
     m.geysers.forEach((until, i) => { places.geysers[i].until = until; });
-    if (m.ev) {
+    if (m.ev && !(HELD.has(m.ev.k) && !m.ev.id)) {
       setTimed(m.ev.k, m.ev.name, m.ev.until);
       if (m.ev.k === 'blackhole') startBlackhole(m.ev.p);
+      if (m.ev.k === 'hill') startHill(m.ev.p);
       if (m.ev.k === 'giant') giantMark.id = m.ev.id;
       if (m.ev.k === 'potato') handlers.potato({ t: 'potato', id: m.ev.id, name: m.ev.name });
     }
@@ -2054,7 +2057,7 @@ const handlers = {
       setTimed('fog', '', until);
       banner('Pea soup', 'A thick fog rolls in. You can only see what is right next to you.', 'eclipse');
       play('eclipseStart');
-    } else if (m.k === 'potato') {
+    } else if (m.k === 'potato' && m.id) {
       setTimed('potato', m.name, until);
       play('bountyStart');
     } else if (m.k === 'blackhole') {
@@ -2079,7 +2082,7 @@ const handlers = {
       setTimed('eclipse', '', until);
       banner('Eclipse', 'Everything is enraged. Experience is doubled.', 'eclipse');
       play('eclipseStart');
-    } else if (m.k === 'bounty') {
+    } else if (m.k === 'bounty' && m.id) {
       setTimed('bounty', m.name, until);
       banner(`Bounty on ${m.name}`, 'Double reward for knocking them out', 'bounty');
       play('bountyStart');
