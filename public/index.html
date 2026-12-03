@@ -24,15 +24,7 @@
 
     <div class="top">
       <div id="compass" class="compass"><i class="compass__tick"></i></div>
-      <section id="boss" class="boss">
-        <i id="boss-face" class="moonface"></i>
-        <b id="boss-name" class="boss__name"></b>
-        <div class="boss__track">
-          <div id="boss-ghost" class="boss__ghost"></div>
-          <div id="boss-fill" class="boss__fill"></div>
-          <span id="boss-text" class="boss__text"></span>
-        </div>
-      </section>
+      <section id="boss" class="boss"></section>
       <div id="events" class="events"></div>
     </div>
 
@@ -41,17 +33,7 @@
         <h2 class="board__title">Top explorers</h2>
         <ol id="board" class="board__rows"></ol>
       </section>
-      <section id="reign" class="reign panel">
-        <div class="reign__row">
-          <span class="reign__lead"><i class="crown"></i><b id="reign-mult" class="reign__mult"></b></span>
-          <b id="reign-name" class="reign__name"></b>
-          <span id="reign-stars" class="reign__stars"><i class="star"></i><i class="star"></i><i class="star"></i><i class="star"></i></span>
-        </div>
-        <div class="reign__track">
-          <div id="reign-fill" class="reign__fill"></div>
-          <span id="reign-text" class="reign__text"></span>
-        </div>
-      </section>
+      <section id="reign" class="reign panel"></section>
       <ul id="feed" class="feed"></ul>
     </aside>
 
@@ -59,22 +41,8 @@
       <div id="build" class="build" aria-label="Your cards"></div>
       <b id="tag" class="tag"></b>
       <div class="corner__row">
-        <section id="vitals" class="vitals panel">
-          <i id="heart" class="heart"></i>
-          <div class="vitals__bars">
-            <div class="health__track">
-              <div id="health-ghost" class="health__ghost"></div>
-              <div id="health-fill" class="health__fill"></div>
-              <span id="health-text" class="health__text"></span>
-            </div>
-            <p class="regen"><i id="regen-ring" class="regen__ring"></i><span id="regen-text"></span></p>
-          </div>
-          <span class="regen__plus">+</span><span class="regen__plus">+</span><span class="regen__plus">+</span>
-        </section>
-        <div id="ability" class="ability">
-          <div id="ability-dial" class="ability__dial"><kbd>Shift</kbd></div>
-          <span id="ability-label" class="ability__label"></span>
-        </div>
+        <section id="vitals" class="vitals panel"></section>
+        <div id="ability" class="ability"></div>
       </div>
     </div>
   </div>
@@ -103,45 +71,16 @@
   <div class="dock">
     <div id="toasts" class="toasts" role="status"></div>
 
-    <div id="evolve" class="evolve">
-      <h2 class="evolve__title" aria-label="Evolve">
-        <i class="star"></i><span>E</span><span>v</span><span>o</span><span>l</span><span>v</span><span>e</span><i class="star"></i>
-      </h2>
-      <p id="evolve-hint" class="choose"></p>
-      <div id="classes" class="classes"></div>
-    </div>
+    <div id="evolve" class="evolve"></div>
 
-    <div id="offer" class="offer">
-      <p class="choose">Level up! Press <kbd>1</kbd> <kbd>2</kbd> or <kbd>3</kbd><b id="choose-left" class="choose__left"></b></p>
-      <div id="picks" class="picks"></div>
-    </div>
+    <div id="offer" class="offer"></div>
 
     <div id="prompt" class="prompt"><kbd id="prompt-key"></kbd><b id="prompt-text"></b></div>
 
-    <section class="xp">
-      <div id="xp-fx" class="xp__fx"></div>
-      <div id="level" class="level"><b id="level-n"></b></div>
-      <b id="class-name" class="xp__class"></b>
-      <div class="xp__track">
-        <div id="xp-fill" class="xp__fill"></div>
-        <span id="xp-text" class="xp__text"></span>
-      </div>
-    </section>
+    <section id="xp" class="xp"></section>
   </div>
 
-  <div id="death" class="death">
-    <div class="death__card panel">
-      <div class="death__stars"><i class="star"></i><i class="star"></i><i class="star"></i></div>
-      <h2 class="death__title">Knocked out!</h2>
-      <p class="death__by">by <b id="death-by"></b></p>
-      <div class="death__timer">
-        <span>Back on your feet in</span>
-        <b id="death-count" class="death__count"></b>
-      </div>
-      <button id="respawn" class="respawn" type="button" tabindex="-1">Jump back in<kbd>Enter</kbd></button>
-      <p class="death__note">You come back at <b>level <span id="death-level"></span></b></p>
-    </div>
-  </div>
+  <div id="death" class="death"></div>
 
   <div id="start" class="start is-open">
     <div class="start__stack">
