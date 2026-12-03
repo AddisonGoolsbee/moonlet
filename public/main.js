@@ -1961,6 +1961,13 @@ const handlers = {
   boom(m) {
     tmpB.set(m.p[0], m.p[1], m.p[2]).normalize();
     tmpA.copy(tmpB).multiplyScalar(R + ground(tmpB) + 0.8);
+    if (m.id === undefined) {
+      burst(tmpA, tmpB, '#fff6d5', 12, 6, 0.9);
+      burst(tmpA, tmpB, '#ffd34a', 8, 5, 0.8);
+      ringEffect(tmpB, R + ground(tmpB) + 0.3, 0.3, m.r, 0.3, '#ffe08a', false);
+      play('splat', nearness(tmpB) * 0.5);
+      return;
+    }
     burst(tmpA, tmpB, '#ff7a2e', 44, 12, 2);
     burst(tmpA, tmpB, '#ffe066', 24, 8, 1.4);
     burst(tmpA, tmpB, '#57505c', 14, 6, 1.8);
@@ -2006,14 +2013,6 @@ const handlers = {
     if (m.id === me.id) banner('You have the hot potato', 'Shoot someone to pass it before it blows', 'swarm');
     else if (m.from === me.id) hud.toast(`Passed the hot potato to ${m.name}`);
     else if (!m.from) banner('Hot potato', `${m.name} has it. Run, or take it and pass it on.`, 'swarm');
-  },
-  boom(m) {
-    const dir = tmpB.set(m.p[0], m.p[1], m.p[2]).normalize();
-    const at = tmpA.copy(dir).multiplyScalar(R + ground(dir) + 0.8);
-    burst(at, dir, '#fff6d5', 12, 6, 0.9);
-    burst(at, dir, '#ffd34a', 8, 5, 0.8);
-    ringEffect(dir, R + ground(dir) + 0.3, 0.3, m.r, 0.3, '#ffe08a', false);
-    play('splat', nearness(dir) * 0.5);
   },
   swap(m) {
     const a = avatars.get(m.id);
