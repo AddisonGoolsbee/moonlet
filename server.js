@@ -752,7 +752,8 @@ const swimming = (pl) => heightAt(pl.p) < SWIM.depth + sea;
 const isGiant = (pl) => timed !== null && timed.k === 'giant' && timed.target === pl.id;
 const paceSize = (pl) => sizeOf(pl.level) * (pl.id === reign.id ? 1 + REIGN.giant * reign.stage : 1);
 const sizeFor = (pl) => sizeOf(pl.level) * (pl.id === reign.id ? 1 + REIGN.giant * reign.stage : 1) * (isGiant(pl) ? EVENTS.giant.scale : 1);
-const canAscend = (pl) => !moonFreeAt && pl.id === reign.id && reign.stage >= REIGN.stages && !pl.piloting && !pl.dead && !(boss && boss.pilot);
+const marked = (pl) => timed !== null && (timed.k === 'giant' || timed.k === 'potato') && timed.target === pl.id;
+const canAscend = (pl) => !moonFreeAt && pl.id === reign.id && reign.stage >= REIGN.stages && !pl.piloting && !pl.dead && !marked(pl) && !(boss && boss.pilot);
 const rushing = () => timed !== null && timed.k === 'rush';
 const regrowAt = (node, now) => now + (rushing() ? RUSH_REGROW_MS : node.def.respawn * 1000);
 const isDiving = (pl, now) => pl.under && pl.diveOk && !pl.dead && now - pl.diveAt <= (SWIM.diveTime + DIVE_SLACK_S) * 1000;
@@ -2332,7 +2333,7 @@ function startShip() {
 
 function boardShip(now) {
   for (const pl of players.values()) {
-    if (pl.dead || pl.piloting || isDiving(pl, now) || dist(pl.p, ship.p) > EVENTS.ship.board) continue;
+    if (pl.dead || pl.piloting || marked(pl) || isDiving(pl, now) || dist(pl.p, ship.p) > EVENTS.ship.board) continue;
     ship.state = 3;
     ship.pilot = pl.id;
     ship.fuel = EVENTS.ship.fuel;
@@ -2598,12 +2599,14 @@ function startPotato() {
   if (!alive.length) return startTimed('potato', null);
   const holder = pickOne(alive);
   startTimed('potato', holder, { passAt: 0 });
+  holder.meDirty = true;
   broadcast({ t: 'potato', id: holder.id, name: holder.name });
 }
 
 function passPotato(from, to, now) {
   if (!timedIs('potato') || timed.target !== from.id || to.dead || to.piloting || now < timed.passAt) return;
   Object.assign(timed, { target: to.id, name: to.name, passAt: now + EVENTS.potato.pass * 1000 });
+  from.meDirty = to.meDirty = true;
   broadcast({ t: 'potato', id: to.id, name: to.name, from: from.id });
 }
 
