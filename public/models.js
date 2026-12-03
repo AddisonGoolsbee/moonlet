@@ -1373,6 +1373,22 @@ export class Avatar {
     this.bubble.visible = on;
   }
 
+  splash(down) {
+    if (down) {
+      this.s.squash.v += 9;
+      this.s.whip.v += 10;
+      return;
+    }
+    this.s.squash.v -= 10;
+    this.s.wobble.v += 18;
+    this.s.sway.v += 12;
+    this.s.nod.v -= 8;
+  }
+
+  cheer() {
+    this.joy = 0;
+  }
+
   flash() {
     this.hurt = 1;
     this.s.wobble.v += 14 * (Math.random() < 0.5 ? -1 : 1);

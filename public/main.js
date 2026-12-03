@@ -36,11 +36,12 @@ const post = new THREE.ShaderMaterial({
     uNear: { value: camera.near },
     uFar: { value: camera.far },
     uOutline: { value: new THREE.Color('#1a2138') },
+    uSat: { value: 1.3 },
   },
   vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
   fragmentShader: `
     uniform sampler2D tColor; uniform sampler2D tDepth; uniform vec2 uTexel; uniform float uThick;
-    uniform float uNear; uniform float uFar; uniform vec3 uOutline;
+    uniform float uNear; uniform float uFar; uniform vec3 uOutline; uniform float uSat;
     varying vec2 vUv;
     // Inverse view depth is affine across a flat surface in screen space, so its Laplacian is zero on planes and spikes at silhouettes.
     float inv(vec2 uv) {
@@ -49,6 +50,7 @@ const post = new THREE.ShaderMaterial({
     }
     void main() {
       vec3 col = texture2D(tColor, vUv).rgb;
+      col = max(mix(vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), col, uSat), 0.0);
       vec2 o = uTexel * uThick;
       float c = inv(vUv);
       float l = inv(vUv - vec2(o.x, 0.0)), r = inv(vUv + vec2(o.x, 0.0));
@@ -625,6 +627,7 @@ const me = {
   charge: 0,
   slowBy: 0,
   slowUntil: 0,
+  slide: new THREE.Vector3(),
   push: null,
   landAt: 0,
   hurtAt: 0,
@@ -774,6 +777,12 @@ shotMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
 shotMesh.setColorAt(0, tmpColor.set('#ffffff'));
 shotMesh.count = 0;
 scene.add(shotMesh);
+const shotOutline = new THREE.InstancedMesh(shotMesh.geometry, new THREE.MeshBasicMaterial({ color: '#1a2138', side: THREE.BackSide }), SHOT_MAX);
+shotOutline.frustumCulled = false;
+shotOutline.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+shotOutline.count = 0;
+scene.add(shotOutline);
+const SHOT_RIM = 0.14;
 
 function shotColor(owner, kind, flags, out) {
   if (kind === SHOT_KIND.boss) return out.set('#ff3b2f');
@@ -892,10 +901,14 @@ function updateShots() {
     tmpS.set(fat, fat, fat * (round ? 1 : 2.6));
     shotMesh.setMatrixAt(n, tmpM.compose(tmpC, tmpQ, tmpS));
     shotMesh.setColorAt(n, s.color);
+    const rim = SHOT_RIM + fat * 0.18;
+    tmpS.set(fat + rim, fat + rim, fat * (round ? 1 : 2.6) + rim);
+    shotOutline.setMatrixAt(n, tmpM.compose(tmpC, tmpQ, tmpS));
     n++;
   }
-  shotMesh.count = n;
+  shotMesh.count = shotOutline.count = n;
   shotMesh.instanceMatrix.needsUpdate = true;
+  shotOutline.instanceMatrix.needsUpdate = true;
   shotMesh.instanceColor.needsUpdate = true;
 }
 
@@ -939,7 +952,7 @@ function updateCritters(dt) {
   for (const key of CRITTER_KEYS) counts[key] = 0;
   const k = 1 - Math.exp(-10 * dt);
   sunDirection(Date.now(), sunNow);
-  const eclipse = eventOn('eclipse');
+  const eclipse = eventOn('eclipse'), blood = eventOn('blood');
   for (const c of critters.values()) {
     const moved = c.dying ? 0 : c.p.distanceTo(c.tp) * R;
     if (c.dying) {
@@ -1003,6 +1016,7 @@ function updateCritters(dt) {
     mesh.setMatrixAt(i, tmpM.compose(tmpC, tmpQ, tmpS));
     const owner = c.owner ? roster.get(c.owner) : null;
     if (owner) tmpColor.setHSL(owner.hue / 360, 0.8, 0.62).multiplyScalar(1.6);
+    else if (blood && c.key !== 'shard') tmpColor.setRGB(2.4, 0.45, 0.45);
     else if (c.key !== 'shard' && c.key !== 'golden' && (eclipse || c.p.x * sunNow[0] + c.p.y * sunNow[1] + c.p.z * sunNow[2] < -0.1)) tmpColor.setRGB(1.7, 0.7, 0.7);
     else tmpColor.setScalar(1);
     mesh.setColorAt(i, tmpColor.addScalar(c.flash * 2.5));
@@ -1363,12 +1377,16 @@ function applyMe(m) {
   const counts = new Map();
   for (const id of m.cards) counts.set(id, (counts.get(id) || 0) + 1);
   hud.setBuild([...counts].map(([id, count]) => ({ id, name: CARD_BY_ID[id].name, rarity: CARD_BY_ID[id].rarity, count })));
-  if (m.offer) hud.showCards(m.offer.map((id) => ({ id, name: CARD_BY_ID[id].name, desc: cardText(id, counts.get(id) || 0), rarity: CARD_BY_ID[id].rarity })));
+  if (m.offer) hud.showCards(m.offer.map((id) => ({ id, name: CARD_BY_ID[id].name, desc: cardText(id, counts.get(id) || 0), rarity: CARD_BY_ID[id].rarity })), m.picks);
   else hud.hideCards();
   if (leveled) {
     play('levelUp');
     const mine = avatars.get(me.id);
-    if (mine) burst(tmpA.copy(mine.av.group.position).addScaledVector(me.p, 1.5), me.p, '#ffe066', 20, 6);
+    if (mine) {
+      burst(tmpA.copy(mine.av.group.position).addScaledVector(me.p, 1.5), me.p, '#ffe066', 20, 6);
+      ringEffect(me.p, R + ground(me.p) + 0.25, 0.5, 3.8, 0.55, '#ffd84a', false);
+      mine.av.cheer();
+    }
   }
 }
 
@@ -1505,9 +1523,10 @@ const handlers = {
   dead(m) {
     const a = avatars.get(m.id), info = roster.get(m.id);
     if (a) {
-      burst(tmpA.copy(a.av.group.position).addScaledVector(a.p, 1), a.p, '#ffffff', 20, 6);
+      burst(tmpA.copy(a.av.group.position).addScaledVector(a.p, 1), a.p, '#ff3b3b', 10, 5);
       a.dead = true;
-      a.av.group.visible = false;
+      a.dieAt = performance.now();
+      a.av.flash();
     }
     if (info) hud.killFeed(m.by === m.id ? `${info.name} was caught by their own shot` : `${m.byName} knocked out ${info.name}`);
     if (m.id === me.id) {
@@ -1525,13 +1544,17 @@ const handlers = {
       tangentize(me.f, me.p);
       tangentize(me.c, me.p);
       me.dead = false;
+      me.y = 7;
+      me.vy = 0;
       hud.hideDeath();
       play('respawn');
+      const mine = avatars.get(me.id);
+      if (mine) Object.assign(mine, { dieAt: 0, dropping: true });
       capturePointer();
       return;
     }
     const a = avatars.get(m.id);
-    if (a) a.fresh = true;
+    if (a) Object.assign(a, { fresh: true, dieAt: 0, dropping: true });
   },
   cx(m) {
     const c = critters.get(m.id);
@@ -1617,6 +1640,17 @@ const handlers = {
   act(m) {
     me.abilityAt = performance.now() + m.cd * 1000;
   },
+  swap(m) {
+    const a = avatars.get(m.id);
+    if (a) burst(tmpA.copy(a.av.group.position).addScaledVector(a.p, 1), a.p, '#a26bff', 18, 6);
+    if (m.id === me.id && !me.dead) {
+      Object.assign(me, { warp: 1, warpT: 0, warpTo: new THREE.Vector3(m.p[0], m.p[1], m.p[2]).normalize() });
+      play('warpIn');
+    } else if (a) {
+      a.fresh = true;
+      ringEffect(tmpB.set(m.p[0], m.p[1], m.p[2]).normalize(), R + ground(tmpB) + 0.4, 0.4, 3.5, 0.5, '#a26bff', false);
+    }
+  },
   warp(m) {
     const a = avatars.get(m.id);
     if (a) burst(tmpA.copy(a.av.group.position).addScaledVector(a.p, 1), a.p, '#a26bff', 18, 6);
@@ -1638,6 +1672,22 @@ const handlers = {
       setTimed('gravity', '', until);
       banner('Gravity is taking a break', 'Jump. Shots pass under you.', 'gravity');
       play('gravityStart');
+    } else if (m.k === 'tiny') {
+      setTimed('tiny', '', until);
+      banner('Shrink ray', 'Everyone is tiny. The world is huge.', 'gravity');
+      play('gravityStart');
+    } else if (m.k === 'blood') {
+      setTimed('blood', '', until);
+      banner('Blood moon', 'Every critter hits four times harder', 'swarm');
+      play('eclipseStart');
+    } else if (m.k === 'ice') {
+      setTimed('ice', '', until);
+      banner('Ice age', 'The ground is slick. Mind your momentum.', 'gravity');
+      play('gravityStart');
+    } else if (m.k === 'shuffle') {
+      setTimed('shuffle', '', until);
+      banner('Shuffle', `Every ${EVENTS.shuffle.every} seconds, everyone swaps places`, 'swarm');
+      play('warpIn');
     } else if (m.k === 'eclipse') {
       setTimed('eclipse', '', until);
       banner('Eclipse', 'Everything is enraged. Experience is doubled.', 'eclipse');
@@ -1794,7 +1844,7 @@ window.addEventListener('mousemove', (e) => {
 });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
-const moveDir = new THREE.Vector3(), rightDir = new THREE.Vector3(), nextP = new THREE.Vector3();
+const moveDir = new THREE.Vector3(), rightDir = new THREE.Vector3(), nextP = new THREE.Vector3(), slideWant = new THREE.Vector3();
 
 function stepTo(dir, ang) {
   nextP.copy(me.p).multiplyScalar(Math.cos(ang)).addScaledVector(dir, Math.sin(ang)).normalize();
@@ -1898,6 +1948,7 @@ function updateMe(dt, now) {
     }
     if (me.swimming && keys.has('Space') && !me.diving && now >= me.diveAt) {
       me.diving = true;
+      me.diveStart = now;
       burst(tmpA.copy(me.p).multiplyScalar(R + 0.2), me.p, '#dff4ff', 12, 5);
       play('dive');
       me.diveUntil = now + SWIM.diveTime * 1000;
@@ -1907,19 +1958,36 @@ function updateMe(dt, now) {
     else if (me.swimming && !me.diving && now >= me.diveAt) hud.setPrompt('Space', 'Dive');
     else hud.clearPrompt();
     if (wasDiving && !me.diving) me.diveAt = now + SWIM.diveCooldown * 1000;
-    if (me.diving) me.y = SWIM.diveDepth;
-    else if (me.y < 0) me.y = 0;
+    if (me.diving) {
+      const t = (now - me.diveStart) / 280;
+      me.y = t < 1 ? Math.sin(t * Math.PI) * 0.6 : Math.max(SWIM.diveDepth, Math.min(0, me.y) - dt * 7);
+    } else if (wasDiving) {
+      me.y = 0;
+      me.vy = 5.5;
+    } else if (me.y < 0) me.y = 0;
     const iz = dashing ? 1 : (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
     const ix = dashing ? 0 : (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
+    const icy = eventOn('ice');
+    let speed = 0;
     if (ix || iz) {
       rightDir.crossVectors(me.c, me.p);
       moveDir.copy(me.c).multiplyScalar(iz).addScaledVector(rightDir, ix).normalize();
       const pace = (now < me.slowUntil ? 1 - me.slowBy : 1) * (moonPilot() ? ASCEND.speed : me.pilot ? EVENTS.ship.speed : dashing ? ABILITY.dash.speed
         : (me.diving ? SWIM.diveSpeed : me.swimming ? SWIM.speed : 1) * (now - me.lastFire < 300 ? 1 - (1 - me.stats.fireSlow) * (me.stats.ramp ? me.heat : 1) : 1));
       me.pace = pace;
-      stepTo(moveDir, (me.stats.moveSpeed * paceOf(avatars.get(me.id)?.size ?? 1) * pace * dt) / R);
+      speed = me.stats.moveSpeed * paceOf((avatars.get(me.id)?.size ?? 1) / (eventOn('tiny') ? EVENTS.tiny.scale : 1)) * pace;
+      if (!icy) stepTo(moveDir, (speed * dt) / R);
       me.moving = true;
     }
+    slideWant.copy(moveDir).multiplyScalar(speed);
+    if (icy) {
+      me.slide.lerp(slideWant, 1 - Math.exp(-EVENTS.ice.grip * dt)).addScaledVector(me.p, -me.slide.dot(me.p));
+      const glide = me.slide.length();
+      if (glide > 0.05) {
+        stepTo(slideWant.copy(me.slide).divideScalar(glide), (glide * dt) / R);
+        me.moving = true;
+      }
+    } else me.slide.copy(slideWant);
     if (me.push) {
       const step = Math.min(me.push.left, dt * 18);
       me.push.left -= step;
@@ -2026,11 +2094,42 @@ function updateAvatars(dt) {
     a.base = a.base === undefined ? floor : a.base + (floor - a.base) * Math.min(1, dt * 9);
     if (mine) me.base = a.base;
     if (wet && a.y > -0.5 && Math.random() < dt * 5) burst(tmpA.copy(a.p).multiplyScalar(R + 0.15), a.p, '#dff4ff', 1, 2.2, 0.8);
-    a.av.group.position.copy(a.p).multiplyScalar(R + a.base + a.y);
+    const under = wet && a.y <= -0.5;
+    if (under !== Boolean(a.under)) {
+      a.under = under;
+      a.av.splash(under);
+      tmpB.copy(a.p).multiplyScalar(R + a.base + 0.2);
+      burst(tmpB, a.p, '#dff4ff', under ? 14 : 22, under ? 5 : 7);
+      burst(tmpB, a.p, '#ffffff', 8, 4, 0.7);
+      ringEffect(a.p, R + a.base + 0.12, 0.4, under ? 2.4 : 3.2, 0.5, '#ffffff', false);
+      if (mine && !under) play('swimEnter', 0.8);
+    }
+    if (under && Math.random() < dt * 12) burst(tmpB.copy(a.p).multiplyScalar(R + a.base - 0.4), a.p, '#bfefff', 1, 2.5, 0.5);
+    if (a.dropping && a.y <= 0.05) {
+      a.dropping = false;
+      ringEffect(a.p, R + ground(a.p) + 0.2, 0.4, 3.4, 0.45, '#8ff3ff', false);
+      burst(tmpB.copy(a.p).multiplyScalar(R + ground(a.p) + 0.3), a.p, '#ffffff', 14, 5);
+    }
+    let dying = 0;
+    if (a.dieAt) {
+      dying = (performance.now() - a.dieAt) / 520;
+      if (dying >= 1) {
+        a.dieAt = 0;
+        a.av.group.visible = false;
+        tmpB.copy(a.av.group.position).addScaledVector(a.p, 1);
+        burst(tmpB, a.p, '#ffffff', 22, 7);
+        burst(tmpB, a.p, `hsl(${roster.get(a.id)?.hue ?? 45}, 80%, 62%)`, 16, 6);
+        continue;
+      }
+      a.av.group.visible = true;
+    }
+    a.av.group.position.copy(a.p).multiplyScalar(R + a.base + a.y + dying * dying * 2.2);
     orient(a.av.group, a.p, a.f);
+    if (dying) a.av.group.rotateY(dying * dying * 14);
     a.shown += (a.size - a.shown) * Math.min(1, dt * 4);
     const q = a.recoil * a.recoil;
     if (mine && me.warp) a.av.group.scale.setScalar(a.size * Math.max(0.03, me.warp === 1 ? 1 - me.warpT / 0.65 : me.warpT / 0.5));
+    else if (dying) a.av.group.scale.setScalar(a.shown * (dying < 0.6 ? 1 + dying * 0.6 : 1.36 * (1 - (dying - 0.6) / 0.4) + 0.01));
     else a.av.group.scale.set(a.shown * (1 + 0.1 * q), a.shown * (1 - 0.12 * q), a.shown * (1 + 0.16 * q));
     a.av.update(dt, { moving: mine ? me.moving : a.mv === 1, recoil: a.recoil, airborne: a.y > 0.05, dash: mine && performance.now() < me.dashUntil, swim: wet && a.y > -0.5, dive: wet && a.y <= -0.5, vy: a.vy ?? 0, speed: mine ? me.pace : 1 });
     if (a.id === leaderId && !a.dead && !mine) {
@@ -2053,7 +2152,7 @@ const focus = new THREE.Vector3(), camPos = new THREE.Vector3();
 let attract = 0;
 
 function clearDistance() {
-  let limit = me.dist * (moonPilot() ? 2.2 : me.pilot ? 2.4 : me.stats.view);
+  let limit = me.dist * (moonPilot() ? 2.2 : me.pilot ? 2.4 : me.stats.view) * (eventOn('tiny') ? EVENTS.tiny.camera : 1);
   const cp = Math.cos(me.pitch);
   if (me.pilot) return limit;
   rightDir.crossVectors(me.c, me.p);
@@ -2098,7 +2197,9 @@ function updateSky() {
   sunDir.set(Math.cos(a), 0.3, Math.sin(a)).normalize();
   sun.position.copy(sunDir).multiplyScalar(200);
   tmpA.copy(camera.position).normalize();
-  const dark = eventOn('eclipse');
+  document.body.classList.toggle('is-blood', eventOn('blood'));
+  document.body.classList.toggle('is-ice', eventOn('ice'));
+  const dark = eventOn('eclipse') || eventOn('blood');
   sun.intensity += ((dark ? 0.7 : 2.6) - sun.intensity) * 0.05;
   const day = dark ? 0 : smooth(-0.3, 0.3, (me.playing ? me.p : tmpA).dot(sunDir));
   sky.material.uniforms.uUp.value.copy(me.playing ? me.p : tmpA);
@@ -2163,6 +2264,7 @@ function updateHud(now) {
   const names = {
     swarm: (n) => `Swarm hunting ${n}`, gravity: () => 'Low gravity', eclipse: () => 'Eclipse', bounty: (n) => `Bounty on ${n}`, ship: (n) => `${n} is flying the ship`,
     hill: () => 'Hold the hill', flood: () => 'Flood', rush: () => 'Gold rush', erupt: () => 'Eruption', ascend: (n) => `${n} is the Moon`,
+    tiny: () => 'Shrink ray', blood: () => 'Blood moon', ice: () => 'Ice age', shuffle: () => 'Shuffle',
   };
   const list = [];
   for (const [k, e] of timed) {

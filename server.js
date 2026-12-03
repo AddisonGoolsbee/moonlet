@@ -107,7 +107,7 @@ const SWARM_SPREAD = 5;
 const BOSS_BLOBS = 3;
 const BOSS_BLOB_GAP = 1.5;
 const BOSS_XP_FLOOR = 50;
-const TIMED = new Set(['swarm', 'gravity', 'eclipse', 'bounty', 'hill', 'flood', 'rush', 'erupt']);
+const TIMED = new Set(['swarm', 'gravity', 'eclipse', 'bounty', 'hill', 'flood', 'rush', 'erupt', 'tiny', 'blood', 'ice', 'shuffle']);
 const FIREBALL = { id: 0, name: 'a fireball' };
 const FIREBALL_BURN_S = 3;
 const FIREBALL_NEAR = 10;
@@ -190,6 +190,7 @@ let sea = 0;
 let goldenId = 0;
 let boss = null;
 let moonFreeAt = 0;
+let shrink = 1;
 const geyserRest = lm.geysers.map(() => 0);
 let ship = null;
 let nextPlayerId = 1;
@@ -665,7 +666,7 @@ function sendMe(pl, now) {
   pl.hpDirty = false;
   pl.meAt = now;
   const { level, xp, score, maxHp, cards, stats, offer, cls, evo } = pl;
-  send(pl.conn, { t: 'me', level, xp, need: xpNeed(level), score, hp: Math.ceil(pl.hp), maxHp, cards, stats, offer, cls, evo, ascend: canAscend(pl) });
+  send(pl.conn, { t: 'me', level, xp, need: xpNeed(level), score, hp: Math.ceil(pl.hp), maxHp, cards, stats, offer, picks: pl.pending.length + (offer ? 1 : 0), cls, evo, ascend: canAscend(pl) });
 }
 
 function flushMe(now) {
@@ -677,7 +678,7 @@ function flushMe(now) {
 const isHidden = (pl, now) => pl.stats.stealth > 0 && !pl.dead && now >= pl.revealUntil
   && now - pl.stillSince >= ABILITY.stealth.still * 1000;
 const swimming = (pl) => heightAt(pl.p) < SWIM.depth + sea;
-const sizeFor = (pl) => sizeOf(pl.level) * (pl.id === reign.id ? 1 + REIGN.giant * reign.stage : 1);
+const sizeFor = (pl) => sizeOf(pl.level) * shrink * (pl.id === reign.id ? 1 + REIGN.giant * reign.stage : 1);
 const canAscend = (pl) => !moonFreeAt && pl.id === reign.id && reign.stage >= REIGN.stages && !pl.piloting && !pl.dead && !(boss && boss.pilot);
 const rushing = () => timed !== null && timed.k === 'rush';
 const regrowAt = (node, now) => now + (rushing() ? RUSH_REGROW_MS : node.def.respawn * 1000);
@@ -925,6 +926,7 @@ function underdog(source, victim) {
 
 function hurtPlayer(pl, damage, source, now, powered) {
   if (pl.dead || untouchable(pl, now)) return 0;
+  if (source.id === -1 && timed !== null && timed.k === 'blood') damage *= EVENTS.blood.damage;
   const dealt = Math.min(pl.hp, damage * underdog(source, pl) * (1 - Math.min(pl.stats.resist, 0.5)));
   pl.hp -= dealt;
   pl.lastHurt = now;
@@ -1969,8 +1971,8 @@ function endSwarm() {
   for (const critter of critters.values()) if (critter.prey && !critter.hunt) removeCritter(critter, 0);
 }
 
-const TIMED_TICK = { hill: tickHill, flood: tickFlood, erupt: tickErupt };
-const TIMED_END = { swarm: endSwarm, flood: () => { sea = 0; } };
+const TIMED_TICK = { hill: tickHill, flood: tickFlood, erupt: tickErupt, shuffle: tickShuffle };
+const TIMED_END = { swarm: endSwarm, flood: () => { sea = 0; }, tiny: () => resize(1) };
 
 function runTimed(now, dt) {
   timed.left -= dt;
@@ -2336,7 +2338,38 @@ const EVENT_START = {
   erupt: () => startTimed('erupt', null),
   eclipse: () => startTimed('eclipse', null),
   bounty: () => startTimed('bounty', leader() ?? randomHuman()),
+  tiny: () => {
+    startTimed('tiny', null);
+    resize(EVENTS.tiny.scale);
+  },
+  blood: () => startTimed('blood', null),
+  ice: () => startTimed('ice', null),
+  shuffle: () => startTimed('shuffle', null, { tickIn: EVENTS.shuffle.every }),
 };
+
+function resize(scale) {
+  shrink = scale;
+  for (const pl of players.values()) setProgress(pl);
+  rosterDirty = true;
+}
+
+function tickShuffle(now, dt) {
+  timed.tickIn -= dt;
+  if (timed.tickIn > 0) return;
+  timed.tickIn += EVENTS.shuffle.every;
+  const movers = [...players.values()].filter((pl) => !pl.dead && !pl.piloting);
+  if (movers.length < 2) return;
+  const spots = movers.map((pl) => pl.p);
+  const shift = 1 + Math.floor(Math.random() * (movers.length - 1));
+  const order = shuffled(movers);
+  order.forEach((pl, i) => {
+    pl.p = spots[movers.indexOf(order[(i + shift) % order.length])];
+    pl.stillAt = pl.p;
+    pl.stillSince = now;
+    pl.warpAt = now + PLACES.hole.cooldown * 1000;
+  });
+  for (const pl of order) broadcast({ t: 'swap', id: pl.id, p: pl.p.map(r4) });
+}
 const EVENT_RUN = { meteor: runMeteor, gold: runGold };
 const SIDE_EVENTS = { ship: () => ship !== null, moon: () => boss !== null };
 
@@ -2477,7 +2510,7 @@ function botMove(bot, dir, dt, now, swim) {
   const heading = escape ? tangent(bot.p, escape) : s.evade ?? dir;
   const dry = (pos) => swim || afloat || heightAt(pos) >= SWIM.depth + sea;
   const allowed = escape ? dry : (pos) => dry(pos) && !dangerAt(pos, bot);
-  const speed = bot.stats.moveSpeed * paceOf(sizeFor(bot)) * (now < bot.dashUntil ? ABILITY.dash.speed : 1)
+  const speed = bot.stats.moveSpeed * paceOf(sizeFor(bot) / shrink) * (now < bot.dashUntil ? ABILITY.dash.speed : 1)
     * (now - bot.firedAt < BOT_FIRING_MS ? 1 - (1 - bot.stats.fireSlow) * (bot.stats.ramp ? bot.heat : 1) : 1) * slowed(bot, now) * (afloat ? SWIM.speed : 1);
   const step = heading && walk(s.walker, bot.p, heading, (speed * dt) / R, dt, allowed);
   bot.mv = step ? 1 : 0;
@@ -2624,12 +2657,12 @@ function botEngage(bot, target, now, dt) {
   if (duel && stats.turrets > 0) act(bot, now);
   if (stomper && bot.y === 0 && s.vy === 0 && now >= s.jumpAt) {
     const air = (2 * stats.jump) / GRAVITY;
-    if (gap - stats.moveSpeed * paceOf(sizeFor(bot)) * air * 0.8 <= STOMP_RADIUS - 1 && now + air * 1000 - bot.lastStomp >= STOMP_GAP_MS) s.vy = stats.jump;
+    if (gap - stats.moveSpeed * paceOf(sizeFor(bot) / shrink) * air * 0.8 <= STOMP_RADIUS - 1 && now + air * 1000 - bot.lastStomp >= STOMP_GAP_MS) s.vy = stats.jump;
   }
   const rushing = now < bot.dashUntil || (stomper && bot.y > 0);
   if (rushing) s.evade = null;
   const lean = rushing ? 0 : gap > far ? (stomper ? 0.25 : 0.5) : gap < near ? 2.5 : Math.PI / 2 + s.wobble;
-  botMove(bot, rotate(bot.p, toward, s.strafe * lean), dt, now);
+  botMove(bot, rotate(bot.p, toward, s.strafe * lean), dt, now, (duel && swimming(target)) || gap > far * 1.3);
   botShoot(bot, target, now);
 }
 
@@ -2649,7 +2682,7 @@ function botThreat(bot) {
 function botBackOff(bot, threat, now, dt) {
   const toward = tangent(bot.p, threat.p);
   if (!toward) return;
-  botMove(bot, rotate(bot.p, toward, Math.PI + bot.bot.strafe * 0.4), dt, now);
+  botMove(bot, rotate(bot.p, toward, Math.PI + bot.bot.strafe * 0.4), dt, now, true);
   botShoot(bot, threat, now);
 }
 
@@ -2675,7 +2708,7 @@ function botRest(bot, foe, now, dt) {
   }
   const chaser = foe && dist(bot.p, foe.p) < BOT_FLEE_RANGE ? tangent(bot.p, foe.p) : null;
   if (chaser) {
-    botMove(bot, rotate(bot.p, chaser, Math.PI + s.strafe * BOT_WOBBLE), dt, now);
+    botMove(bot, rotate(bot.p, chaser, Math.PI + s.strafe * BOT_WOBBLE), dt, now, true);
     return botShoot(bot, foe, now);
   }
   const refuge = botRefuge(bot);

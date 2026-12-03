@@ -1,4 +1,5 @@
 import { LEVEL_CAP, RARITY_NAMES } from '/shared/world.js';
+import { CARD_ICONS } from '/icons.js';
 
 const NAME_KEY = 'moonlet.name';
 const SPRING = 'cubic-bezier(.34, 1.56, .64, 1)';
@@ -14,6 +15,12 @@ const percent = (value, max) => `${Math.max(0, Math.min(100, (value / max) * 100
 
 function setText(node, text) {
   if (node.textContent !== text) node.textContent = text;
+}
+
+function icon(id) {
+  const node = el('span', 'pick__icon');
+  node.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${CARD_ICONS[id]}</svg>`;
+  return node;
 }
 
 function el(tag, cls, text) {
@@ -76,6 +83,7 @@ const knockouts = $('knockouts');
 const classes = $('classes');
 const evolveHint = $('evolve-hint');
 const offer = $('offer');
+const chooseLeft = $('choose-left');
 const picks = $('picks');
 const boss = $('boss');
 const bossFace = $('boss-face');
@@ -302,7 +310,8 @@ export const hud = {
     lastRank = myRank === -1 ? Infinity : myRank;
   },
 
-  showCards(cards) {
+  showCards(cards, left) {
+    setText(chooseLeft, left > 1 ? `${left} picks left` : 'last pick');
     const key = cards.map((card) => card.id).join();
     if (key === offerKey) return;
     offerKey = key;
@@ -314,6 +323,7 @@ export const hud = {
         el('span', 'pick__bg'),
         el('kbd', 'pick__key', i + 1),
         el('span', 'pick__rarity', RARITY_NAMES[card.rarity]),
+        icon(card.id),
         el('span', 'pick__name', card.name),
         el('span', 'pick__desc', card.desc),
       );
