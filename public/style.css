@@ -2595,11 +2595,6 @@ body:not(.is-playing) .pointer {
   padding-inline: 14px;
 }
 
-.keys__last {
-  grid-column: 1 / -1;
-  justify-content: center;
-}
-
 .keys__what {
   display: grid;
   font-size: 14px;
