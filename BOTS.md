@@ -25,24 +25,25 @@ Cost on the server: with nine bots and no players the whole server used 1.2% of 
 
 A tier is a brain file plus handicaps (`BOT_TIERS` in `server.js`): aim error in degrees, the share of incoming shots it notices, how often it thinks, and sharpness (above 1 it sticks to its favourite choice, below 1 it wanders). Handicaps alone cannot make the strong brain weak, so the weaker tiers use earlier brains.
 
-| Tier | Brain | Aim error | Notices | Thinks every | Sharpness | Duels won against the old script | Knockouts per 10 min | Deaths per 10 min |
-|---|---|---|---|---|---|---|---|---|
-| rookie | `brains/basic.json` | 11° | 10% | 400 ms | 1 | 26% | 1.2 | 9.4 |
-| regular | `brains/basic.json` | 8° | 30% | 200 ms | 2 | 41% | not measured in this lobby | not measured in this lobby |
-| veteran | `brains/veteran.json` | 6° | 45% | 250 ms | 1 | 68% | 3.0 | 3.1 |
-| ace | `brains/ace.json` | 3.5° | 70% | 200 ms | 1 | 87% | 10.8 | 1.9 |
+| Tier | Brain | Aim error | Notices | Thinks every | Sharpness | Duels won against the old script | Score | Knockouts per 10 min | Deaths per 10 min |
+|---|---|---|---|---|---|---|---|---|---|
+| rookie | `brains/basic.json` | 11° | 10% | 400 ms | 1 | 27% | 2,984 | 1.6 | 8.3 |
+| regular | `brains/basic.json` | 8° | 30% | 200 ms | 2 | 42% | 5,653 | 3.5 | 6.4 |
+| veteran | `brains/veteran.json` | 6° | 45% | 250 ms | 1 | 70% | 13,113 | 3.6 | 2.5 |
+| ace | `brains/ace.json` | 3.5° | 70% | 200 ms | 1 | 87% | 17,827 | 8.5 | 1.9 |
+| the old script, for reference | | 8° | 30% | | | 50% | 5,015 | 2.8 | 7.1 |
 
-Measured on 2026-12-03 in 142 mixed lobbies of 10 bots for 10 minutes and about 1,700 mirror duels per tier (same class and level on each side), against the old scripted bot at its live settings. The regular tier was tuned in a separate lobby of weak tiers only, where it scored 7,468 and the old script scored 6,503, so it is the closest match to the bots the game had before.
+Measured on 2026-12-03 in 142 lobbies of 10 minutes seated with the default mix plus one old scripted bot, and about 1,700 mirror duels per tier (same class and level on each side) against the old scripted bot at its live settings. The regular tier is the closest match to the bots the game had before.
 
 - `basic` is the old script distilled into a network by imitation.
 - `veteran` is an early self-play snapshot.
-- `ace` is the current self-play brain.
+- `ace` is the self-play brain after 600 more iterations (259 million decisions) with the fight and fairness rewards.
 
 The lobby is filled from `BOT_MIX`, a comma separated list of tier names (default `regular,rookie,veteran,regular,ace,rookie,veteran,regular,rookie`). A shorter list repeats. `BOT_BRAINS` points at a different brains folder.
 
 ## Simulators
 
-`--duel`, `--matrix`, `--gap` and `--ffa` play every bot with one brain: `basic` by default, or `--brain ace`, `--brain veteran`, or a path to a file. Use `basic` for class balance. It finishes fights the way the old script did (2% to 20% of duels time out). The ace often does not: between two aces, 86% of Comet against Gatling duels at level 20 run out the clock.
+`--duel`, `--matrix`, `--gap` and `--ffa` play every bot with one brain: `basic` by default, or `--brain ace`, `--brain veteran`, or a path to a file. Use `basic` for class balance. It finishes fights the way the old script did (2% to 20% of duels time out). The ace often does not: between two aces, 78% of Comet against Gatling duels at level 20 and 93% of Gatling mirror duels at level 24 run out the clock.
 
 ## Training
 
@@ -67,6 +68,6 @@ node tools/train.js tiers --tiers weak:11:0.1:0.4:1:brains/basic.json,strong:3.5
 
 ## Known gaps
 
-- Two aces still stall many high level duels.
+- Two aces still stall many high level duels. A hurt ace retreats, heals and comes back, and a retreating shooter outranges a chaser, so equals rarely finish each other. Raising the cost of a timeout cut self-play timeouts from 97% to about 25% overall but not at high levels.
 - Dash and stomp classes are the ace's weakest (Comet, Bruiser and Pogo won 59% to 64% against the script when the average was 81%), and it rarely uses abilities.
 - Card and evolution picks are random.
