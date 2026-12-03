@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   R, makeWorld, NODE_TYPES, CRITTER_KEYS, EVENTS, SHOT_KIND, BASE_STATS, CARD_BY_ID, CLASSES, PLACES, ABILITY, GRAVITY, SHOT_ALT,
-  DEATH_LEVEL_KEEP, SWIM, CRITTERS, LAUNCH_FADE, MAX_ELEVATION, sizeOf, cardText, shotRange, shotAltitude, sunDirection,
+  DEATH_LEVEL_KEEP, SWIM, CRITTERS, LAUNCH_FADE, MAX_ELEVATION, PROTECT_MS, sizeOf, cardText, shotRange, shotAltitude, sunDirection,
 } from '/shared/world.js';
 import { toonMaterial, buildNodeGeometries, buildCritterGeometries, buildPlaceGeometries, Avatar, MoonBoss } from './models.js';
 import { hud } from './hud.js';
@@ -677,7 +677,8 @@ function applySnapshot(m) {
     }
     if (prot !== a.prot) {
       a.prot = prot;
-      a.av.setProtected(prot);
+      if (!prot) a.av.setHidden(a.hidden ? (id === me.id ? 2 : 1) : 0);
+      else ringEffect(a.p, R + ground(a.p) + 0.3, 3.2, 0.9, PROTECT_MS / 1000, '#8ff3ff', true);
     }
     a.dead = dead;
     a.av.group.visible = !dead && !a.pilot;
@@ -1693,7 +1694,7 @@ function updateMe(dt, now) {
       play('warpIn');
     }
     const soaking = inPlace(places.springs, PLACES.springs.radius);
-    hud.setTag(me.pilot ? 'Piloting: fire calls strikes' : soaking ? 'Hot springs: healing, no shooting' : me.diving ? 'Diving: nothing can hit you' : me.swimming ? 'Swimming: no shooting' : me.hidden ? 'Hidden' : eventOn('gravity') ? 'Low gravity' : me.auto ? 'Auto fire' : null);
+    hud.setTag(me.pilot ? 'Piloting: fire calls strikes' : avatars.get(me.id)?.prot ? 'Spawn shield' : soaking ? 'Hot springs: healing, no shooting' : me.diving ? 'Diving: nothing can hit you' : me.swimming ? 'Swimming: no shooting' : me.hidden ? 'Hidden' : eventOn('gravity') ? 'Low gravity' : me.auto ? 'Auto fire' : null);
     if (firing && now - me.lastFire < 500) me.heat = Math.min(1, me.heat + dt / ABILITY.ramp.time);
     else if (now - me.lastFire > 600) me.heat = 0;
     const rate = (me.pilot ? EVENTS.ship.strikeRate : me.stats.fireRate * (me.stats.ramp ? 1 + (me.stats.ramp - 1) * me.heat : 1)) * 0.97;
@@ -1728,6 +1729,10 @@ function updateAvatars(dt) {
       a.y += (a.ty - a.y) * k;
     }
     a.recoil = Math.max(0, a.recoil - dt * 7);
+    if (a.prot && !a.hidden) {
+      a.av.setHidden(Math.floor(performance.now() / 90) % 2 ? 2 : 0);
+      if (Math.random() < dt * 10) burst(tmpA.copy(a.av.group.position).addScaledVector(a.p, 0.4 + Math.random() * 1.6), a.p, '#bff6ff', 1, 2.6, 0.7);
+    }
     if (a.healing && !a.dead && Math.random() < dt * 7) burst(tmpA.copy(a.av.group.position).addScaledVector(a.p, 1.4 * a.size), a.p, '#6dff9a', 1, 2.4, 0.9);
     a.av.setTagZoom(clamp(camera.position.distanceTo(a.av.group.position) / 16, 0.7, 3.2));
     const high = world.height(a.p.x, a.p.y, a.p.z), wet = high < SWIM.depth, floor = wet ? SWIM_DEPTH : high;
@@ -1828,9 +1833,8 @@ function updateHud(now) {
   const label = me.stats.dash ? 'Dash' : me.stats.turrets ? 'Plant turret' : null;
   const span = (me.stats.dash ? ABILITY.dash.cooldown : ABILITY.turret.cooldown) * 1000;
   hud.setAbility(me.playing ? label : null, clamp(1 - (me.abilityAt - now) / span, 0, 1));
-  const sunny = sky.material.uniforms.uDay.value > 0.5;
   sound.setMusic(!me.playing ? 'menu' : boss.state === 1 || boss.state === 2 ? 'boss' : eventOn('ship') ? 'ship' : eventOn('eclipse') ? 'eclipse'
-    : meteors.size > 0 || eventOn('swarm') ? 'danger' : sunny ? 'day' : 'night');
+    : 'danger');
   const wait = me.stats.regenDelay - (now - me.hurtAt) / 1000;
   hud.setRegen(!me.playing || me.dead || me.hp >= me.maxHp ? null : wait > 0 ? 'wait' : 'heal', Math.max(0, wait));
   const left = (timed.until - serverNow()) / 1000;

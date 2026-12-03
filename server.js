@@ -3,8 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import {
-  R, TICK_MS, JUMP_DODGE, PLAYER_RADIUS, LEVEL_CAP, EVOLVE_LEVELS, POPULATION, PROTECT_MS, RESPAWN_MS,
-  DEATH_LEVEL_KEEP, RARITY_WEIGHTS, STOMP_RADIUS, SWIM, SPAWN_CLEARANCE, LUCKY, maxHpAt, xpNeed, xpTotal, bounty, sizeOf, sunDirection, isNight, NODE_TYPES,
+  R, TICK_MS, JUMP_DODGE, PLAYER_RADIUS, LEVEL_CAP, EVOLVE_LEVELS, POPULATION, RESPAWN_MS,
+  DEATH_LEVEL_KEEP, RARITY_WEIGHTS, UNDERDOG, SHOT_CANCEL, STOMP_RADIUS, SWIM, SPAWN_CLEARANCE, LUCKY, maxHpAt, xpNeed, xpTotal, bounty, sizeOf, sunDirection, isNight, NODE_TYPES,
   CRITTERS, CRITTER_KEYS, ENRAGE, ABILITY, PLACES, EVENTS, SHOT_KIND, CLASSES, CLASS_KEYS, evolutionsOf,
   classForLevel, CARDS, deriveStats, shotRange, shotPosition, shotAltitude, LAUNCH_FADE, MAX_ELEVATION, PLAYER_HEIGHT, makeWorld,
 } from './shared/world.js';
@@ -31,7 +31,6 @@ const PILOT_MOVE_LIMIT = 14;
 const MIN_JUMP = -1;
 const DIVE_Y = -0.5;
 const DIVE_SLACK_S = 0.3;
-const PILOT_PROTECT_MS = 2000;
 const MAX_JUMP = 40;
 const MAX_NAME = 14;
 const MAX_BOTS = 9;
@@ -42,7 +41,6 @@ const ME_HP_MS = 250;
 const STOMP_ARM = 0.5;
 const STOMP_GAP_MS = 1000;
 const STILL_SLACK = 0.2;
-const BODY_REACH = 0.3;
 const HOLE_REACH = 3;
 const HOLE_EXIT = 2.5;
 const LAVA_CEILING = 2;
@@ -50,6 +48,7 @@ const SHELL_CEILING = 3;
 const HAZARD_S = HAZARD_TICKS * TICK_MS / 1000;
 
 const MAX_SHOTS = 3000;
+const CLASH_CELLS = Math.floor((2 * R) / 9);
 const SHOT_STEP = 0.6;
 const SHOT_LEAD = 0.9;
 const FIRE_SLACK_MS = 40;
@@ -114,14 +113,16 @@ const BOT_FLEE_HP = 0.35;
 const BOT_RESTED_HP = 0.8;
 const BOT_GOLEM_LEVEL = 6;
 const BOT_SENTINEL_LEVEL = 10;
-const BOT_RAM_BODY = 14;
+const BOT_STOMP_MIN = CLASSES.bruiser.mods.stomp;
+const BOT_JUMP_S = 0.7;
+const BOT_JUMP_HEIGHT = 2.5;
 const BOT_DASH_RANGE = 10;
 const BOT_RETARGET_S = 8;
 const BOT_STRAFE_S = [0.8, 2.4];
 const BOT_FARM_BAND = [4, 9];
 const BOT_DUEL_BAND = [6, 12];
 const BOT_KITE_BAND = [10, 14];
-const BOT_RAM_BAND = [0, 0.5];
+const BOT_STOMP_BAND = [1, STOMP_RADIUS - 1.5];
 const BOT_BUSH_BAND = [2, 6];
 const DETOUR_S = 1.5;
 const DETOURS = [50, -50, 100, -100].map((deg) => (deg * Math.PI) / 180);
@@ -621,8 +622,6 @@ function flushMe(now) {
   }
 }
 
-const isProtected = (pl, now) => !pl.dead && now < pl.protectedUntil;
-const isShielded = (pl, now) => !pl.dead && now < pl.shieldUntil;
 const isHidden = (pl, now) => pl.stats.stealth > 0 && !pl.dead && now >= pl.revealUntil
   && now - pl.stillSince >= ABILITY.stealth.still * 1000;
 const swimming = (pl) => heightAt(pl.p) < SWIM.depth;
@@ -638,7 +637,7 @@ function reveal(pl, now) {
 function snapshot(now) {
   const p = [], c = [];
   for (const pl of players.values()) {
-    const flags = (pl.dead ? 1 : 0) | (isProtected(pl, now) || isShielded(pl, now) ? 2 : 0) | (isHidden(pl, now) ? 4 : 0)
+    const flags = (pl.dead ? 1 : 0) | (isHidden(pl, now) ? 4 : 0)
       | (isDiving(pl, now) ? 8 : 0) | (pl.piloting ? 16 : 0) | (regenerating(pl, now) ? 32 : 0);
     p.push([pl.id, r4(pl.p[0]), r4(pl.p[1]), r4(pl.p[2]), r4(pl.f[0]), r4(pl.f[1]), r4(pl.f[2]), r4(pl.y), pl.mv, Math.ceil(pl.hp), flags]);
   }
@@ -684,8 +683,7 @@ function place(pl, now) {
   pl.hits = [];
   pl.hp = pl.maxHp;
   pl.dead = false;
-  pl.protectedUntil = now + PROTECT_MS;
-  pl.shieldUntil = now + PROTECT_MS;
+  pl.dashing = false;
   pl.stillAt = pl.p;
   pl.stillSince = now;
   pl.heat = 0;
@@ -697,10 +695,10 @@ function addPlayer(name, conn, now) {
     id: nextPlayerId++, name, hue: Math.floor(Math.random() * 360), conn, bot: null,
     cls: 'sprout', evo: null, level: 1, xp: 0, score: 0, radius: PLAYER_RADIUS, tall: PLAYER_HEIGHT, cards: [], stats,
     maxHp: maxHpAt(stats, 1), hp: maxHpAt(stats, 1), offer: null, pending: [],
-    p: null, f: null, y: 0, mv: 0, airborne: false, dead: false, protectedUntil: 0, shieldUntil: 0, respawnAt: 0, hits: [],
+    p: null, f: null, y: 0, mv: 0, airborne: false, dead: false, respawnAt: 0, hits: [],
     fireAt: 0, firedAt: 0, heat: 0, volleys: 0, lastHurt: -Infinity, lastStomp: -Infinity,
     stillAt: null, stillSince: now, revealUntil: 0, dashUntil: 0, actAt: 0, warpAt: 0,
-    drones: [], rammed: new Map(), under: false, diveOk: false, diveAt: 0, surfacedAt: -Infinity, piloting: false,
+    drones: [], dashing: false, under: false, diveOk: false, diveAt: 0, surfacedAt: -Infinity, piloting: false,
     meDirty: false, hpDirty: false, meAt: 0,
   };
   place(pl, now);
@@ -844,9 +842,15 @@ function regenerate(pl, now, dt) {
   if (pl.hp < pl.maxHp && inSprings(pl.p)) heal(pl, PLACES.springs.heal * dt);
 }
 
+function underdog(source, victim) {
+  const gap = victim.level - source.level;
+  if (!(gap > 0 || gap < 0)) return 1;
+  return gap > 0 ? Math.min(UNDERDOG.max, 1 + UNDERDOG.perLevel * gap) : Math.max(UNDERDOG.min, 1 + (UNDERDOG.perLevel / 2) * gap);
+}
+
 function hurtPlayer(pl, damage, source, now, powered) {
   if (pl.dead || untouchable(pl, now)) return 0;
-  const dealt = Math.min(pl.hp, damage * (1 - Math.min(pl.stats.resist, 0.5)));
+  const dealt = Math.min(pl.hp, damage * underdog(source, pl) * (1 - Math.min(pl.stats.resist, 0.5)));
   pl.hp -= dealt;
   pl.lastHurt = now;
   reveal(pl, now);
@@ -909,38 +913,15 @@ function stomp(pl, now) {
     if (critter.owner !== pl.id && dist(pl.p, critter.p) <= STOMP_RADIUS) hurtCritter(critter, power, pl);
   }
   for (const other of players.values()) {
-    if (other === pl || other.dead || isProtected(other, now) || dist(pl.p, other.p) > STOMP_RADIUS) continue;
+    if (other === pl || other.dead || dist(pl.p, other.p) > STOMP_RADIUS) continue;
     hurtPlayer(other, power, pl, now);
-  }
-}
-
-function ram(pl, target, reach, now) {
-  if (dist(pl.p, target.p) >= reach) return false;
-  if (now - (pl.rammed.get(target) ?? -Infinity) < ABILITY.body.every * 1000) return false;
-  pl.rammed.set(target, now);
-  return true;
-}
-
-function bodyTick(pl, now) {
-  const power = pl.stats.body * (now < pl.dashUntil ? ABILITY.dash.ram : 1);
-  for (const other of players.values()) {
-    if (other === pl || other.dead || isProtected(other, now)) continue;
-    if (ram(pl, other, pl.radius + other.radius + BODY_REACH, now)) hurtPlayer(other, power, pl, now);
-  }
-  for (const critter of critters.values()) {
-    if (critter.owner === pl.id) continue;
-    if (ram(pl, critter, pl.radius + critter.def.radius + BODY_REACH, now)) hurtCritter(critter, power, pl);
-  }
-  if (boss && boss.state === 2 && ram(pl, boss, pl.radius + EVENTS.moon.radius + BODY_REACH, now)) hurtBoss(power, pl, now);
-  if (pl.rammed.size > 40) {
-    for (const [target, at] of pl.rammed) if (now - at > 1000) pl.rammed.delete(target);
   }
 }
 
 function nearestFoe(owner, p, range, now) {
   let best = null, bestGap = range;
   for (const pl of players.values()) {
-    if (pl === owner || pl.dead || isProtected(pl, now) || isHidden(pl, now) || untouchable(pl, now)) continue;
+    if (pl === owner || pl.dead || isHidden(pl, now) || untouchable(pl, now)) continue;
     const gap = dist(p, pl.p);
     if (gap < bestGap) {
       best = pl;
@@ -959,6 +940,19 @@ function nearestFoe(owner, p, range, now) {
   return best;
 }
 
+function nearestNode(p, range) {
+  let best = null, bestGap = range;
+  for (const node of nodes) {
+    if (node.hp <= 0 || node.def.blast) continue;
+    const gap = dist(p, node.p);
+    if (gap < bestGap) {
+      best = node;
+      bestGap = gap;
+    }
+  }
+  return best;
+}
+
 function droneTick(pl, now, dt) {
   if (pl.piloting || inSprings(pl.p)) return;
   const { stats } = pl;
@@ -966,8 +960,8 @@ function droneTick(pl, now, dt) {
     pl.drones[i] -= dt;
     if (pl.drones[i] > 0) continue;
     pl.drones[i] += ABILITY.drone.every;
-    const foe = nearestFoe(pl, pl.p, ABILITY.drone.range, now);
-    const aim = foe && tangent(pl.p, foe.p);
+    const mark = nearestFoe(pl, pl.p, ABILITY.drone.range, now) ?? nearestNode(pl.p, ABILITY.drone.range);
+    const aim = mark && tangent(pl.p, mark.p);
     if (!aim || shots.size >= MAX_SHOTS) continue;
     const shot = launch(pl.p, aim, SHOT_LEAD, {
       owner: pl.id, sp: r2(stats.shotSpeed), rg: ABILITY.drone.range + 4, r: r3(stats.shotRadius), t0: now,
@@ -988,6 +982,7 @@ function act(pl, now) {
   let cd = 0;
   if (stats.dash > 0) {
     pl.dashUntil = now + ABILITY.dash.time * 1000;
+    pl.dashing = true;
     cd = ABILITY.dash.cooldown;
   } else if (stats.turrets > 0) {
     spawnCritter('turret', pl.p.slice(), { owner: pl.id, life: ABILITY.turret.life });
@@ -1043,7 +1038,7 @@ function detonate(pod, owner, now) {
   }
   if (boss && boss.state === 2 && dist(pod.p, boss.p) <= radius + EVENTS.moon.radius) hurtBoss(damage, owner, now);
   for (const pl of players.values()) {
-    if (pl.y >= SHELL_CEILING || isShielded(pl, now) || dist(pod.p, pl.p) > radius) continue;
+    if (pl.y >= SHELL_CEILING || dist(pod.p, pl.p) > radius) continue;
     hurtPlayer(pl, damage, owner, now);
   }
 }
@@ -1068,7 +1063,10 @@ function respawnNodes(now) {
 }
 
 function addShot(spec) {
-  const shot = { lift: 0, h0: 0, split: false, blast: 0, ...spec, id: nextShotId++, p0: spec.p0.map(r5), d: spec.d.map(r5), dist: 0, seen: null, done: false };
+  const shot = {
+    lift: 0, h0: 0, split: false, blast: 0, ...spec, id: nextShotId++, p0: spec.p0.map(r5), d: spec.d.map(r5),
+    damage0: spec.damage, dist: 0, reach: 0, from: [0, 0, 0], to: [0, 0, 0], seen: null, done: false,
+  };
   shots.set(shot.id, shot);
   return shot;
 }
@@ -1102,7 +1100,6 @@ function fire(pl, aim, e, now) {
   const rate = stats.fireRate * (stats.ramp > 0 ? 1 + (stats.ramp - 1) * pl.heat : 1);
   pl.fireAt = Math.max(pl.fireAt, now - FIRE_SLACK_MS) + 1000 / rate;
   pl.firedAt = now;
-  pl.protectedUntil = 0;
   pl.stillSince = now;
   reveal(pl, now);
   pl.volleys++;
@@ -1179,6 +1176,7 @@ function touches(a, b, reach) {
   return dx * dx + dy * dy + dz * dz < chord * chord;
 }
 
+const altitudeOf = (shot, travelled) => shotAltitude(travelled, shot.rg, shot.lift) + shot.h0 * Math.max(0, 1 - travelled / LAUNCH_FADE);
 const unseen = (shot, target) => shot.seen === null || !shot.seen.includes(target);
 const level = (shot, alt, bottom, top) => alt - shot.r <= top && alt + shot.r >= bottom;
 
@@ -1209,11 +1207,10 @@ function collideWorld(shot, owner, pos, travelled, alt, now) {
 }
 
 function collide(shot, owner, pos, travelled, now) {
-  const alt = shotAltitude(travelled, shot.rg, shot.lift) + shot.h0 * Math.max(0, 1 - travelled / LAUNCH_FADE);
+  const alt = altitudeOf(shot, travelled);
   if (shot.owner > 0 && collideWorld(shot, owner, pos, travelled, alt, now)) return;
   for (const pl of players.values()) {
     if (pl === owner || pl.dead || untouchable(pl, now)) continue;
-    if (now < (shot.owner > 0 ? pl.protectedUntil : pl.shieldUntil)) continue;
     if (!level(shot, alt, pl.y, pl.y + pl.tall) || !touches(pos, pl.p, shot.r + pl.radius) || !unseen(shot, pl)) continue;
     const dealt = hurtPlayer(pl, shot.damage, owner, now, shot.flags);
     if (shot.owner > 0) leech(owner, dealt);
@@ -1233,7 +1230,7 @@ function blast(pos, reach, damage, owner, now, powered, spared) {
     leech(owner, hurtBoss(damage, owner, now));
   }
   for (const pl of players.values()) {
-    if (pl === owner || pl === spared || pl.dead || pl.y >= SHELL_CEILING || isProtected(pl, now)) continue;
+    if (pl === owner || pl === spared || pl.dead || pl.y >= SHELL_CEILING) continue;
     if (dist(pos, pl.p) < reach + pl.radius) leech(owner, hurtPlayer(pl, damage, owner, now, powered));
   }
 }
@@ -1241,7 +1238,61 @@ function blast(pos, reach, damage, owner, now, powered, spared) {
 const reachOf = (shot, now) => Math.min(shot.rg, (shot.sp * (now - shot.t0)) / 1000);
 const scratch = [0, 0, 0];
 
+const clashIndex = (v) => Math.min(CLASH_CELLS - 1, Math.max(0, Math.floor(((v + 1) * CLASH_CELLS) / 2)));
+
+function clash(a, b) {
+  const ux = a.from[0] - b.from[0], uy = a.from[1] - b.from[1], uz = a.from[2] - b.from[2];
+  const vx = a.to[0] - a.from[0] - b.to[0] + b.from[0], vy = a.to[1] - a.from[1] - b.to[1] + b.from[1], vz = a.to[2] - a.from[2] - b.to[2] + b.from[2];
+  const vv = vx * vx + vy * vy + vz * vz;
+  const t = vv > 0 ? Math.min(1, Math.max(0, -(ux * vx + uy * vy + uz * vz) / vv)) : 0;
+  const cx = ux + vx * t, cy = uy + vy * t, cz = uz + vz * t, reach = (a.r + b.r) / R;
+  if (cx * cx + cy * cy + cz * cz > reach * reach) return;
+  const da = a.dist + (a.reach - a.dist) * t, db = b.dist + (b.reach - b.dist) * t;
+  if (Math.abs(altitudeOf(a, da) - altitudeOf(b, db)) > a.r + b.r) return;
+  const rockA = a.kind === SHOT_KIND.boulder, rockB = b.kind === SHOT_KIND.boulder;
+  if (rockA && rockB) return;
+  if (rockA || rockB) return endShot(rockA ? b : a, rockA ? db : da, 1);
+  const [weak, dw, strong, ds] = a.damage <= b.damage ? [a, da, b, db] : [b, db, a, da];
+  strong.damage -= weak.damage;
+  endShot(weak, dw, 1);
+  if (strong.damage <= 0 || strong.damage < SHOT_CANCEL.survive * strong.damage0) endShot(strong, ds, 1);
+}
+
+function cancelShots(now) {
+  const cells = new Map();
+  for (const shot of shots.values()) {
+    if (shot.splash > 0) continue;
+    shot.reach = reachOf(shot, now);
+    shotPosition(shot.p0, shot.d, shot.dist, shot.from);
+    shotPosition(shot.p0, shot.d, shot.reach, shot.to);
+    shot.cx = clashIndex((shot.from[0] + shot.to[0]) / 2);
+    shot.cy = clashIndex((shot.from[1] + shot.to[1]) / 2);
+    shot.cz = clashIndex((shot.from[2] + shot.to[2]) / 2);
+    const key = shot.cx + CLASH_CELLS * (shot.cy + CLASH_CELLS * shot.cz);
+    const cell = cells.get(key);
+    if (cell) cell.push(shot);
+    else cells.set(key, [shot]);
+  }
+  for (const group of cells.values()) {
+    for (const shot of group) {
+      for (let x = shot.cx - 1; x <= shot.cx + 1; x++) {
+        for (let y = shot.cy - 1; y <= shot.cy + 1; y++) {
+          for (let z = shot.cz - 1; z <= shot.cz + 1; z++) {
+            const near = cells.get(x + CLASH_CELLS * (y + CLASH_CELLS * z));
+            if (!near || x < 0 || y < 0 || z < 0 || x >= CLASH_CELLS || y >= CLASH_CELLS || z >= CLASH_CELLS) continue;
+            for (const other of near) {
+              if (shot.done) break;
+              if (other.id > shot.id && other.owner !== shot.owner && !other.done) clash(shot, other);
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
 function sweepShots(now) {
+  cancelShots(now);
   for (const shot of shots.values()) {
     const owner = shot.owner > 0 ? players.get(shot.owner) : shot.source;
     const reach = reachOf(shot, now);
@@ -1362,7 +1413,7 @@ function hurtCritter(critter, damage, owner) {
 function nearestPlayer(p, range, now) {
   let best = null, bestGap = range;
   for (const pl of players.values()) {
-    if (pl.dead || isHidden(pl, now) || untouchable(pl, now) || isShielded(pl, now)) continue;
+    if (pl.dead || isHidden(pl, now) || untouchable(pl, now)) continue;
     const gap = dist(p, pl.p);
     if (gap < bestGap) {
       best = pl;
@@ -1376,7 +1427,7 @@ function preyOf(critter, sense, now) {
   if (critter.owner > 0) return nearestFoe(players.get(critter.owner), critter.p, sense, now);
   if (critter.prey === 0) return nearestPlayer(critter.p, sense, now);
   const marked = players.get(critter.prey);
-  return marked && !marked.dead && !isHidden(marked, now) && !untouchable(marked, now) && !isShielded(marked, now) ? marked : null;
+  return marked && !marked.dead && !isHidden(marked, now) && !untouchable(marked, now) ? marked : null;
 }
 
 const radiusOf = (target) => (target.def ? target.def.radius : target === boss ? EVENTS.moon.radius : target.radius);
@@ -1387,7 +1438,7 @@ function bite(critter, prey, power, now) {
   const owner = players.get(critter.owner);
   if (prey.def) hurtCritter(prey, power, owner);
   else if (prey === boss) hurtBoss(power, owner, now);
-  else if (!(owner ? isProtected(prey, now) : isShielded(prey, now))) hurtPlayer(prey, power, owner ?? { id: -1, name: `a ${critter.type}` }, now);
+  else hurtPlayer(prey, power, owner ?? { id: -1, name: `a ${critter.type}` }, now);
 }
 
 function critterShot(critter, prey, now) {
@@ -1514,7 +1565,7 @@ function addZone(p, r, now) {
 function hazards(now) {
   for (const zone of zones.values()) if (now >= zone.until) zones.delete(zone.id);
   for (const pl of players.values()) {
-    if (pl.dead || isShielded(pl, now)) continue;
+    if (pl.dead) continue;
     if (pl.y < LAVA_CEILING && dist(pl.p, lm.volcano) <= PLACES.volcano.crater) {
       hurtPlayer(pl, PLACES.volcano.lavaDps * HAZARD_S, LAVA, now);
     }
@@ -1568,7 +1619,7 @@ function dropMeteor(p, warn, big, now) {
 function meteorImpact(rock, now) {
   const cfg = EVENTS.meteor;
   for (const pl of players.values()) {
-    if (!pl.dead && !isShielded(pl, now) && dist(pl.p, rock.p) <= rock.r) {
+    if (!pl.dead && dist(pl.p, rock.p) <= rock.r) {
       hurtPlayer(pl, rock.big ? cfg.finaleDamage : cfg.damage, METEOR, now);
     }
   }
@@ -1687,12 +1738,10 @@ function crashShip(pilot, now) {
   broadcast({ t: 'ev', k: 'shipcrash', p: ship.p.map(r4) });
   if (pilot) {
     pilot.piloting = false;
-    pilot.protectedUntil = now + PILOT_PROTECT_MS;
-    pilot.shieldUntil = now + PILOT_PROTECT_MS;
     pilot.fireAt = 0;
   }
   for (const pl of players.values()) {
-    if (pl === pilot || pl.dead || isProtected(pl, now) || dist(pl.p, ship.p) > cfg.crashRadius) continue;
+    if (pl === pilot || pl.dead || dist(pl.p, ship.p) > cfg.crashRadius) continue;
     hurtPlayer(pl, cfg.crashDamage, source, now);
   }
   if (pilot) {
@@ -1854,7 +1903,7 @@ function addBot(now) {
   const free = BOT_NAMES.filter((name) => !used.has(name));
   const bot = addPlayer(uniqueName(pickOne(free.length ? free : BOT_NAMES)), null, now);
   bot.bot = {
-    walker: newWalker(), target: null, retargetIn: 0, foe: 0, foeLeft: 0, resting: false,
+    walker: newWalker(), target: null, retargetIn: 0, foe: 0, foeLeft: 0, resting: false, jumpLeft: 0,
     scanIn: Math.random() * BOT_SCAN_S, strafe: 1, strafeLeft: 0,
   };
 }
@@ -1875,7 +1924,7 @@ function botFoe(bot, now) {
   s.scanIn = BOT_SCAN_S;
   let nearest = null, nearestGap = BOT_AGGRO_RANGE;
   for (const pl of players.values()) {
-    if (pl === bot || pl.dead || isProtected(pl, now) || isHidden(pl, now) || pl.level < BOT_AGGRO_LEVEL) continue;
+    if (pl === bot || pl.dead || isHidden(pl, now) || pl.level < BOT_AGGRO_LEVEL) continue;
     if (pl.level < bot.level - BOT_AGGRO_LEVEL_GAP || untouchable(pl, now)) continue;
     const gap = dist(bot.p, pl.p);
     if (gap <= nearestGap) {
@@ -1948,7 +1997,7 @@ function botBand(bot, target, fallback) {
     const landing = shotRange(stats) + SHOT_LEAD;
     return [landing - stats.splash * 0.6, landing + stats.splash * 0.6];
   }
-  if (stats.body >= BOT_RAM_BODY && (target.radius || target.ti !== undefined)) return BOT_RAM_BAND;
+  if (stats.stomp >= BOT_STOMP_MIN && target.radius) return BOT_STOMP_BAND;
   if (stats.drones > 0 && target.radius) return BOT_KITE_BAND;
   const reach = Math.min(BOT_RANGE, shotRange(stats)) * 0.8;
   return [Math.min(fallback[0], reach * 0.4), Math.min(fallback[1], reach)];
@@ -1963,6 +2012,8 @@ function botEngage(bot, target, fallback, now, dt) {
   const lunge = stats.dash > 0 && target.radius && gap <= BOT_DASH_RANGE;
   if (lunge) act(bot, now);
   if (stats.turrets > 0 && target.radius) act(bot, now);
+  if (stats.stomp >= BOT_STOMP_MIN && target.radius && gap <= STOMP_RADIUS - 0.5 && bot.bot.jumpLeft <= 0
+    && now - bot.lastStomp >= STOMP_GAP_MS) bot.bot.jumpLeft = BOT_JUMP_S;
   const lean = now < bot.dashUntil ? 0 : gap > far ? 0.4 : gap < near ? 2.6 : Math.PI / 2;
   botMove(bot, rotate(bot.p, toward, bot.bot.strafe * lean), dt, now);
   const line = tangent(bot.p, goal);
@@ -2021,7 +2072,13 @@ function botTick(bot, now, dt) {
     s.target = null;
     s.foe = 0;
     s.resting = false;
+    s.jumpLeft = 0;
     return;
+  }
+  if (s.jumpLeft > 0) {
+    s.jumpLeft -= dt;
+    bot.y = s.jumpLeft > 0 ? BOT_JUMP_HEIGHT * Math.sin((Math.PI * s.jumpLeft) / BOT_JUMP_S) : 0;
+    if (s.jumpLeft <= 0) stomp(bot, now);
   }
   if (bot.evo) evolve(bot, pickOne(bot.evo));
   if (bot.offer) takeCard(bot, Math.floor(Math.random() * bot.offer.length));
@@ -2036,7 +2093,7 @@ function botTick(bot, now, dt) {
   if (bot.hp < BOT_FLEE_HP * bot.maxHp) s.resting = true;
   else if (bot.hp > BOT_RESTED_HP * bot.maxHp) s.resting = false;
   const foe = botFoe(bot, now);
-  const threat = bot.stats.body < BOT_RAM_BODY && botThreat(bot);
+  const threat = botThreat(bot);
   if (threat) botBackOff(bot, threat, now, dt);
   else if (s.resting) botRest(bot, now, dt);
   else if (foe) botEngage(bot, foe, BOT_DUEL_BAND, now, dt);
@@ -2051,7 +2108,10 @@ function simulate(now, dt) {
     regenerate(pl, now, dt);
     if (pl.dead) continue;
     if (pl.bot && conns.size) botTick(pl, now, dt);
-    if (pl.stats.body > 0 && !pl.piloting) bodyTick(pl, now);
+    if (pl.dashing && now >= pl.dashUntil) {
+      pl.dashing = false;
+      stomp(pl, now);
+    }
     if (pl.drones.length) droneTick(pl, now, dt);
   }
   if (conns.size) {
