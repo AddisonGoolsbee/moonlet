@@ -125,7 +125,11 @@ const FIRE = { id: 0, name: 'the fire' };
 const WRECK = { id: 0, name: 'the ship' };
 const HOLE = { id: 0, name: 'the black hole' };
 
-const BOT_NAMES = Array.from('ABCDEFGHIJKLMNOPQRSTUVWX', (letter) => `Explorer ${letter}`);
+const BOT_NAMES = [
+  'Botcrates', 'Aristobotle', 'Platobot', 'Botthagoras', 'Confubotius', 'Lao Botzu', 'Sun Botzu', 'M. Botrelius',
+  'Senebot', 'Zenobot', 'Machiabotli', 'Thomas Hobbot', 'Descabot', 'Spinobot', 'Botsseau', 'Voltbot', 'Kantbot',
+  'Botpenhauer', 'Botkegaard', 'Nietzbot', 'Botrand', 'Wittgenbot', 'J.P. Botre', 'de Botvoir', 'Albot Camus',
+];
 const BOT_THREAT_RANGE = 6;
 const BOT_BODY = 0.4;
 const BOT_AIM_ERROR = ((CLI ? 3 : 8) * Math.PI) / 180;
