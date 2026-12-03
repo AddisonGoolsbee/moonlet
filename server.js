@@ -2388,7 +2388,7 @@ function ascend(pl, now) {
   if (!canAscend(pl)) return;
   const maxHp = ASCEND.hp + ASCEND.hpPerPlayer * (players.size - 1);
   boss = {
-    state: 2, p: pl.p, dir: pl.f, hp: maxHp, maxHp, left: ASCEND.duration, pilot: pl.id, hunt: 0,
+    state: 2, p: pl.p, dir: pl.f, hp: maxHp, maxHp, left: ASCEND.duration, pilot: pl.id, name: pl.name, hunt: 0,
     ringIn: 0, spawnIn: 0, ringAt: now + ASCEND.ringEvery * 1000, hits: new Map(), walker: newWalker(),
   };
   Object.assign(pl, { piloting: 'moon', fireAt: 0, actAt: 0, meDirty: true });
@@ -2396,12 +2396,12 @@ function ascend(pl, now) {
 }
 
 function descend(now, survived) {
-  const { hits, maxHp } = boss, pilot = players.get(boss.pilot);
+  const { hits, maxHp, name } = boss, pilot = players.get(boss.pilot);
   boss = null;
   moonFreeAt = now + ASCEND.cooldown * 1000;
   const present = [...hits].map(([id, dealt]) => ({ pl: players.get(id), dealt })).filter((entry) => entry.pl);
   const top = present.reduce((best, entry) => (best && best.dealt >= entry.dealt ? best : entry), null);
-  broadcast({ t: 'ev', k: 'descend', name: pilot ? pilot.name : null, byName: top ? top.pl.name : null, survived: survived ? 1 : undefined });
+  broadcast({ t: 'ev', k: 'descend', name, byName: top ? top.pl.name : null, survived: survived ? 1 : undefined });
   if (top) top.pl.pending.unshift(true);
   for (const { pl, dealt } of present) gainXp(pl, (ASCEND.xp * dealt) / maxHp, 'boss');
   if (top) openOffer(top.pl);
