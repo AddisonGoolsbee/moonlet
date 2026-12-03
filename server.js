@@ -1154,7 +1154,7 @@ function act(pl, now, at) {
 }
 
 function warp(pl, now) {
-  if (pl.dead || now < pl.warpAt) return;
+  if (pl.dead || pl.piloting || now < pl.warpAt) return;
   const i = lm.holes.findIndex((hole) => dist(pl.p, hole) <= HOLE_REACH);
   if (i < 0) return;
   const exit = lm.holes[1 - i], dir = tangent(exit, pl.f);
