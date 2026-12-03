@@ -2367,7 +2367,7 @@ function abilityState(now) {
   return { label: me.playing && !me.dead ? label : null, ready: clamp(1 - (me.abilityAt - now) / span, 0, 1) };
 }
 
-const pips = document.getElementById('pips'), pipJump = document.getElementById('pip-jump'), fog = document.getElementById('fog');
+const pips = document.getElementById('pips'), pipJump = document.getElementById('pip-jump'), pipJumpFill = document.getElementById('pip-jump-fill'), fog = document.getElementById('fog');
 const potato = { id: 0, mesh: null };
 
 function updatePotato(now) {
@@ -2399,9 +2399,11 @@ function updatePips(now) {
   if (foggy) fog.style.background = `radial-gradient(circle at ${x}px ${y - 30}px, transparent 0, transparent ${EVENTS.fog.clear}px, rgba(6, 8, 20, 0.985) ${EVENTS.fog.dark}px)`;
   pips.style.left = `${x}px`;
   pips.style.top = `${y + 14}px`;
-  const cooling = me.y > 0 ? 0 : (now - me.landAt) / (JUMP_COOLDOWN * 1000);
-  pipJump.classList.toggle('is-on', !me.pilot && !me.swimming && cooling < 1);
-  pipJump.style.setProperty('--p', clamp(cooling, 0, 1).toFixed(3));
+  const grounded = me.y === 0 && !me.pilot && !me.swimming, cooling = (now - me.landAt) / (JUMP_COOLDOWN * 1000);
+  const popping = grounded && cooling >= 1 && now - me.landAt - JUMP_COOLDOWN * 1000 < 350;
+  pipJump.classList.toggle('is-on', grounded && (cooling < 1 || popping));
+  pipJump.classList.toggle('is-ready', popping);
+  pipJumpFill.setAttribute('stroke-dasharray', `${(clamp(cooling, 0, 1) * 100).toFixed(1)} 100`);
   const { label, ready } = abilityState(now);
   pipAbility.classList.toggle('is-on', label !== null);
   if (label === null) return;
