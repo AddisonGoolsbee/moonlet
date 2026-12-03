@@ -6,8 +6,14 @@ import {
   R, TICK_MS, JUMP_DODGE, PLAYER_RADIUS, LEVEL_CAP, EVOLVE_LEVELS, POPULATION, PROTECT_MS, RESPAWN_MS,
   DEATH_LEVEL_KEEP, RARITY_WEIGHTS, UNDERDOG, SHOT_CANCEL, REIGN, ASCEND, DEATH_SCORE_KEEP, STOMP_RADIUS, STOMP_FALLOFF, STOMP_HOP, SWIM, SPAWN_CLEARANCE, LUCKY, maxHpAt, xpNeed, xpTotal, bounty, sizeOf, paceOf, sunDirection, isNight, NODE_TYPES,
   CRITTERS, CRITTER_KEYS, ENRAGE, ABILITY, PLACES, EVENTS, SHOT_KIND, CLASSES, CLASS_KEYS, evolutionsOf,
-  classForLevel, CARDS, deriveStats, shotRange, shotPosition, shotAltitude, LAUNCH_FADE, MAX_ELEVATION, PLAYER_HEIGHT, GRAVITY, JUMP_COOLDOWN, AIR_DODGE, mulberry32, makeWorld,
+  classForLevel, CARDS, deriveStats, shotRange, shotPosition, shotAltitude, LAUNCH_FADE, MAX_ELEVATION, PLAYER_HEIGHT, GRAVITY, JUMP_COOLDOWN, AIR_DODGE, mulberry32, makeWorld, configureWorld, BASE_LIFT,
 } from './shared/world.js';
+import { ROOM_CODE } from './shared/rooms.js';
+import { roomApi, enterRoom } from './rooms.js';
+
+const ROOM = process.env.MOONLET_ROOM ? JSON.parse(process.env.MOONLET_ROOM) : null;
+const SETTINGS = ROOM?.settings;
+if (SETTINGS) configureWorld(SETTINGS);
 
 const ROOT = import.meta.dirname;
 const HOST = process.env.HOST || '127.0.0.1';
@@ -31,7 +37,7 @@ const tally = { chosen: {}, kills: {}, deaths: {}, xp: {}, minutes: {} };
 const bump = (table, key, n = 1) => {
   table[key] = (table[key] || 0) + n;
 };
-const XP_SCALE = Number(process.env.XP_SCALE || 1);
+const XP_SCALE = Number(process.env.XP_SCALE || 1) * (SETTINGS ? SETTINGS.xp : 1);
 const TEST_CLASS = process.env.TEST_CLASS;
 
 const MAX_CONNS = 40;
@@ -193,7 +199,7 @@ const PLAIN_NODES = new Set(['boom', 'mega', 'obsidian', 'spire']);
 const rollLucky = (node) => !PLAIN_NODES.has(node.type) && Math.random() < LUCKY.chance;
 for (const node of nodes) node.lucky = rollLucky(node);
 const fuses = new Set();
-const CROWN_KEEPOUT = PLACES.crown.sentinelRing + CRITTERS.sentinel.sense + 3;
+const CROWN_KEEPOUT = PLACES.crown.sentinelRing + CRITTERS.sentinel.sense * Math.min(1, R / 54) + 3;
 const LAVA_KEEPOUT = PLACES.volcano.crater + 1.5;
 
 const conns = new Set();
@@ -202,7 +208,12 @@ const shots = new Map();
 const critters = new Map();
 const zones = new Map();
 const critterQueue = [];
-const events = { wait: EVENTS.firstDelay, order: [...EVENTS.cycle], index: 0, active: null };
+const EVENT_CYCLE = SETTINGS ? SETTINGS.eventList : EVENTS.cycle;
+const EVENT_GAP = EVENTS.gap / (SETTINGS ? SETTINGS.events : 1);
+const EVENT_FIRST = EVENTS.firstDelay / (SETTINGS ? SETTINGS.events : 1);
+const CRITTER_SHARE = SETTINGS ? SETTINGS.critters * SETTINGS.size ** 2 : 1;
+const critterCount = (def) => Math.round(def.count * CRITTER_SHARE);
+const events = { wait: EVENT_FIRST, order: [...EVENT_CYCLE], index: 0, active: null };
 const sun = [0, 0, 0];
 let timed = null;
 let meteor = null;
@@ -300,7 +311,7 @@ function findPoints(what, fits) {
 }
 
 const spawnPoints = findPoints('valid spawn point', (h) => h > 0.4 && h < 2.0);
-const highPoints = findPoints('high ground for golems', (h) => h > GOLEM_SPAWN_FLOOR);
+const highPoints = findPoints('high ground for golems', (h) => h > GOLEM_SPAWN_FLOOR + world.lift - BASE_LIFT);
 const CRITTER_HOME = { blob: spawnPoints, hopper: spawnPoints, spitter: spawnPoints, golem: highPoints, popper: spawnPoints, charger: spawnPoints };
 const sentinelPosts = lm.sentinels.map((p) => ({ p, left: 0, critter: null }));
 
@@ -376,6 +387,7 @@ function buildRoutes() {
     add('/' + path.relative(pub, file).split(path.sep).join('/'), file);
   }
   add('/shared/world.js', path.join(ROOT, 'shared', 'world.js'));
+  add('/shared/rooms.js', path.join(ROOT, 'shared', 'rooms.js'));
   return routes;
 }
 
@@ -388,6 +400,7 @@ function notFound(res) {
 
 function onRequest(req, res) {
   const pathname = req.url.split('?')[0];
+  if (pathname === '/api/rooms' || pathname.startsWith('/api/rooms/')) return roomApi(req, res, pathname, sameOrigin(req));
   const route = (req.method === 'GET' || req.method === 'HEAD') && routes.get(pathname === '/' ? '/index.html' : pathname);
   if (!route) return notFound(res);
   fs.stat(route.file, (err, stat) => {
@@ -463,6 +476,8 @@ function onUpgrade(req, socket, head) {
   const reject = (status) => socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
   const key = req.headers['sec-websocket-key'];
   if (req.url.split('?')[0] !== '/ws') return reject('404 Not Found');
+  const code = new URLSearchParams(req.url.split('?')[1]).get('room');
+  if (!ROOM && code !== null) return ROOM_CODE.test(code) && enterRoom(code, req, socket, head) ? undefined : reject('404 Not Found');
   if (req.method !== 'GET' || req.headers.upgrade?.toLowerCase() !== 'websocket'
     || req.headers['sec-websocket-version'] !== '13' || !WS_KEY.test(key ?? '')) return reject('400 Bad Request');
   if (!sameOrigin(req)) return reject('403 Forbidden');
@@ -632,6 +647,7 @@ function uniqueName(name) {
 }
 
 function join(conn, name, now) {
+  if (SETTINGS && humanCount() >= SETTINGS.players) return send(conn, { t: 'full' });
   const pl = addPlayer(uniqueName(cleanName(name)), conn, now);
   conn.player = pl;
   conn.tour = null;
@@ -723,6 +739,7 @@ function helloMessage() {
     t: 'hello',
     now,
     seed: SEED,
+    room: ROOM,
     nodes: nodes.filter((n) => n.lucky || n.hp < n.def.hp).map((n) => [n.id, Math.ceil(n.hp), n.lucky ? 1 : 0]),
     roster: roster(),
     shots: [...shots.values()].map(shotView),
@@ -1678,7 +1695,7 @@ function sweepShots(now) {
 const newWalker = () => ({ side: Math.random() < 0.5 ? 1 : -1, detour: 0, detourLeft: 0 });
 const above = (floor) => (pos) => heightAt(pos) >= floor;
 const onLand = above(LAND_MIN);
-const onHighGround = above(GOLEM_FLOOR);
+const onHighGround = above(GOLEM_FLOOR + world.lift - BASE_LIFT);
 const footing = (critter) => (critter.type === 'golem' && critter.owner === 0 ? onHighGround : onLand);
 
 function walk(walker, p, dir, angle, dt, allowed) {
@@ -1733,7 +1750,7 @@ function spawnPack(type, n) {
 
 function populateCritters() {
   for (const [type, def] of Object.entries(CRITTERS)) {
-    for (let left = def.count; left > 0;) {
+    for (let left = critterCount(def); left > 0;) {
       const n = type === 'blob' ? Math.min(left, Math.round(between(PACK))) : 1;
       spawnPack(type, n);
       left -= n;
@@ -1754,7 +1771,7 @@ function removeCritter(critter, by) {
   if (critter.owner !== 0 || critter.temp) return;
   let have = critterQueue.filter((entry) => entry.type === critter.type).length;
   for (const other of critters.values()) if (other.type === critter.type && other.owner === 0 && !other.temp) have++;
-  if (have < critter.def.count) critterQueue.push({ type: critter.type, left: between(CRITTER_RESPAWN_S) });
+  if (have < critterCount(critter.def)) critterQueue.push({ type: critter.type, left: between(CRITTER_RESPAWN_S) });
 }
 
 function hurtCritter(critter, damage, owner) {
@@ -2669,9 +2686,9 @@ function shuffled(list) {
 }
 
 function nextEvent() {
-  for (let tries = 0; tries < EVENTS.cycle.length; tries++) {
+  for (let tries = 0; tries < EVENT_CYCLE.length; tries++) {
     if (events.index === events.order.length) {
-      events.order = shuffled(EVENTS.cycle);
+      events.order = shuffled(EVENT_CYCLE);
       events.index = 0;
     }
     const name = events.order[events.index++];
@@ -2687,7 +2704,7 @@ function tickEvents(now, dt) {
   if (events.active) {
     if ((TIMED.has(events.active) ? runTimed : EVENT_RUN[events.active])(now, dt)) return;
     events.active = null;
-    events.wait = EVENTS.gap;
+    events.wait = EVENT_GAP;
     return;
   }
   if (!CLI && !humanCount()) return;
@@ -2695,7 +2712,7 @@ function tickEvents(now, dt) {
   if (events.wait > 0) return;
   const name = nextEvent();
   if (name) EVENT_START[name]();
-  if (!name || Object.hasOwn(SIDE_EVENTS, name)) events.wait = EVENTS.gap;
+  if (!name || Object.hasOwn(SIDE_EVENTS, name)) events.wait = EVENT_GAP;
   else events.active = name;
 }
 
@@ -2719,7 +2736,7 @@ function addBot(now) {
 
 function rebalanceBots() {
   const bots = [...players.values()].filter((pl) => pl.bot).sort((a, b) => a.score - b.score);
-  const want = Math.min(MAX_BOTS, Math.max(0, POPULATION - (players.size - bots.length)));
+  const want = SETTINGS ? SETTINGS.bots : Math.min(MAX_BOTS, Math.max(0, POPULATION - (players.size - bots.length)));
   for (let i = bots.length; i < want; i++) addBot(clock.now());
   for (let i = 0; i < bots.length - want; i++) removePlayer(bots[i]);
 }
@@ -3208,18 +3225,36 @@ function countByType(things) {
   return Object.entries(counts).map(([type, n]) => `${type} ${n}`).join(', ');
 }
 
-function startServer() {
+function startWorld() {
   rebalanceBots();
   populateCritters();
+  setInterval(tick, TICK_MS);
+  setInterval(upkeep, 1000);
+}
+
+function startServer() {
   const server = http.createServer(onRequest);
   server.on('upgrade', onUpgrade);
   server.listen(PORT, HOST, () => {
     console.log(`Moonlet on http://${HOST}:${PORT} (seed ${SEED})`);
     console.log(`${nodes.length} nodes: ${countByType(nodes)}`);
+    startWorld();
     console.log(`${critters.size} critters: ${countByType(critters.values())}`);
-    setInterval(tick, TICK_MS);
-    setInterval(upkeep, 1000);
   });
+}
+
+function startRoom() {
+  let reported = 0;
+  process.on('message', (m, socket) => {
+    if (m.t === 'upgrade' && socket) onUpgrade({ method: 'GET', url: m.url, headers: m.headers }, socket, Buffer.from(m.head, 'base64'));
+  });
+  process.on('disconnect', () => process.exit(0));
+  startWorld();
+  setInterval(() => {
+    const n = humanCount();
+    if (n !== reported) process.send({ t: 'humans', n: (reported = n) });
+  }, 1000);
+  process.send({ t: 'ready', seed: SEED });
 }
 
 function resetArena() {
@@ -3242,7 +3277,7 @@ function resetArena() {
   sea = 0;
   falling.length = 0;
   Object.assign(reign, { id: 0, base: 0, stage: 0, pods: [], woke: false });
-  Object.assign(events, { wait: EVENTS.firstDelay, order: [...EVENTS.cycle], index: 0, active: null });
+  Object.assign(events, { wait: EVENT_FIRST, order: [...EVENT_CYCLE], index: 0, active: null });
   for (const table of Object.values(tally)) for (const key of Object.keys(table)) delete table[key];
 }
 
@@ -3512,4 +3547,5 @@ function runCli() {
 }
 
 if (CLI) runCli();
+else if (ROOM) startRoom();
 else startServer();

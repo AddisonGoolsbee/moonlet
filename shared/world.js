@@ -1,5 +1,6 @@
-export const R = 54;
+export let R = 54;
 export const SEA_FLOOR = -1.6;
+export const BASE_LIFT = 0.9;
 export const TICK_MS = 50;
 export const SHOT_ALT = 1.0;
 export const JUMP_DODGE = 1.1;
@@ -30,7 +31,7 @@ export const RESPAWN_MS = 3500;
 export const DEATH_LEVEL_KEEP = 0.5;
 export const RARITY_WEIGHTS = [0.7, 0.24, 0.06];
 export const RARITY_NAMES = ['common', 'uncommon', 'rare'];
-export const DAY_SECONDS = 360;
+export let DAY_SECONDS = 360;
 export const GRAVITY = 22;
 export const JUMP_COOLDOWN = 1.2;
 export const AIR_DODGE = 0.25;
@@ -314,8 +315,29 @@ function ringPoint(center, radius, angle) {
   return [0, 1, 2].map((i) => center[i] * c + (u[i] * ca + v[i] * sa) * s);
 }
 
+const terrain = { water: null, density: 1 };
+
+export function configureWorld({ size, water, resources, day }) {
+  R = 54 * size;
+  DAY_SECONDS = 60 * day;
+  terrain.water = water / 100;
+  terrain.density = size * size * resources;
+}
+
+function seaLift(seed) {
+  if (terrain.water === null) return BASE_LIFT;
+  const rng = mulberry32(seed * 31 + 7), samples = [];
+  for (let i = 0; i < 4000; i++) {
+    const y = rng() * 2 - 1, phi = rng() * Math.PI * 2, s = Math.sqrt(1 - y * y);
+    samples.push(fbm(s * Math.cos(phi) * 2.3, y * 2.3, s * Math.sin(phi) * 2.3, seed, 4));
+  }
+  samples.sort((a, b) => a - b);
+  return -7 * samples[Math.min(samples.length - 1, Math.floor(terrain.water * samples.length))];
+}
+
 export function makeWorld(seed) {
-  const base = (x, y, z) => fbm(x * 2.3, y * 2.3, z * 2.3, seed, 4) * 7 + 0.9;
+  const lift = seaLift(seed);
+  const base = (x, y, z) => fbm(x * 2.3, y * 2.3, z * 2.3, seed, 4) * 7 + lift;
 
   const rng = mulberry32(seed * 7919 + 13);
   const randomUnit = () => {
@@ -324,22 +346,25 @@ export function makeWorld(seed) {
   };
   const crown = [0, 1, 0];
   const placed = [crown];
-  const place = (gap, test) => {
-    for (;;) {
+  const shrink = R / 54;
+  const place = (gap, floor, test) => {
+    const want = Math.max(floor, gap * shrink);
+    for (let tries = 0; tries < 200000; tries++) {
       const p = randomUnit();
-      if (Math.abs(p[1]) < 0.6 && placed.every((q) => units(p, q) >= gap) && test(p)) {
+      if (Math.abs(p[1]) < 0.6 && placed.every((q) => units(p, q) >= want) && test(p, want)) {
         placed.push(p);
         return p;
       }
     }
+    throw new Error(`seed ${seed} has no room for every landmark`);
   };
-  const volcano = place(55, (p) => base(p[0], p[1], p[2]) > 0.5);
-  const springs = place(45, (p) => base(p[0], p[1], p[2]) > 0.3);
-  const holeA = place(40, (p) => placed.every((q) => units([-p[0], -p[1], -p[2]], q) >= 40));
+  const volcano = place(55, 33, (p) => base(p[0], p[1], p[2]) > 0.5);
+  const springs = place(45, 28, (p) => base(p[0], p[1], p[2]) > 0.3);
+  const holeA = place(40, 25, (p, want) => placed.every((q) => units([-p[0], -p[1], -p[2]], q) >= want));
   const holeB = [-holeA[0], -holeA[1], -holeA[2]];
   placed.push(holeB);
   const geysers = [];
-  for (let i = 0; i < PLACES.geyser.count; i++) geysers.push(place(24, (p) => base(p[0], p[1], p[2]) > 0.4));
+  for (let i = 0; i < PLACES.geyser.count; i++) geysers.push(place(24, 10, (p) => base(p[0], p[1], p[2]) > 0.4));
   const sentinels = [0, 1, 2, 3].map((i) => ringPoint(crown, PLACES.crown.sentinelRing, (i * Math.PI) / 2 + Math.PI / 4));
   const landmarks = { crown, volcano, springs, holes: [holeA, holeB], geysers, sentinels };
 
@@ -377,26 +402,37 @@ export function makeWorld(seed) {
     && landmarks.holes.every((hole) => units(p, hole) > 5) && geysers.every((g) => units(p, g) > 3);
   const nodes = [];
   const minChord = 2.6 / R;
-  for (let attempt = 0; attempt < 14000 && nodes.length < 720; attempt++) {
+  const near = new Map();
+  const cell = (v) => Math.floor(v / minChord);
+  const crowded = (x, y, z) => {
+    const cx = cell(x), cy = cell(y), cz = cell(z);
+    for (let i = cx - 1; i <= cx + 1; i++) for (let j = cy - 1; j <= cy + 1; j++) for (let k = cz - 1; k <= cz + 1; k++) {
+      for (const n of near.get(`${i},${j},${k}`) ?? []) if ((n.x - x) ** 2 + (n.y - y) ** 2 + (n.z - z) ** 2 < minChord * minChord) return true;
+    }
+    return false;
+  };
+  const keep = (node) => {
+    const key = `${cell(node.x)},${cell(node.y)},${cell(node.z)}`;
+    if (!near.has(key)) near.set(key, []);
+    near.get(key).push(node);
+    nodes.push(node);
+  };
+  const density = terrain.density;
+  for (let attempt = 0; attempt < 14000 * density && nodes.length < 720 * density; attempt++) {
     const p = randomUnit(), pick = rng(), yaw = rng() * Math.PI * 2, scale = 0.85 + rng() * 0.4;
     const [x, y, z] = p;
     const h = height(x, y, z);
     if (h < 0.1 || !clear(p)) continue;
     const b = biome(x, y, z, h);
     if (b === 'sand' && pick > 0.5) continue;
-    let crowded = false;
-    for (const n of nodes) {
-      const dx = n.x - x, dy = n.y - y, dz = n.z - z;
-      if (dx * dx + dy * dy + dz * dz < minChord * minChord) { crowded = true; break; }
-    }
-    if (crowded) continue;
+    if (crowded(x, y, z)) continue;
     const table = BIOME_NODES[b];
     let r = b === 'sand' ? pick * 2 : pick, type = table[table.length - 1][0];
     for (const [name, weight] of table) {
       if (r < weight) { type = name; break; }
       r -= weight;
     }
-    nodes.push({ id: nodes.length, type, snowy: b === 'snow', x, y, z, h, yaw, scale });
+    keep({ id: nodes.length, type, snowy: b === 'snow', x, y, z, h, yaw, scale });
   }
   const special = (type, center, radius, count, wobble) => {
     for (let i = 0; i < count; i++) {
@@ -404,15 +440,15 @@ export function makeWorld(seed) {
       nodes.push({ id: nodes.length, type, snowy: false, x, y, z, h: height(x, y, z), yaw: rng() * Math.PI * 2, scale: 0.9 + rng() * 0.3 });
     }
   };
-  for (let attempt = 0, made = 0; attempt < 4000 && made < 26; attempt++) {
+  for (let attempt = 0, made = 0; attempt < 4000 * density && made < 26 * density; attempt++) {
     const p = randomUnit(), [x, y, z] = p, h = height(x, y, z);
-    if (h < 0.3 || !clear(p) || nodes.some((n) => (n.x - x) ** 2 + (n.y - y) ** 2 + (n.z - z) ** 2 < minChord * minChord)) continue;
-    nodes.push({ id: nodes.length, type: 'boom', snowy: false, x, y, z, h, yaw: rng() * Math.PI * 2, scale: 0.9 + rng() * 0.3 });
+    if (h < 0.3 || !clear(p) || crowded(x, y, z)) continue;
+    keep({ id: nodes.length, type: 'boom', snowy: false, x, y, z, h, yaw: rng() * Math.PI * 2, scale: 0.9 + rng() * 0.3 });
     made++;
   }
   special('mega', crown, PLACES.crown.megaRing, PLACES.crown.megas, 0);
   special('obsidian', volcano, 8.5, PLACES.volcano.obsidian, 4);
   nodes.push({ id: nodes.length, type: 'spire', snowy: false, x: crown[0], y: crown[1], z: crown[2], h: height(...crown) - 0.1, yaw: 0, scale: 1 });
 
-  return { seed, height, biome, nodes, landmarks };
+  return { seed, lift, height, biome, nodes, landmarks };
 }

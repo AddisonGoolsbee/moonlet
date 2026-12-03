@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import {
   R, makeWorld, NODE_TYPES, CRITTER_KEYS, EVENTS, SHOT_KIND, BASE_STATS, CARD_BY_ID, CLASSES, PLACES, ABILITY, GRAVITY, SHOT_ALT,
-  DEATH_LEVEL_KEEP, RESPAWN_MS, AIR_DODGE, PLAYER_HEIGHT, PLAYER_RADIUS, SWIM, CRITTERS, LAUNCH_FADE, MAX_ELEVATION, PROTECT_MS, JUMP_COOLDOWN, REIGN, ASCEND, sizeOf, paceOf, cardText, shotRange, shotAltitude, sunDirection,
+  DEATH_LEVEL_KEEP, RESPAWN_MS, AIR_DODGE, PLAYER_HEIGHT, PLAYER_RADIUS, SWIM, CRITTERS, LAUNCH_FADE, MAX_ELEVATION, PROTECT_MS, JUMP_COOLDOWN, REIGN, ASCEND, sizeOf, paceOf, cardText, shotRange, shotAltitude, sunDirection, configureWorld,
 } from '/shared/world.js';
+import { ROOM_CODE } from '/shared/rooms.js';
 import { toonMaterial, buildNodeGeometries, buildCritterGeometries, buildPlaceGeometries, Avatar, MoonBoss } from './models.js';
 import { hud } from './hud.js';
+import { lobby } from './lobby.js';
 import { audio as sound } from './audio.js';
 
 const NODE_COLOR = { pine: '#3f9d4f', oak: '#6cc24a', palm: '#58b85a', bush: '#ff4d6d', rock: '#9aa3ad', iron: '#d98b5f', gold: '#ffcf3f', crystal: '#6fe9ff', mega: '#8ff3ff', obsidian: '#6a4a8c', boom: '#ff5a2e' };
@@ -17,6 +19,7 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
 const params = new URLSearchParams(location.search);
+const roomCode = params.get('room')?.toUpperCase();
 const coarse = matchMedia('(pointer: coarse)').matches;
 const lite = params.has('lite') || coarse;
 document.body.classList.toggle('is-touch', coarse);
@@ -1849,6 +1852,8 @@ const handlers = {
   hello(m) {
     serverOffset = m.now - performance.now();
     tour.id = m.visitor;
+    if (m.room) configureWorld(m.room.settings);
+    lobby.setRoom(m.room);
     world = makeWorld(m.seed);
     buildPlanet();
     buildNodes();
@@ -1893,6 +1898,9 @@ const handlers = {
     capturePointer();
     const info = roster.get(me.id);
     if (info && !avatars.has(me.id)) addAvatar(info);
+  },
+  full() {
+    hud.setStatus('This private game is full right now');
   },
   me: applyMe,
   s: applySnapshot,
@@ -2315,7 +2323,7 @@ const handlers = {
   },
 };
 
-const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws${roomCode ? `?room=${encodeURIComponent(roomCode)}` : ''}`);
 const send = (m) => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m)); };
 hud.setStatus('Connecting…');
 ws.onmessage = (e) => {
@@ -2333,8 +2341,17 @@ ws.onclose = () => {
   hud.hideCards();
   hud.hideEvolve();
   hud.showStart();
+  if (roomCode && !ROOM_CODE.test(roomCode)) return lobby.gone();
   hud.setStatus('Lost the server. Reconnecting…');
-  setInterval(() => fetch('/', { cache: 'no-store' }).then((r) => { if (r.ok) location.reload(); }, () => {}), 2000);
+  const check = () => fetch(roomCode ? `/api/rooms/${roomCode}` : '/', { cache: 'no-store' }).then((r) => {
+    if (r.ok) location.reload();
+    else if (roomCode && r.status === 404) {
+      clearInterval(poll);
+      lobby.gone();
+    }
+  }, () => {});
+  const poll = setInterval(check, 2000);
+  if (roomCode) check();
 };
 
 hud.setPlaying(false);
