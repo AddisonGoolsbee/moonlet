@@ -1336,10 +1336,10 @@ function smoulder(target, dt, hurt) {
 const slowed = (target, now) => (now < target.slowUntil ? Math.max(SLOW_FLOOR, 1 - target.slowBy) : 1);
 
 function bounceShell(shot, pl, owner, now) {
-  const back = tangent(pl.p, owner.p) ?? randomTangent(pl.p), split = pl.stats.prism > 0;
+  const back = tangent(pl.p, owner.p) ?? randomTangent(pl.p), split = pl.stats.prism > 0 && !shot.fanned;
   const spec = {
     owner: pl.id, p0: pl.p, sp: shot.sp / shot.slow, rg: r2(Math.min(shot.rg, Math.max(SHELL_BOUNCE_MIN, dist(pl.p, owner.p)))), r: shot.r, t0: now, flags: shot.flags, pierce: 0,
-    splash: shot.splash, kind: SHOT_KIND.shell, damage: shot.damage0 * (split ? PRISM_DAMAGE : 1),
+    splash: shot.splash, kind: SHOT_KIND.shell, damage: shot.damage0 * (split ? PRISM_DAMAGE : 1), fanned: shot.fanned || split,
   };
   const made = (split ? [-PRISM_FAN, 0, PRISM_FAN] : [0]).map((turn) => launch(pl.p, turn === 0 ? back : rotate(pl.p, back, turn), SHOT_LEAD, spec));
   broadcast({ t: 'sh', s: made.map(shotView) });
