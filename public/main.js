@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   R, makeWorld, NODE_TYPES, CRITTER_KEYS, EVENTS, SHOT_KIND, BASE_STATS, CARD_BY_ID, CLASSES, PLACES, ABILITY, GRAVITY, SHOT_ALT,
-  DEATH_LEVEL_KEEP, SWIM, CRITTERS, LAUNCH_FADE, MAX_ELEVATION, PROTECT_MS, sizeOf, cardText, shotRange, shotAltitude, sunDirection,
+  DEATH_LEVEL_KEEP, SWIM, CRITTERS, LAUNCH_FADE, MAX_ELEVATION, PROTECT_MS, JUMP_COOLDOWN, sizeOf, cardText, shotRange, shotAltitude, sunDirection,
 } from '/shared/world.js';
 import { toonMaterial, buildNodeGeometries, buildCritterGeometries, buildPlaceGeometries, Avatar, MoonBoss } from './models.js';
 import { hud } from './hud.js';
@@ -574,6 +574,7 @@ const me = {
   warpAt: 0,
   geyserAt: 0,
   auto: false,
+  landAt: 0,
   hurtAt: 0,
   wet: false,
   base: 0,
@@ -1113,7 +1114,7 @@ function applyShip(row) {
 
 function updateShip(dt, now) {
   ship.mesh.visible = ship.state > 0;
-  pointAt('ship', ship.dir, ship.state === 1 || ship.state === 2);
+  guide('ship', ship.dir, ship.state === 1 || ship.state === 2);
   if (!ship.mesh.visible) return;
   const pilot = ship.state === 3 ? avatars.get(ship.pilot) : null;
   const dir = pilot ? pilot.p : ship.dir;
@@ -1123,6 +1124,69 @@ function updateShip(dt, now) {
   tangentize(tmpA, dir);
   orient(ship.mesh, dir, tmpA);
   ship.mesh.rotateY(now / 900);
+}
+
+const guides = {};
+
+function textSprite(text, color) {
+  const cv = document.createElement('canvas');
+  cv.width = 256;
+  cv.height = 64;
+  const ctx = cv.getContext('2d');
+  ctx.font = '900 40px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = 9;
+  ctx.strokeStyle = '#1a2138';
+  ctx.strokeText(text, 128, 34);
+  ctx.fillStyle = color;
+  ctx.fillText(text, 128, 34);
+  const texture = new THREE.CanvasTexture(cv);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false, depthWrite: false }));
+  sprite.scale.set(2.2, 0.55, 1);
+  sprite.renderOrder = 31;
+  return sprite;
+}
+
+function makeGuide(kind, color, text, slot) {
+  const material = new THREE.MeshBasicMaterial({ color, transparent: true, depthTest: false, depthWrite: false });
+  const head = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.9, 12).rotateX(Math.PI / 2), material);
+  const stem = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 1), material);
+  head.position.z = 1.2;
+  stem.position.z = 0.35;
+  head.renderOrder = stem.renderOrder = 30;
+  const group = new THREE.Group();
+  const label = textSprite(text, color);
+  label.position.set(0, 0.55, 0.3);
+  group.add(head, stem, label);
+  group.visible = false;
+  const pillar = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.35, 0.9, 70, 12, 1, true),
+    new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }),
+  );
+  pillar.visible = false;
+  scene.add(group, pillar);
+  guides[kind] = { group, pillar, slot };
+}
+makeGuide('crown', '#ffd84a', 'CROWN', 0);
+makeGuide('boss', '#ff5a4a', 'MOON', 1);
+makeGuide('ship', '#fff1d0', 'SHIP', 2);
+makeGuide('gold', '#ffe066', 'GOLD', 3);
+
+function guide(kind, dir, show) {
+  const g = guides[kind];
+  g.pillar.visible = show;
+  g.group.visible = show && me.playing && !me.dead && me.p.distanceTo(dir) * R > 9;
+  if (show) {
+    g.pillar.position.copy(dir).multiplyScalar(R + ground(dir) + 36);
+    g.pillar.quaternion.setFromUnitVectors(Y_AXIS, dir);
+  }
+  if (!g.group.visible) return;
+  tmpA.copy(dir).sub(me.p);
+  tangentize(tmpA, me.p);
+  g.group.position.copy(me.p).multiplyScalar(R + me.base + me.y + 4.2 + g.slot * 0.95 + Math.sin(performance.now() / 300 + g.slot) * 0.08);
+  orient(g.group, me.p, tmpA);
 }
 
 const beam = new THREE.Mesh(
@@ -1345,6 +1409,12 @@ const handlers = {
     const mine = avatars.get(me.id);
     if (!mine) return;
     const [x, y] = screenPoint(tmpA.copy(mine.av.group.position).addScaledVector(me.p, 3));
+    if (m.k === 'kill') {
+      hud.floater(`+${m.n}`, x, y - 30, 'crit');
+      hud.toast(`Knockout! +${m.n} points`);
+      play('levelUp', 0.8);
+      return;
+    }
     hud.floater(`+${m.n} xp`, x + (Math.random() - 0.5) * 60, y, 'xp');
     sfx.xp();
   },
@@ -1669,7 +1739,8 @@ function updateMe(dt, now) {
     me.f.lerp(me.c, 1 - Math.exp(-18 * dt));
     tangentize(me.f, me.p);
 
-    if (keys.has('Space') && me.y === 0 && !me.swimming && !me.pilot) {
+    if (me.y > 0) me.landAt = now;
+    if (keys.has('Space') && me.y === 0 && !me.swimming && !me.pilot && now - me.landAt > JUMP_COOLDOWN * 1000) {
       me.vy = me.stats.jump;
       me.jumpUntil = now + 140;
       play('jump', 0.6);
@@ -1752,8 +1823,11 @@ function updateAvatars(dt) {
     }
   }
   const leader = avatars.get(leaderId);
-  pointAt('crown', leader ? leader.p : me.p, Boolean(leader) && leaderId !== me.id && !leader.dead);
-  pointAt('boss', boss.dir, boss.state === 1 || boss.state === 2);
+  guide('crown', leader ? leader.p : me.p, Boolean(leader) && leaderId !== me.id && !leader.dead);
+  guide('boss', boss.dir, boss.state === 1 || boss.state === 2);
+  let golden = null;
+  for (const c of critters.values()) if (c.key === 'golden' && !c.dying) golden = c;
+  guide('gold', golden ? golden.p : me.p, Boolean(golden));
   updateHitMarker(performance.now());
 }
 

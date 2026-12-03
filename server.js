@@ -983,7 +983,7 @@ function trimOwned(pl, type, max) {
 
 function act(pl, now) {
   const { stats } = pl;
-  if (pl.dead || pl.piloting || isProtected(pl, now) || inSprings(pl.p) || swimming(pl) || now < pl.actAt) return;
+  if (pl.dead || pl.piloting || inSprings(pl.p) || swimming(pl) || now < pl.actAt) return;
   let cd = 0;
   if (stats.dash > 0) {
     pl.dashUntil = now + ABILITY.dash.time * 1000;
@@ -1093,9 +1093,9 @@ function strikeFromOrbit(pl, aim, now) {
 
 function fire(pl, aim, e, now) {
   const { stats } = pl;
-  if (pl.dead || isProtected(pl, now) || shots.size >= MAX_SHOTS) return;
+  if (pl.dead || shots.size >= MAX_SHOTS) return;
   if (pl.piloting) return strikeFromOrbit(pl, aim, now);
-  const flat = stats.lob > 0 ? 1 : Math.cos(e);
+  const flat = Math.cos(e);
   if (inSprings(pl.p) || swimming(pl) || now < pl.fireAt - FIRE_SLACK_MS) return;
   if (stats.ramp > 0) {
     const idle = now - pl.firedAt;

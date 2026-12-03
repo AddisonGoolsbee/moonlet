@@ -17,6 +17,7 @@ export const RARITY_WEIGHTS = [0.7, 0.24, 0.06];
 export const RARITY_NAMES = ['common', 'uncommon', 'rare'];
 export const DAY_SECONDS = 360;
 export const GRAVITY = 22;
+export const JUMP_COOLDOWN = 0.45;
 export const STOMP_RADIUS = 4.5;
 export const MAX_ELEVATION = 1.45;
 export const PLAYER_HEIGHT = 1.9;
@@ -79,7 +80,7 @@ export const ABILITY = {
   ramp: { time: 3 },
   minion: { life: 60 },
   drone: { every: 0.8, range: 18, damage: 0.25 },
-  split: { count: 3, damage: 0.5, range: 14, angle: 0.5 },
+  split: { count: 3, damage: 0.3, range: 12, angle: 0.5 },
   blast: { damage: 0.4 },
   barrels: { gap: 0.5 },
   lob: { speed: 0.8, arc: 0.22 },
@@ -95,8 +96,8 @@ export const PLACES = {
 };
 
 export const EVENTS = {
-  firstDelay: 45,
-  gap: 50,
+  firstDelay: 30,
+  gap: 25,
   cycle: ['meteor', 'swarm', 'ship', 'gold', 'gravity', 'moon', 'eclipse', 'bounty'],
   meteor: { duration: 22, every: 0.45, warn: 2.2, radius: 5.5, damage: 130, burn: 10, burnDps: 45, finaleWarn: 6, finaleRadius: 13, finaleDamage: 700, finaleShards: 5 },
   swarm: { count: 22, duration: 45, near: 28 },
@@ -128,7 +129,7 @@ export const CLASSES = {
   gatling: { name: 'Gatling', tier: 2, from: 'sprayer', desc: 'Fire rate climbs while you hold the trigger. You walk slower while firing.', mods: { damage: 0.26, fireRate: 2, range: 0.9, spread: 0.16, ramp: 2.5, fireSlow: 0.6 } },
   bruiser: { name: 'Bruiser', tier: 1, from: 'sprout', desc: 'Tough and fast, with a short gun. Jump on things: your landing hits everything nearby.', mods: { maxHp: 1.5, moveSpeed: 1.2, damage: 0.6, range: 0.6, jump: 1.3, stomp: 60 } },
   comet: { name: 'Comet', tier: 2, from: 'bruiser', desc: 'Right mouse or Shift: a blazing dash that ends in a shockwave.', mods: { maxHp: 1.6, moveSpeed: 1.3, damage: 0.5, range: 0.5, jump: 1.3, stomp: 80, dash: 1 } },
-  pogo: { name: 'Pogo', tier: 2, from: 'bruiser', desc: 'Leap sky-high. Shots pass under you and your landing shakes the ground.', mods: { maxHp: 1.5, moveSpeed: 1.15, damage: 0.6, range: 0.6, jump: 2.4, stomp: 130 } },
+  pogo: { name: 'Pogo', tier: 2, from: 'bruiser', desc: 'Leap sky-high. Shots pass under you and your landing shakes the ground.', mods: { maxHp: 1.3, moveSpeed: 1.15, damage: 0.6, range: 0.6, jump: 2.2, stomp: 70 } },
   keeper: { name: 'Keeper', tier: 1, from: 'sprout', desc: 'Three fireflies circle you and shoot the nearest enemy on their own.', mods: { damage: 0.7, drones: 3 } },
   shepherd: { name: 'Shepherd', tier: 2, from: 'keeper', desc: 'Critters you knock out get back up and fight for you, up to 6.', mods: { damage: 0.75, drones: 3, raise: 6 } },
   gardener: { name: 'Gardener', tier: 2, from: 'keeper', desc: 'Right mouse or Shift: plant a turret sprout, up to 3.', mods: { damage: 0.7, drones: 4, turrets: 3 } },
@@ -154,12 +155,11 @@ export const CARDS = [
   { id: 'reach', name: 'Long Reach', rarity: 0, max: 4, base: 0.12, step: 0.02, text: (v) => `+${pct(v)} range`, apply: (s, v) => { s.range *= 1 + v; } },
   { id: 'wind', name: 'Second Wind', rarity: 0, max: 4, base: 0.5, step: 0.1, text: (v) => `Healing starts ${v.toFixed(1)} s sooner`, apply: (s, v) => { s.regenDelay -= v; } },
   { id: 'big', name: 'Big Shot', rarity: 1, max: 2, base: 0.3, step: 0.1, text: (v) => `Shots ${pct(v)} bigger`, apply: (s, v) => { s.shotRadius *= 1 + v; } },
-  { id: 'twin', name: 'Twin Barrels', rarity: 1, max: 1, base: 0, step: 0, text: () => 'Fire 2 shots side by side, each 40% weaker', apply: (s) => { s.barrels += 1; s.damage *= 0.6; } },
-  { id: 'rear', name: 'Rear Guard', rarity: 1, max: 1, base: 0, step: 0, text: () => 'Also fire a shot backward', apply: (s) => { s.rear = 1; } },
+  { id: 'twin', name: 'Twin Barrels', rarity: 2, max: 1, base: 0, step: 0, text: () => 'Fire 2 shots side by side, each 45% weaker', apply: (s) => { s.barrels += 1; s.damage *= 0.55; } },
+  { id: 'rear', name: 'Rear Guard', rarity: 2, max: 1, base: 0, step: 0, text: () => 'Also fire a shot backward', apply: (s) => { s.rear = 1; } },
   { id: 'drill', name: 'Drill Tip', rarity: 1, max: 2, base: 0, step: 0, text: () => 'Shots pass through one more target', apply: (s) => { s.pierce += 1; } },
   { id: 'scholar', name: 'Stargazer', rarity: 1, max: 2, base: 0.2, step: 0.05, text: (v) => `+${pct(v)} experience`, apply: (s, v) => { s.xpGain += v; } },
   { id: 'boots', name: 'Moon Boots', rarity: 1, max: 1, base: 0, step: 0, text: () => 'Jump 25% higher; landing stomps for 45', apply: (s) => { s.jump *= 1.25; s.stomp += 45; } },
-  { id: 'hide', name: 'Tough Hide', rarity: 1, max: 3, base: 0.06, step: 0.01, text: (v) => `Take ${pct(v)} less damage`, apply: (s, v) => { s.resist += v; } },
   { id: 'splitter', name: 'Splitter', rarity: 2, max: 1, base: 0, step: 0, text: () => 'Shots burst into 3 on their first hit', apply: (s) => { s.split = 1; } },
   { id: 'blast', name: 'Popcorn Rounds', rarity: 2, max: 1, base: 0, step: 0, text: () => 'Shots burst on impact, hurting everything within 2.5', apply: (s) => { s.blast = 2.5; } },
   { id: 'lucky', name: 'Lucky Shot', rarity: 2, max: 2, base: 0.1, step: 0.02, text: (v) => `${pct(v)} of your shots deal double damage`, apply: (s, v) => { s.crit += v; } },
