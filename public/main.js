@@ -1644,6 +1644,7 @@ const handlers = {
       setTimed(m.ev.k, m.ev.name, m.ev.until);
       if (m.ev.k === 'blackhole') startBlackhole(m.ev.p);
       if (m.ev.k === 'giant') giantMark.id = m.ev.id;
+      if (m.ev.k === 'potato') handlers.potato({ t: 'potato', id: m.ev.id, name: m.ev.name });
     }
     const auto = params.get('name');
     if (auto) send({ t: 'join', name: auto });
