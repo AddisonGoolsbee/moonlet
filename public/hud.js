@@ -87,7 +87,7 @@ for (const kind of ['crown', 'boss', 'swarm', 'ship']) {
   pointers[kind] = { node, icon: node.firstElementChild };
 }
 
-const listeners = { play() {}, tour() {}, leaveTour() {}, pick() {}, evolve() {}, respawn() {} };
+const listeners = { play() {}, tour() {}, leaveTour() {}, pick() {}, evolve() {}, respawn() {}, home() {} };
 const health = { hp: 0, maxHp: 1, regen: null, waitMax: 0, left: '1', text: '' };
 const level = { n: Infinity, xp: 0, need: 1, cls: '' };
 let owned = new Map();
@@ -258,6 +258,7 @@ const deathView = (byName, left, levelNow) => html`
     </div>
     <button class="respawn" type="button" tabindex="-1" @mousedown=${noFocus} @click=${respawn}>Jump back in<kbd>Enter</kbd></button>
     <p class="death__note">You come back at <b>level <span>${levelNow}</span></b></p>
+    <button id="death-home" class="death__home" type="button" tabindex="-1" @mousedown=${noFocus} @click=${() => listeners.home()}>Home</button>
   </div>`;
 
 export const hud = {
@@ -267,6 +268,8 @@ export const hud = {
   onPick(cb) { listeners.pick = cb; },
   onEvolve(cb) { listeners.evolve = cb; },
   onRespawn(cb) { listeners.respawn = cb; },
+
+  onHome(cb) { listeners.home = cb; },
 
   showStart() {
     start.classList.add('is-open');

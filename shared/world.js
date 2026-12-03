@@ -1,7 +1,6 @@
 import alea from 'alea';
 import { createNoise3D } from 'simplex-noise';
-
-export const R = 54;
+export let R = 54;
 export const SEA_FLOOR = -1.6;
 export const TICK_MS = 50;
 export const SHOT_ALT = 1.0;
@@ -18,7 +17,7 @@ export const REIGN = {
   stages: 4,
   multiplier: [1, 1.5, 2, 2.5, 3],
   hunters: { every: 18, blobs: [0, 4, 5, 6, 8], poppers: [0, 2, 3, 4, 5], spitters: [0, 2, 3, 4, 5], chargers: [0, 0, 1, 2, 3], golems: [0, 0, 0, 1, 2], near: 22 },
-  barrage: { every: 4, rocks: [0, 0, 1, 2, 3], spread: 7 },
+  barrage: { every: 4, rocks: [0, 0, 1, 2, 3], spread: 7, escape: 1.5 },
   pods: { every: 30, count: [0, 0, 0, 2, 3], near: 12, life: 40 },
   giant: 0.15,
 };
@@ -33,7 +32,7 @@ export const RESPAWN_MS = 3500;
 export const DEATH_LEVEL_KEEP = 0.5;
 export const RARITY_WEIGHTS = [0.7, 0.24, 0.06];
 export const RARITY_NAMES = ['common', 'uncommon', 'rare'];
-export const DAY_SECONDS = 360;
+export let DAY_SECONDS = 360;
 export const GRAVITY = 22;
 export const JUMP_COOLDOWN = 1.2;
 export const AIR_DODGE = 0.25;
@@ -68,18 +67,18 @@ export function sunDirection(ms, out) {
 export const isNight = (p, sun) => p[0] * sun[0] + p[1] * sun[1] + p[2] * sun[2] < -0.1;
 
 export const NODE_TYPES = {
-  pine: { hp: 42, xp: 6, respawn: 25, radius: 0.5, height: 3.5 },
-  oak: { hp: 42, xp: 6, respawn: 25, radius: 0.55, height: 3.0 },
-  palm: { hp: 34, xp: 6, respawn: 25, radius: 0.4, height: 2.8 },
-  bush: { hp: 20, xp: 4, respawn: 20, radius: 0.6, height: 0.9 },
-  rock: { hp: 64, xp: 8, respawn: 30, radius: 0.85, height: 0.9 },
-  iron: { hp: 100, xp: 14, respawn: 45, radius: 0.85, height: 1.0 },
-  gold: { hp: 155, xp: 24, respawn: 60, radius: 0.85, height: 0.9 },
-  crystal: { hp: 225, xp: 40, respawn: 80, radius: 0.7, height: 1.7 },
+  pine: { hp: 42, xp: 6, respawn: 25, radius: 0.75, height: 5.25 },
+  oak: { hp: 42, xp: 6, respawn: 25, radius: 0.825, height: 4.5 },
+  palm: { hp: 34, xp: 6, respawn: 25, radius: 0.6, height: 4.2 },
+  bush: { hp: 20, xp: 4, respawn: 20, radius: 0.9, height: 1.35 },
+  rock: { hp: 64, xp: 8, respawn: 30, radius: 1.275, height: 1.35 },
+  iron: { hp: 100, xp: 14, respawn: 45, radius: 1.275, height: 1.5 },
+  gold: { hp: 155, xp: 24, respawn: 60, radius: 1.275, height: 1.35 },
+  crystal: { hp: 225, xp: 40, respawn: 80, radius: 1.05, height: 2.55 },
   mega: { hp: 600, xp: 130, respawn: 120, radius: 1.5, height: 4.0 },
   spire: { hp: 2400, xp: 900, respawn: 180, radius: 1.6, height: 9.0 },
-  boom: { hp: 26, xp: 10, respawn: 40, radius: 0.6, height: 1.1, blast: { radius: 5, damage: 110, chain: 150 } },
-  obsidian: { hp: 360, xp: 75, respawn: 90, radius: 1.0, height: 1.6 },
+  boom: { hp: 26, xp: 10, respawn: 40, radius: 0.9, height: 1.65, blast: { radius: 5, damage: 110, chain: 150 } },
+  obsidian: { hp: 360, xp: 75, respawn: 90, radius: 1.5, height: 2.4 },
 };
 
 export const CRITTERS = {
@@ -91,7 +90,7 @@ export const CRITTERS = {
   golden: { hp: 120, speed: 10, radius: 0.6, height: 1.1, touch: 0, xp: 400, sense: 18, count: 0 },
   shard: { hp: 60, speed: 0, radius: 0.9, height: 1.6, touch: 0, xp: 150, sense: 0, count: 0 },
   warden: { hp: 650, speed: 3.4, radius: 1.8, height: 3.3, touch: 45, xp: 400, sense: 22, count: 0, shoot: { every: 1.2, damage: 38, speed: 20, range: 24, radius: 0.6, burst: 3 } },
-  turret: { hp: 120, speed: 0, radius: 0.7, height: 1.0, touch: 0, xp: 20, sense: 16, count: 0, shoot: { every: 0.7, damage: 0.38, speed: 26, range: 16, radius: 0.35, burst: 1 } },
+  turret: { hp: 117, speed: 0, radius: 0.7, height: 1.0, touch: 0, xp: 20, sense: 16, count: 0, shoot: { every: 0.7, damage: 0.329, speed: 26, range: 16, radius: 0.35, burst: 1 } },
   popper: { hp: 40, speed: 6, radius: 0.6, height: 1.0, touch: 0, xp: 18, sense: 16, count: 8, fuse: { range: 2.4, seconds: 0.8, radius: 3.6, damage: 60 } },
   charger: { hp: 180, speed: 3, radius: 1.0, height: 1.5, touch: 0, xp: 45, sense: 18, count: 6, charge: { range: 11, wind: 0.7, speed: 18, seconds: 0.75, damage: 55, knock: 6, every: 3.5 } },
 };
@@ -99,20 +98,20 @@ export const CRITTER_KEYS = Object.keys(CRITTERS);
 export const ENRAGE = { speed: 1.35, touch: 1.5, sense: 1.4 };
 
 export const ABILITY = {
-  goo: { seconds: 3, radius: 3.2, dps: 8, slow: 0.2 },
+  goo: { seconds: 3, radius: 3.2, dps: 7.48, slow: 0.28 },
   dash: { time: 0.45, speed: 3.6, cooldown: 3.5 },
   turret: { cooldown: 6, life: 40 },
   ramp: { time: 3 },
-  minion: { life: 60 },
-  drone: { every: 3.6, range: 20, speed: 10, radius: 0.75, damage: 34, perLevel: 0.025, burn: 0.5 },
+  minion: { life: 57.6 },
+  drone: { every: 3.6, range: 20, speed: 10, radius: 0.75, damage: 25, perLevel: 0.025, burn: 0.5 },
   split: { count: 3, damage: 0.3, range: 12, angle: 0.5 },
   blast: { damage: 0.4 },
   barrels: { gap: 0.5 },
   lob: { speed: 0.8, arc: 0.22 },
   overcharge: { scale: 2 },
   reflect: { cooldown: 7 },
-  grapple: { range: 30, time: 0.6, height: 4, cooldown: 9 },
-  stasis: { seconds: 3.5, cooldown: 7, slow: 0.2 },
+  grapple: { range: 30, time: 0.6, height: 4, cooldown: 8.22 },
+  stasis: { seconds: 3.5, cooldown: 7.34, slow: 0.2 },
   charge: { time: 1, damage: 1, size: 0.6, speed: 1, run: 0.2 },
   adrenaline: { below: 0.3, run: 1.2 },
   execute: { below: 0.35 },
@@ -165,24 +164,24 @@ const MULTIPLIED = new Set(['damage', 'fireRate', 'shotSpeed', 'range', 'shotRad
 
 export const CLASSES = {
   sprout: { name: 'Sprout', tier: 0, from: null, desc: 'A plain pea shooter.', mods: {} },
-  longshot: { name: 'Longshot', tier: 1, from: 'sprout', desc: 'Slow, heavy shots that fly far. You see farther.', mods: { damage: 2.4, fireRate: 0.36, shotSpeed: 2.2, range: 2.2, view: 1.35, pierce: 1 } },
-  skywire: { name: 'Skywire', tier: 2, from: 'longshot', desc: 'Right mouse or Shift: grapple to where you aim and zip there. Heavy shots that fly far.', mods: { damage: 2.25, fireRate: 0.36, shotSpeed: 2.2, range: 2.2, view: 1.35, pierce: 1, grapple: 1 } },
-  orbiter: { name: 'Orbiter', tier: 2, from: 'longshot', desc: 'Your shots fly a full lap of the planet and pass through 2 targets.', mods: { damage: 3, fireRate: 0.2, shotSpeed: 2, view: 1.35, lap: 1, pierce: 2 } },
-  sprayer: { name: 'Sprayer', tier: 1, from: 'sprout', desc: 'A fast, loose stream of small shots.', mods: { damage: 0.66, fireRate: 2.4, range: 0.8, spread: 0.08 } },
-  hedgehog: { name: 'Hedgehog', tier: 2, from: 'sprayer', desc: 'Every volley fires in 8 directions at once.', mods: { damage: 1.2, fireRate: 1.3, range: 0.7, ring: 8, maxHp: 1.1 } },
-  gatling: { name: 'Gatling', tier: 2, from: 'sprayer', desc: 'Fire rate climbs while you hold the trigger. You walk slower while firing.', mods: { damage: 0.62, fireRate: 2, range: 0.9, spread: 0.16, ramp: 2.5, fireSlow: 0.6 } },
-  bruiser: { name: 'Bruiser', tier: 1, from: 'sprout', desc: 'Tough and fast, with a short gun. Jump on things: your landing hits everything nearby.', mods: { maxHp: 1.15, moveSpeed: 1.05, damage: 0.6, range: 0.6, jump: 1.3, stomp: 58 } },
-  comet: { name: 'Comet', tier: 2, from: 'bruiser', desc: 'Right mouse or Shift: a blazing dash that ends in a shockwave.', mods: { maxHp: 1.35, moveSpeed: 1.1, damage: 0.5, range: 0.5, jump: 1.3, stomp: 80, dash: 1 } },
-  pogo: { name: 'Pogo', tier: 2, from: 'bruiser', desc: 'Leap sky-high. Shots pass under you and your landing shakes the ground.', mods: { maxHp: 1.35, moveSpeed: 1.05, damage: 0.6, range: 0.6, jump: 2.2, stomp: 80 } },
-  keeper: { name: 'Keeper', tier: 1, from: 'sprout', desc: 'Three fireflies circle you and lob slow fireballs at the nearest enemy. They rest while you swim.', mods: { damage: 0.92, drones: 3 } },
-  shepherd: { name: 'Shepherd', tier: 2, from: 'keeper', desc: 'Critters you knock out get back up and fight for you, up to 6.', mods: { damage: 1, drones: 3, raise: 6 } },
-  gardener: { name: 'Gardener', tier: 2, from: 'keeper', desc: 'Right mouse or Shift: plant a turret sprout, up to 3.', mods: { damage: 0.95, drones: 4, turrets: 3 } },
-  mirror: { name: 'Mirror', tier: 1, from: 'sprout', desc: 'Right mouse or Shift: a shield that bounces shots straight back for 1.5 seconds.', mods: { damage: 0.95, reflect: 2, maxHp: 1.15 } },
-  prism: { name: 'Prism', tier: 2, from: 'mirror', desc: 'Every shot your shield bounces splits into three.', mods: { damage: 1.05, reflect: 2.5, prism: 1, maxHp: 1.15 } },
-  stasis: { name: 'Stasis', tier: 2, from: 'mirror', desc: 'Right mouse or Shift: freeze time around you for 3.5 seconds. Enemy shots and enemies inside crawl.', mods: { damage: 1.2, maxHp: 1.2, stasis: 8 } },
-  lobber: { name: 'Lobber', tier: 1, from: 'sprout', desc: 'Lobs heavy shells over everything. Tilt the camera to choose where they burst.', mods: { damage: 1.2, fireRate: 0.4, range: 0.9, lob: 1, splash: 2.8 } },
-  gloop: { name: 'Gloop', tier: 2, from: 'lobber', desc: 'Lobs goo bombs that leave a sticky puddle for 3 seconds. Enemies in it are slowed and take damage.', mods: { damage: 1.05, fireRate: 0.45, range: 0.95, lob: 1, splash: 3, goo: 1 } },
-  bertha: { name: 'Bertha', tier: 2, from: 'lobber', desc: 'One enormous rolling boulder that flattens everything in its path.', mods: { damage: 3.5, fireRate: 0.3, shotRadius: 4.5, shotSpeed: 0.55, range: 1.2, pierce: 99, boulder: 1 } },
+  longshot: { name: 'Longshot', tier: 1, from: 'sprout', desc: 'Slow, heavy shots that fly far. You see farther.', mods: { maxHp: 0.903, damage: 2.32, fireRate: 0.353, shotSpeed: 2.2, range: 2.3, view: 1.35, pierce: 1 } },
+  skywire: { name: 'Skywire', tier: 2, from: 'longshot', desc: 'Right mouse or Shift: grapple to where you aim and zip there. Heavy shots that fly far.', mods: { damage: 1.94, fireRate: 0.352, shotSpeed: 2.2, range: 2.2, view: 1.35, pierce: 1, grapple: 1 } },
+  orbiter: { name: 'Orbiter', tier: 2, from: 'longshot', desc: 'Your shots fly a full lap of the planet and pass through 2 targets.', mods: { maxHp: 0.901, damage: 3.23, fireRate: 0.193, shotSpeed: 2, view: 1.35, lap: 1, pierce: 2 } },
+  sprayer: { name: 'Sprayer', tier: 1, from: 'sprout', desc: 'A fast, loose stream of small shots.', mods: { maxHp: 1.13, damage: 0.602, fireRate: 2.46, range: 0.8, spread: 0.08 } },
+  hedgehog: { name: 'Hedgehog', tier: 2, from: 'sprayer', desc: 'Every volley fires in 8 directions at once.', mods: { damage: 1.25, fireRate: 1.05, range: 0.85, ring: 8, maxHp: 1.23 } },
+  gatling: { name: 'Gatling', tier: 2, from: 'sprayer', desc: 'Fire rate climbs while you hold the trigger. You walk slower while firing.', mods: { maxHp: 1.13, damage: 0.53, fireRate: 1.72, range: 0.9, spread: 0.16, ramp: 2.5, fireSlow: 0.784 } },
+  bruiser: { name: 'Bruiser', tier: 1, from: 'sprout', desc: 'Tough and fast, with a short gun. Jump on things: your landing hits everything nearby.', mods: { maxHp: 1.23, moveSpeed: 0.954, damage: 0.614, range: 0.6, jump: 1.3, stomp: 53.1 } },
+  comet: { name: 'Comet', tier: 2, from: 'bruiser', desc: 'Right mouse or Shift: a blazing dash that ends in a shockwave.', mods: { maxHp: 1.45, moveSpeed: 0.968, damage: 0.512, range: 0.5, jump: 1.3, stomp: 84.5, dash: 1 } },
+  pogo: { name: 'Pogo', tier: 2, from: 'bruiser', desc: 'Leap sky-high. Shots pass under you and your landing shakes the ground.', mods: { maxHp: 1.19, moveSpeed: 1.05, damage: 0.582, range: 0.6, jump: 2.16, stomp: 92.3 } },
+  keeper: { name: 'Keeper', tier: 1, from: 'sprout', desc: 'Three fireflies circle you and lob slow fireballs at the nearest enemy. They rest while you swim.', mods: { maxHp: 0.902, damage: 0.936, drones: 3 } },
+  shepherd: { name: 'Shepherd', tier: 2, from: 'keeper', desc: 'Critters you knock out get back up and fight for you, up to 6.', mods: { damage: 0.906, drones: 3, raise: 6 } },
+  gardener: { name: 'Gardener', tier: 2, from: 'keeper', desc: 'Right mouse or Shift: plant a turret sprout, up to 3.', mods: { maxHp: 0.973, damage: 0.811, drones: 4, turrets: 3 } },
+  mirror: { name: 'Mirror', tier: 1, from: 'sprout', desc: 'Right mouse or Shift: a shield that bounces shots straight back for 2 seconds.', mods: { damage: 0.958, reflect: 2.13, maxHp: 1.03 } },
+  prism: { name: 'Prism', tier: 2, from: 'mirror', desc: 'Every shot your shield bounces splits into three.', mods: { damage: 1.13, reflect: 2.11, prism: 1, maxHp: 1.11 } },
+  stasis: { name: 'Stasis', tier: 2, from: 'mirror', desc: 'Right mouse or Shift: freeze time around you for 3.5 seconds. Enemy shots and enemies inside crawl.', mods: { damage: 1.07, maxHp: 1.35, stasis: 7.52 } },
+  lobber: { name: 'Lobber', tier: 1, from: 'sprout', desc: 'Lobs heavy shells over everything. Tilt the camera to choose where they burst.', mods: { maxHp: 0.987, damage: 1.39, fireRate: 0.332, range: 0.9, lob: 1, splash: 2.59 } },
+  gloop: { name: 'Gloop', tier: 2, from: 'lobber', desc: 'Lobs goo bombs that leave a sticky puddle for 3 seconds. Enemies in it are slowed and take damage.', mods: { damage: 0.85, fireRate: 0.464, range: 0.95, lob: 1, splash: 3, goo: 1 } },
+  bertha: { name: 'Bertha', tier: 2, from: 'lobber', desc: 'One enormous rolling boulder that flattens everything in its path.', mods: { maxHp: 1.3, damage: 3.45, fireRate: 0.296, shotRadius: 4, shotSpeed: 0.602, range: 1.2, pierce: 99, boulder: 1 } },
 };
 export const CLASS_KEYS = Object.keys(CLASSES);
 export const evolutionsOf = (classId) => CLASS_KEYS.filter((id) => CLASSES[id].from === classId);
@@ -294,8 +293,17 @@ function ringPoint(center, radius, angle) {
   return [0, 1, 2].map((i) => center[i] * c + (u[i] * ca + v[i] * sa) * s);
 }
 
+const config = { water: 0.3, density: 1 };
+
+export function configureWorld({ size, water, resources, day }) {
+  R = 54 * size;
+  DAY_SECONDS = 60 * day;
+  config.water = water / 100;
+  config.density = size * size * resources;
+}
+
 const WATER = {
-  seas: { count: 4, radius: [12, 30], share: 0.21, spacing: 0.9, warp: 0.4, freq: 1.6, shore: 10, depth: 9 },
+  seas: { count: 4, radius: [12, 30], spacing: 0.8, warp: 0.4, freq: 1.6, shore: 10, depth: 9 },
   lakes: { count: 3, radius: [8, 13], warp: 0.35, freq: 4, shore: 6, depth: 6 },
   lagoons: { count: 5, length: [18, 32], width: [3, 4.5], bar: [1.2, 2.4], shore: 5, depth: 4 },
   rivers: { count: 6, step: 1.6, width: [2.2, 4.6], source: [26, 50], swing: 0.8, wave: 20, drift: 0.4, spacing: 9, steps: 160, shore: 5, depth: 4 },
@@ -333,7 +341,23 @@ function channel(path, widths, { shore, depth }) {
   return { path, widths, mid, reach, shore, depth };
 }
 
+const SAMPLES = Array.from({ length: 1500 }, (_, i) => {
+  const y = 1 - (2 * (i + 0.5)) / 1500, s = Math.sqrt(1 - y * y), a = i * Math.PI * (3 - Math.sqrt(5));
+  return [s * Math.cos(a), y, s * Math.sin(a)];
+});
+const coverage = (wet) => SAMPLES.filter((p) => wet(p)).length / SAMPLES.length;
+
 function makeWater(seed, keepOut) {
+  if (config.water === 0) return () => ({ dry: 1, wet: 0, edge: Infinity });
+  let extras = 0.3 * config.water, built = null;
+  for (let pass = 0; pass < 2; pass++) {
+    built = buildWater(seed, keepOut, config.water - extras);
+    extras = built.total - built.seas;
+  }
+  return built.water;
+}
+
+function buildWater(seed, keepOut, seaShare) {
   const rng = mulberry32(seed * 104729 + 7), warpNoise = createNoise3D(alea(seed + 202));
   const blobs = [], channels = [];
   const blobGap = (p, b) => {
@@ -353,24 +377,34 @@ function makeWater(seed, keepOut) {
   };
 
   const { seas, lakes, lagoons, rivers } = WATER;
-  const radii = Array.from({ length: seas.count }, () => between(rng, seas.radius));
+  const amount = config.water / 0.3, many = (n) => Math.round(n * amount * (R / 54) ** 2);
+  const radii = Array.from({ length: seas.count + Math.round(Math.max(0, amount - 1) * 2) }, () => between(rng, seas.radius));
   const capArea = (r) => 2 * Math.PI * R * R * (1 - Math.cos(r / R));
   let k = 1;
-  for (let i = 0; i < 30; i++) k *= Math.sqrt((seas.share * 4 * Math.PI * R * R) / radii.reduce((sum, r) => sum + capArea(r * k), 0));
+  for (let i = 0; i < 30; i++) k *= Math.sqrt((seaShare * 4 * Math.PI * R * R) / radii.reduce((sum, r) => sum + capArea(r * k), 0));
   for (let r of radii.map((r) => r * k).sort((x, y) => y - x)) {
     for (let p = null; !p; r *= 0.9) {
-      p = throwAt((q) => clear(q, r * (1 + seas.warp)) && blobs.every((b) => geodesic(q, b.p) >= seas.spacing * (r + b.r)));
+      p = throwAt((q) => clear(q, r) && blobs.every((b) => geodesic(q, b.p) >= seas.spacing * (r + b.r)));
       if (p) blobs.push({ p, r, ...seas });
     }
   }
-  const seaBlobs = blobs.slice(), seaGap = (p) => gapTo(p, seaBlobs);
-  for (let i = 0; i < lakes.count; i++) {
+  const seaBlobs = blobs.slice(), seaGap = (p) => gapTo(p, seaBlobs), base = seaBlobs.map((b) => b.r);
+  let lo = 0.3, hi = 3;
+  for (let i = 0; i < 12; i++) {
+    const scale = (lo + hi) / 2;
+    seaBlobs.forEach((b, j) => (b.r = base[j] * scale));
+    if (coverage((p) => seaGap(p) < 0) < seaShare) lo = scale;
+    else hi = scale;
+  }
+  seaBlobs.forEach((b, j) => (b.r = (base[j] * (lo + hi)) / 2));
+  const seaCover = coverage((p) => seaGap(p) < 0);
+  for (let i = 0; i < many(lakes.count); i++) {
     const r = between(rng, lakes.radius);
     const p = throwAt((q) => clear(q, r * (1 + lakes.warp)) && gapTo(q, blobs) > r + 18);
     if (p) blobs.push({ p, r, ...lakes });
   }
 
-  for (let i = 0; i < lagoons.count; i++) {
+  for (let i = 0; i < many(lagoons.count); i++) {
     const width = between(rng, lagoons.width), level = width + between(rng, lagoons.bar), half = between(rng, lagoons.length) / 2;
     const start = throwAt((q) => clear(q, half + width) && Math.abs(seaGap(q) - level) < 0.5);
     if (!start) continue;
@@ -401,7 +435,7 @@ function makeWater(seed, keepOut) {
   }
 
   const riverPaths = [];
-  for (let tries = 0; riverPaths.length < rivers.count && tries < 60; tries++) {
+  for (let tries = 0; riverPaths.length < many(rivers.count) && tries < 60; tries++) {
     let p = throwAt((q) => {
       const g = seaGap(q);
       return clear(q, rivers.width[1]) && g > rivers.source[0] && g < rivers.source[1];
@@ -426,7 +460,7 @@ function makeWater(seed, keepOut) {
     channels.push(channel(path, path.map((_, i) => rivers.width[0] + ((rivers.width[1] - rivers.width[0]) * i) / (path.length - 1)), rivers));
   }
 
-  return (x, y, z) => {
+  const water = (x, y, z) => {
     const p = [x, y, z];
     let dry = 1, wet = 0, edge = Infinity;
     const add = (e, f) => {
@@ -446,6 +480,7 @@ function makeWater(seed, keepOut) {
     }
     return { dry, wet, edge };
   };
+  return { water, seas: seaCover, total: coverage((p) => water(p[0], p[1], p[2]).edge < 0) };
 }
 
 export function makeWorld(seed) {
@@ -456,22 +491,25 @@ export function makeWorld(seed) {
   const randomUnit = () => unitFrom(rng);
   const crown = [0, 1, 0];
   const placed = [crown];
-  const place = (gap, test) => {
-    for (;;) {
+  const shrink = R / 54;
+  const place = (gap, floor, test) => {
+    const want = Math.max(floor, gap * shrink);
+    for (let tries = 0; tries < 200000; tries++) {
       const p = randomUnit();
-      if (Math.abs(p[1]) < 0.6 && placed.every((q) => units(p, q) >= gap) && test(p)) {
+      if (Math.abs(p[1]) < 0.6 && placed.every((q) => units(p, q) >= want) && test(p, want)) {
         placed.push(p);
         return p;
       }
     }
+    throw new Error(`seed ${seed} has no room for every landmark`);
   };
-  const volcano = place(55, (p) => relief(p[0], p[1], p[2]) > 0.5);
-  const springs = place(45, (p) => relief(p[0], p[1], p[2]) > 0.3);
-  const holeA = place(40, (p) => placed.every((q) => units([-p[0], -p[1], -p[2]], q) >= 40));
+  const volcano = place(55, 33, (p) => relief(p[0], p[1], p[2]) > 0.5);
+  const springs = place(45, 28, (p) => relief(p[0], p[1], p[2]) > 0.3);
+  const holeA = place(40, 25, (p, want) => placed.every((q) => units([-p[0], -p[1], -p[2]], q) >= want));
   const holeB = [-holeA[0], -holeA[1], -holeA[2]];
   placed.push(holeB);
   const geysers = [];
-  for (let i = 0; i < PLACES.geyser.count; i++) geysers.push(place(24, (p) => relief(p[0], p[1], p[2]) > 0.4));
+  for (let i = 0; i < PLACES.geyser.count; i++) geysers.push(place(24, 10, (p) => relief(p[0], p[1], p[2]) > 0.4));
   const sentinels = [0, 1, 2, 3].map((i) => ringPoint(crown, PLACES.crown.sentinelRing, (i * Math.PI) / 2 + Math.PI / 4));
 
   const water = makeWater(seed, [
@@ -522,27 +560,38 @@ export function makeWorld(seed) {
   const clear = (p) => units(p, crown) > 15 && units(p, volcano) > PLACES.volcano.radius + 1 && units(p, springs) > 9
     && landmarks.holes.every((hole) => units(p, hole) > 5) && geysers.every((g) => units(p, g) > 3);
   const nodes = [];
-  const minChord = 2.6 / R;
-  for (let attempt = 0; attempt < 14000 && nodes.length < 720; attempt++) {
+  const minChord = 3.9 / R;
+  const near = new Map();
+  const cell = (v) => Math.floor(v / minChord);
+  const crowded = (x, y, z) => {
+    const cx = cell(x), cy = cell(y), cz = cell(z);
+    for (let i = cx - 1; i <= cx + 1; i++) for (let j = cy - 1; j <= cy + 1; j++) for (let k = cz - 1; k <= cz + 1; k++) {
+      for (const n of near.get(`${i},${j},${k}`) ?? []) if ((n.x - x) ** 2 + (n.y - y) ** 2 + (n.z - z) ** 2 < minChord * minChord) return true;
+    }
+    return false;
+  };
+  const keep = (node) => {
+    const key = `${cell(node.x)},${cell(node.y)},${cell(node.z)}`;
+    if (!near.has(key)) near.set(key, []);
+    near.get(key).push(node);
+    nodes.push(node);
+  };
+  const density = config.density;
+  for (let attempt = 0; attempt < 14000 * density && nodes.length < 720 * density; attempt++) {
     const p = randomUnit(), pick = rng(), yaw = rng() * Math.PI * 2, scale = 0.85 + rng() * 0.4;
     const [x, y, z] = p;
     const h = height(x, y, z);
     if (h < 0.1 || !clear(p)) continue;
     const b = biome(x, y, z, h);
     if (b === 'sand' && pick > 0.5) continue;
-    let crowded = false;
-    for (const n of nodes) {
-      const dx = n.x - x, dy = n.y - y, dz = n.z - z;
-      if (dx * dx + dy * dy + dz * dz < minChord * minChord) { crowded = true; break; }
-    }
-    if (crowded) continue;
+    if (crowded(x, y, z)) continue;
     const table = BIOME_NODES[b];
     let r = b === 'sand' ? pick * 2 : pick, type = table[table.length - 1][0];
     for (const [name, weight] of table) {
       if (r < weight) { type = name; break; }
       r -= weight;
     }
-    nodes.push({ id: nodes.length, type, snowy: b === 'snow', x, y, z, h, yaw, scale });
+    keep({ id: nodes.length, type, snowy: b === 'snow', x, y, z, h, yaw, scale });
   }
   const special = (type, center, radius, count, wobble) => {
     for (let i = 0; i < count; i++) {
@@ -550,10 +599,10 @@ export function makeWorld(seed) {
       nodes.push({ id: nodes.length, type, snowy: false, x, y, z, h: height(x, y, z), yaw: rng() * Math.PI * 2, scale: 0.9 + rng() * 0.3 });
     }
   };
-  for (let attempt = 0, made = 0; attempt < 4000 && made < 26; attempt++) {
+  for (let attempt = 0, made = 0; attempt < 4000 * density && made < 26 * density; attempt++) {
     const p = randomUnit(), [x, y, z] = p, h = height(x, y, z);
-    if (h < 0.3 || !clear(p) || nodes.some((n) => (n.x - x) ** 2 + (n.y - y) ** 2 + (n.z - z) ** 2 < minChord * minChord)) continue;
-    nodes.push({ id: nodes.length, type: 'boom', snowy: false, x, y, z, h, yaw: rng() * Math.PI * 2, scale: 0.9 + rng() * 0.3 });
+    if (h < 0.3 || !clear(p) || crowded(x, y, z)) continue;
+    keep({ id: nodes.length, type: 'boom', snowy: false, x, y, z, h, yaw: rng() * Math.PI * 2, scale: 0.9 + rng() * 0.3 });
     made++;
   }
   special('mega', crown, PLACES.crown.megaRing, PLACES.crown.megas, 0);

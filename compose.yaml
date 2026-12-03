@@ -1,0 +1,21 @@
+services:
+  moonlet:
+    build: .
+    ports:
+      - "127.0.0.1:8787:8787"
+    environment:
+      MAX_ROOMS: 12
+      ROOM_IDLE_MS: 600000
+      ROOM_HEAP_MB: 192
+    mem_limit: 2g
+    cpus: 2
+    pids_limit: 256
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    restart: unless-stopped
