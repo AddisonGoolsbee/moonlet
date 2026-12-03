@@ -1,3 +1,6 @@
+import alea from 'alea';
+import { createNoise3D } from 'simplex-noise';
+
 export const R = 54;
 export const SEA_FLOOR = -1.6;
 export const TICK_MS = 50;
@@ -256,33 +259,10 @@ export function mulberry32(a) {
   };
 }
 
-function hash3(x, y, z, seed) {
-  let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(z, 1540483477) ^ Math.imul(seed, 1274126177);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  h ^= h >>> 16;
-  return (h >>> 0) / 4294967296;
-}
-
-function valueNoise(x, y, z, seed) {
-  const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
-  let fx = x - xi, fy = y - yi, fz = z - zi;
-  fx = fx * fx * (3 - 2 * fx);
-  fy = fy * fy * (3 - 2 * fy);
-  fz = fz * fz * (3 - 2 * fz);
-  const c000 = hash3(xi, yi, zi, seed), c100 = hash3(xi + 1, yi, zi, seed);
-  const c010 = hash3(xi, yi + 1, zi, seed), c110 = hash3(xi + 1, yi + 1, zi, seed);
-  const c001 = hash3(xi, yi, zi + 1, seed), c101 = hash3(xi + 1, yi, zi + 1, seed);
-  const c011 = hash3(xi, yi + 1, zi + 1, seed), c111 = hash3(xi + 1, yi + 1, zi + 1, seed);
-  const x00 = c000 + (c100 - c000) * fx, x10 = c010 + (c110 - c010) * fx;
-  const x01 = c001 + (c101 - c001) * fx, x11 = c011 + (c111 - c011) * fx;
-  const y0 = x00 + (x10 - x00) * fy, y1 = x01 + (x11 - x01) * fy;
-  return y0 + (y1 - y0) * fz;
-}
-
-function fbm(x, y, z, seed, octaves) {
+function fbm(noise, x, y, z, octaves) {
   let sum = 0, amp = 1, norm = 0;
   for (let i = 0; i < octaves; i++) {
-    sum += amp * (valueNoise(x, y, z, seed + i * 17) * 2 - 1);
+    sum += amp * noise(x, y, z);
     norm += amp;
     amp *= 0.5;
     x *= 2; y *= 2; z *= 2;
@@ -315,7 +295,8 @@ function ringPoint(center, radius, angle) {
 }
 
 export function makeWorld(seed) {
-  const base = (x, y, z) => fbm(x * 2.3, y * 2.3, z * 2.3, seed, 4) * 7 + 0.9;
+  const terrain = createNoise3D(alea(seed)), moisture = createNoise3D(alea(seed + 101));
+  const base = (x, y, z) => fbm(terrain, x * 2.3, y * 2.3, z * 2.3, 4) * 6.1 + 0.9;
 
   const rng = mulberry32(seed * 7919 + 13);
   const randomUnit = () => {
@@ -367,10 +348,10 @@ export function makeWorld(seed) {
     if (units(p, volcano) < PLACES.volcano.radius - 1) return 'ash';
     if (landmarks.holes.some((hole) => units(p, hole) < 4)) return 'high';
     if (h < 0.3) return 'sand';
-    const m = fbm(x * 2.9 + 11.3, y * 2.9 - 4.7, z * 2.9 + 7.9, seed + 101, 3);
-    if (Math.abs(y) > 0.86 - m * 0.08 || h > 3.4) return 'snow';
+    const m = fbm(moisture, x * 2.9, y * 2.9, z * 2.9, 3);
+    if (Math.abs(y) > 0.86 - m * 0.07 || h > 3.4) return 'snow';
     if (h > 2.3) return 'high';
-    return m > 0.04 ? 'forest' : 'meadow';
+    return m > 0.046 ? 'forest' : 'meadow';
   };
 
   const clear = (p) => units(p, crown) > 15 && units(p, volcano) > PLACES.volcano.radius + 1 && units(p, springs) > 9
