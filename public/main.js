@@ -2373,6 +2373,17 @@ hud.onTour(startTour);
 hud.onLeaveTour(leaveTour);
 hud.onPick(pick);
 hud.onRespawn(() => send({ t: 'respawn' }));
+hud.onHome(() => {
+  if (!me.playing || !me.dead) return;
+  send({ t: 'leave' });
+  stopKillcam();
+  me.playing = false;
+  me.dead = false;
+  me.id = 0;
+  hud.setPlaying(false);
+  hud.hideDeath();
+  hud.showStart();
+});
 hud.onEvolve(evolve);
 
 const keys = new Set();

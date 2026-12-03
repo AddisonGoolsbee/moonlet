@@ -600,6 +600,7 @@ function onMessage(conn, text) {
     return;
   }
   if (!pl) return;
+  if (msg.t === 'leave') return onLeave(conn, pl);
   switch (msg.t) {
     case 'm': return onMove(pl, msg.d, now);
     case 'fire': return onFire(pl, msg.d, msg.e, msg.c, now);
@@ -703,6 +704,14 @@ function onFire(pl, d, e, c, now) {
   if (c !== undefined && !Number.isFinite(c)) return;
   const aim = tangent(pl.p, d);
   if (aim) fire(pl, aim, Math.min(MAX_ELEVATION, Math.max(0, e)), now, Math.min(1, Math.max(0, c ?? 0)));
+}
+
+function onLeave(conn, pl) {
+  if (!pl.dead) return;
+  conn.player = null;
+  removePlayer(pl);
+  rebalanceBots();
+  broadcastRoster();
 }
 
 function onRespawn(pl, now) {

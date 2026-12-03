@@ -2405,6 +2405,23 @@ body:not(.is-playing) .pointer {
   rotate: -2deg;
 }
 
+.death__home {
+  margin-top: 10px;
+  padding: 4px 14px 5px;
+  background: var(--paper);
+  border: 2.5px solid var(--ink);
+  border-radius: 999px;
+  box-shadow: 1.5px 2px 0 var(--ink);
+  color: var(--ink);
+  font: 600 14px/1.2 var(--display);
+  cursor: pointer;
+}
+
+.death__home:active {
+  transform: translate(1.5px, 2px);
+  box-shadow: none;
+}
+
 .start {
   position: fixed;
   inset: 0;

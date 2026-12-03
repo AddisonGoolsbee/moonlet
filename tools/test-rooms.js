@@ -70,6 +70,28 @@ const createRoom = async (settings, at = base) => {
   return { status: res.status, body: await res.json() };
 };
 
+const humansIn = async (code, want, at = base) => {
+  let humans = -1;
+  for (let i = 0; i < 40 && humans !== want; i++, await sleep(250)) humans = (await (await api(`/api/rooms/${code}`, {}, at)).json()).humans;
+  return humans;
+};
+
+function stepToward(p, to, size, f) {
+  const d = p[0] * to[0] + p[1] * to[1] + p[2] * to[2];
+  const ahead = [to[0] - d * p[0], to[1] - d * p[1], to[2] - d * p[2]], len = Math.hypot(...ahead);
+  if (len < 1e-6) return { p, f };
+  const dir = ahead.map((v) => v / len), a = Math.min(Math.acos(Math.min(1, d)), size);
+  return { p: p.map((v, i) => v * Math.cos(a) + dir[i] * Math.sin(a)), f: dir };
+}
+
+async function volcanoOf(code) {
+  const c = connect(code);
+  const hello = await c.next((m) => m.t === 'hello');
+  c.close();
+  configureWorld(hello.room.settings);
+  return { volcano: makeWorld(hello.seed).landmarks.volcano, R };
+}
+
 function connect(room, at = base) {
   const ws = new WebSocket(`${at.replace('http', 'ws')}/ws${room ? `?room=${room}` : ''}`, { headers: { origin: new URL(at).origin } });
   const inbox = [];
@@ -182,6 +204,34 @@ check('room is listed', (await api(`/api/rooms/${clamped.code}`)).status === 200
   const third = await d.next((m) => m.t === 'you' || m.t === 'full');
   check('a full room turns the extra player away', third.t === 'full');
   for (const c of [a, b, d]) c.close();
+}
+
+// Dying and going home
+{
+  const { body } = await createRoom({ bots: 0, critters: 0, events: 0, water: -3 });
+  check('water goes down to 0', body.settings.water === 0, JSON.stringify(body.settings));
+  const { volcano, R: radius } = await volcanoOf(body.code);
+  const c = connect(body.code);
+  await c.next((m) => m.t === 'hello');
+  c.send({ t: 'join', name: 'Diver' });
+  const you = await c.next((m) => m.t === 'you');
+  c.send({ t: 'leave' });
+  check('going home is ignored while alive', (await humansIn(body.code, 1)) === 1 && !c.inbox.some((m) => m.t === 'roster' && !m.r.some((r) => r.id === you.id)));
+  let step = { p: you.p, f: null };
+  const walk = setInterval(() => {
+    step = stepToward(step.p, volcano, 6 / radius, step.f);
+    if (step.f) c.send({ t: 'm', d: [...step.p, ...step.f, 0, 1] });
+  }, 130);
+  const died = await c.next((m) => m.t === 'dead' && m.id === you.id, 20000).catch(() => null);
+  clearInterval(walk);
+  check('walking into the lava knocks the player out', died?.byName === 'the lava', JSON.stringify(died));
+  c.send({ t: 'leave' });
+  const left = await c.next((m) => m.t === 'roster' && !m.r.some((r) => r.id === you.id)).catch(() => null);
+  check('going home after a knockout takes the player out of the world', Boolean(left) && (await humansIn(body.code, 0)) === 0);
+  c.send({ t: 'join', name: 'Diver' });
+  const back = await c.next((m) => m.t === 'you' && m.id !== you.id).catch(() => null);
+  check('the same connection can play again', Boolean(back) && (await humansIn(body.code, 1)) === 1);
+  c.close();
 }
 
 // Unknown room upgrade
@@ -320,6 +370,35 @@ async function browser() {
   await sleep(1500);
   await host.shot('room-playing');
 
+  const { volcano, R: radius } = await volcanoOf(code);
+  await host.run(`(() => {
+    const stepToward = ${stepToward};
+    const send = WebSocket.prototype.send;
+    let step = null;
+    WebSocket.prototype.send = function (data) {
+      if (JSON.parse(data).t !== 'm') return send.call(this, data);
+      if (step) return;
+      const d = JSON.parse(data).d;
+      step = { p: d.slice(0, 3), f: d.slice(3, 6) };
+      const timer = setInterval(() => {
+        step = stepToward(step.p, ${JSON.stringify(volcano)}, ${6 / radius}, step.f);
+        send.call(this, JSON.stringify({ t: 'm', d: [...step.p, ...step.f, 0, 1] }));
+      }, 130);
+      window.stopWalk = () => { clearInterval(timer); WebSocket.prototype.send = send; };
+    };
+  })()`);
+  check('host is knocked out in the lava', await host.until(`document.querySelector('#death').classList.contains('is-open')`, 25000));
+  await host.run(`window.stopWalk()`);
+  await host.shot('death');
+  await host.run(`document.querySelector('#death-home').click()`);
+  check('Home leaves the death screen for the start screen', await host.until(`document.querySelector('#start').classList.contains('is-open') && !document.body.classList.contains('is-playing') && !document.querySelector('#death').classList.contains('is-open')`));
+  check('Home keeps the nickname', await host.run(`document.querySelector('#name').value`) === 'Host');
+  check('Home stays in the room', await host.run(`location.search.includes('room=${code}') && !document.querySelector('#room-bar').hidden`));
+  check('Home frees the player slot', (await humansIn(code, 0)) === 0);
+  await host.shot('death-home');
+  await host.run(`document.querySelector('.play').click()`);
+  check('host plays again from the start screen', await host.until(`document.body.classList.contains('is-playing')`) && (await humansIn(code, 1)) === 1);
+
   const guest = await page(844, 390, true);
   await guest.go(`${base}/?lite`);
   await guest.until(`document.querySelectorAll('#private-sliders input').length > 0`);
@@ -330,8 +409,7 @@ async function browser() {
   check('the code form joins the room', await guest.until(`location.search.includes('room=${code}') && document.querySelector('#room-code').textContent === '${code}'`));
   await guest.shot('guest-phone-start');
   await guest.run(`(() => { const i = document.querySelector('#name'); i.value = 'Guest'; document.querySelector('.play').click(); })()`);
-  let humans = 0;
-  for (let i = 0; i < 40 && humans !== 2; i++, await sleep(250)) humans = (await (await api(`/api/rooms/${code}`)).json()).humans;
+  const humans = await humansIn(code, 2);
   check('guest joins the same world', humans === 2, `${humans} players in the room`);
   check('guest plays on a phone', await guest.until(`document.body.classList.contains('is-playing')`));
   await sleep(1500);
