@@ -3,6 +3,7 @@ const LOOKAHEAD = 0.15;
 const TICK_MS = 40;
 const MUSIC_GAIN = 0.2;
 const FADE_TIME_CONSTANT = 0.45;
+// DynamicsCompressorNode adds this much makeup gain at these settings (measured); the trim cancels it.
 const COMP_MAKEUP = 1.51;
 const CLIP_RANGE = 2;
 const CLIP_KNEE = 0.5;

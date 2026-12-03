@@ -14,6 +14,7 @@ const HOST = process.env.HOST || '127.0.0.1';
 const PORT = Number(process.env.PORT || 8787);
 const SEED = Number(process.env.SEED || Math.floor(Math.random() * 1e6));
 const XP_SCALE = Number(process.env.XP_SCALE || 1);
+const TEST_CLASS = process.env.TEST_CLASS;
 
 const MAX_CONNS = 40;
 const MAX_PAYLOAD = 16 * 1024;
@@ -704,6 +705,12 @@ function addPlayer(name, conn, now) {
   };
   place(pl, now);
   players.set(pl.id, pl);
+  if (conn && TEST_CLASS) {
+    pl.level = CLASSES[TEST_CLASS].tier * 10;
+    pl.cls = TEST_CLASS;
+    refreshStats(pl);
+    pl.hp = pl.maxHp;
+  }
   return pl;
 }
 

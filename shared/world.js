@@ -73,7 +73,8 @@ export const CRITTER_KEYS = Object.keys(CRITTERS);
 export const ENRAGE = { speed: 1.35, touch: 1.5, sense: 1.4 };
 
 export const ABILITY = {
-  dash: { time: 0.45, speed: 3.6, ram: 3, cooldown: 3.5 },
+  dash: { time: 0.45, speed: 3.6, ram: 1, cooldown: 3.5 },
+  body: { every: 0.5 },
   turret: { cooldown: 6, life: 40 },
   stealth: { still: 2, reveal: 1.5 },
   ramp: { time: 3 },
@@ -82,7 +83,6 @@ export const ABILITY = {
   split: { count: 3, damage: 0.5, range: 14, angle: 0.5 },
   blast: { damage: 0.4 },
   barrels: { gap: 0.5 },
-  body: { every: 0.5 },
   lob: { speed: 0.8, arc: 0.22 },
   overcharge: { scale: 2 },
 };
@@ -121,15 +121,15 @@ const MULTIPLIED = new Set(['damage', 'fireRate', 'shotSpeed', 'range', 'shotRad
 
 export const CLASSES = {
   sprout: { name: 'Sprout', tier: 0, from: null, desc: 'A plain pea shooter.', mods: {} },
-  longshot: { name: 'Longshot', tier: 1, from: 'sprout', desc: 'Slow, heavy shots that fly far. You see farther.', mods: { damage: 2.2, fireRate: 0.45, shotSpeed: 1.7, range: 2.2, view: 1.35 } },
-  ghost: { name: 'Ghost', tier: 2, from: 'longshot', desc: 'Stand still for 2 seconds and you vanish. Shooting gives you away.', mods: { damage: 2.6, fireRate: 0.4, shotSpeed: 1.8, range: 2.4, view: 1.35, stealth: 1 } },
-  orbiter: { name: 'Orbiter', tier: 2, from: 'longshot', desc: 'Your shots fly a full lap of the planet and pass through 2 targets.', mods: { damage: 1.5, fireRate: 0.5, shotSpeed: 2, view: 1.35, lap: 1, pierce: 2 } },
-  sprayer: { name: 'Sprayer', tier: 1, from: 'sprout', desc: 'A fast, loose stream of small shots.', mods: { damage: 0.55, fireRate: 2.4, range: 0.8, spread: 0.12 } },
-  hedgehog: { name: 'Hedgehog', tier: 2, from: 'sprayer', desc: 'Every volley fires in 8 directions at once.', mods: { damage: 0.6, fireRate: 1.3, range: 0.7, ring: 8 } },
-  gatling: { name: 'Gatling', tier: 2, from: 'sprayer', desc: 'Fire rate climbs while you hold the trigger. You walk slower while firing.', mods: { damage: 0.5, fireRate: 2, range: 0.9, spread: 0.16, ramp: 2.5, fireSlow: 0.6 } },
-  bruiser: { name: 'Bruiser', tier: 1, from: 'sprout', desc: 'Tough and fast. Running into things hurts them.', mods: { maxHp: 1.8, moveSpeed: 1.2, damage: 0.6, range: 0.6, body: 55 } },
-  comet: { name: 'Comet', tier: 2, from: 'bruiser', desc: 'Right mouse or Shift: a blazing dash that rams for triple damage.', mods: { maxHp: 2, moveSpeed: 1.3, damage: 0.5, range: 0.5, body: 70, dash: 1 } },
-  pogo: { name: 'Pogo', tier: 2, from: 'bruiser', desc: 'Leap sky-high. Shots pass under you and your landing shakes the ground.', mods: { maxHp: 1.9, moveSpeed: 1.15, damage: 0.6, range: 0.6, jump: 2.4, body: 40, stomp: 110 } },
+  longshot: { name: 'Longshot', tier: 1, from: 'sprout', desc: 'Slow, heavy shots that fly far. You see farther.', mods: { damage: 2.4, fireRate: 0.3, shotSpeed: 1.7, range: 2.2, view: 1.35 } },
+  ghost: { name: 'Ghost', tier: 2, from: 'longshot', desc: 'Stand still for 2 seconds and you vanish. Shooting gives you away.', mods: { damage: 2.8, fireRate: 0.28, shotSpeed: 1.8, range: 2.4, view: 1.35, stealth: 1 } },
+  orbiter: { name: 'Orbiter', tier: 2, from: 'longshot', desc: 'Your shots fly a full lap of the planet and pass through 2 targets.', mods: { damage: 1.5, fireRate: 0.35, shotSpeed: 2, view: 1.35, lap: 1, pierce: 2 } },
+  sprayer: { name: 'Sprayer', tier: 1, from: 'sprout', desc: 'A fast, loose stream of small shots.', mods: { damage: 0.3, fireRate: 2.4, range: 0.8, spread: 0.12 } },
+  hedgehog: { name: 'Hedgehog', tier: 2, from: 'sprayer', desc: 'Every volley fires in 8 directions at once.', mods: { damage: 0.34, fireRate: 1.3, range: 0.7, ring: 8 } },
+  gatling: { name: 'Gatling', tier: 2, from: 'sprayer', desc: 'Fire rate climbs while you hold the trigger. You walk slower while firing.', mods: { damage: 0.26, fireRate: 2, range: 0.9, spread: 0.16, ramp: 2.5, fireSlow: 0.6 } },
+  bruiser: { name: 'Bruiser', tier: 1, from: 'sprout', desc: 'Tough and fast, with a short gun. Jump on things: your landing hits everything nearby.', mods: { maxHp: 1.8, moveSpeed: 1.2, damage: 0.6, range: 0.6, jump: 1.3, stomp: 90 } },
+  comet: { name: 'Comet', tier: 2, from: 'bruiser', desc: 'Right mouse or Shift: a blazing dash that ends in a shockwave.', mods: { maxHp: 2, moveSpeed: 1.3, damage: 0.5, range: 0.5, jump: 1.3, stomp: 130, dash: 1 } },
+  pogo: { name: 'Pogo', tier: 2, from: 'bruiser', desc: 'Leap sky-high. Shots pass under you and your landing shakes the ground.', mods: { maxHp: 1.9, moveSpeed: 1.15, damage: 0.6, range: 0.6, jump: 2.4, stomp: 180 } },
   keeper: { name: 'Keeper', tier: 1, from: 'sprout', desc: 'Three fireflies circle you and shoot the nearest enemy on their own.', mods: { damage: 0.85, drones: 3 } },
   shepherd: { name: 'Shepherd', tier: 2, from: 'keeper', desc: 'Critters you knock out get back up and fight for you, up to 6.', mods: { damage: 0.9, drones: 3, raise: 6 } },
   gardener: { name: 'Gardener', tier: 2, from: 'keeper', desc: 'Right mouse or Shift: plant a turret sprout, up to 3.', mods: { damage: 0.85, drones: 4, turrets: 3 } },
@@ -154,7 +154,6 @@ export const CARDS = [
   { id: 'sling', name: 'Slingshot', rarity: 0, max: 4, base: 0.12, step: 0.02, text: (v) => `+${pct(v)} shot speed`, apply: (s, v) => { s.shotSpeed *= 1 + v; } },
   { id: 'reach', name: 'Long Reach', rarity: 0, max: 4, base: 0.12, step: 0.02, text: (v) => `+${pct(v)} range`, apply: (s, v) => { s.range *= 1 + v; } },
   { id: 'wind', name: 'Second Wind', rarity: 0, max: 4, base: 0.5, step: 0.1, text: (v) => `Healing starts ${v.toFixed(1)} s sooner`, apply: (s, v) => { s.regenDelay -= v; } },
-  { id: 'thorns', name: 'Thorns', rarity: 0, max: 4, base: 25, step: 5, text: (v) => `Bumping into you hurts: +${v} contact damage`, apply: (s, v) => { s.body += v; } },
   { id: 'big', name: 'Big Shot', rarity: 1, max: 2, base: 0.3, step: 0.1, text: (v) => `Shots ${pct(v)} bigger`, apply: (s, v) => { s.shotRadius *= 1 + v; } },
   { id: 'twin', name: 'Twin Barrels', rarity: 1, max: 1, base: 0, step: 0, text: () => 'Fire 2 shots side by side, each 40% weaker', apply: (s) => { s.barrels += 1; s.damage *= 0.6; } },
   { id: 'rear', name: 'Rear Guard', rarity: 1, max: 1, base: 0, step: 0, text: () => 'Also fire a shot backward', apply: (s) => { s.rear = 1; } },
