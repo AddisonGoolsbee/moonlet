@@ -1075,6 +1075,8 @@ export class Avatar {
     this.wet = 0;
     this.deep = 0;
     this.hurt = 0;
+    this.heat = 0;
+    this.glowing = false;
     this.blink = 0;
     this.blinkIn = 2;
     this.s = Object.fromEntries(SPRINGS.map((key) => [key, { x: 0, v: 0 }]));
@@ -1387,6 +1389,10 @@ export class Avatar {
     this.joy = 0;
   }
 
+  setHeat(heat) {
+    this.heat = heat;
+  }
+
   flash() {
     this.hurt = 1;
     this.s.wobble.v += 14 * (Math.random() < 0.5 ? -1 : 1);
@@ -1631,14 +1637,14 @@ export class Avatar {
 
     if (this.bubble.visible) this.bubble.scale.setScalar(1 + Math.sin(t * 3) * 0.03);
 
-    if (this.hurt > 0) {
+    const glowing = this.hurt > 0 || this.heat > 0 || this.store > 0;
+    if (glowing || this.glowing) {
       this.hurt = Math.max(0, this.hurt - dt * 2.5);
       const white = Math.max(0, (this.hurt - 0.7) / 0.3);
-      for (const material of this.toon) material.emissive.setRGB(Math.min(1, this.hurt * 1.1), white * 0.9, white * 0.9);
-    } else if (this.store > 0 || this.glowing) {
-      this.glowing = this.store > 0;
-      for (const material of this.toon) material.emissive.copy(STORE_GLOW).multiplyScalar(this.store * (0.4 + 0.2 * pulse));
+      if (this.hurt > 0 || this.heat > 0) for (const material of this.toon) material.emissive.setRGB(Math.min(1, this.hurt * 1.1 + this.heat), white * 0.9 + this.heat * 0.1, white * 0.9);
+      else for (const material of this.toon) material.emissive.copy(STORE_GLOW).multiplyScalar(this.store * (0.4 + 0.2 * pulse));
     }
+    this.glowing = glowing;
   }
 
   dispose() {

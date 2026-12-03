@@ -23,7 +23,10 @@ document.body.classList.toggle('is-touch', coarse);
 const canvas = document.getElementById('game');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(lite ? Math.min(window.devicePixelRatio, coarse ? 1.5 : 1) : Math.min(window.devicePixelRatio, 2));
+THREE.ShaderChunk.fog_vertex = '#ifdef USE_FOG\n\tvFogDepth = length( mvPosition.xyz );\n#endif';
+const FOG_OFF = [1500, 2000];
 const scene = new THREE.Scene();
+scene.fog = new THREE.Fog('#c6d0da', ...FOG_OFF);
 const camera = new THREE.PerspectiveCamera(58, 1, 0.3, 2000);
 
 const target = new THREE.WebGLRenderTarget(1, 1, { samples: lite ? 0 : 4, type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(1, 1) });
@@ -39,11 +42,15 @@ const post = new THREE.ShaderMaterial({
     uFar: { value: camera.far },
     uOutline: { value: new THREE.Color('#1a2138') },
     uSat: { value: 1.3 },
+    uRay: { value: new THREE.Vector2() },
+    uFogNear: { value: FOG_OFF[0] },
+    uFogFar: { value: FOG_OFF[1] },
   },
   vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
   fragmentShader: `
     uniform sampler2D tColor; uniform sampler2D tDepth; uniform vec2 uTexel; uniform float uThick;
     uniform float uNear; uniform float uFar; uniform vec3 uOutline; uniform float uSat;
+    uniform vec2 uRay; uniform float uFogNear; uniform float uFogFar;
     varying vec2 vUv;
     // Inverse view depth is affine across a flat surface in screen space, so its Laplacian is zero on planes and spikes at silhouettes.
     float inv(vec2 uv) {
@@ -60,6 +67,7 @@ const post = new THREE.ShaderMaterial({
       float nearest = max(c, max(max(l, r), max(u, d)));
       float lap = abs(l + r + u + d - 4.0 * c) / nearest;
       float edge = smoothstep(0.06, 0.16, lap) * (0.4 + 0.6 * smoothstep(0.0015, 0.004, nearest));
+      edge *= 1.0 - smoothstep(uFogNear, uFogFar, length(vec3((vUv * 2.0 - 1.0) * uRay, 1.0)) / nearest);
       gl_FragColor = vec4(mix(col, uOutline, edge * 0.9), 1.0);
       #include <colorspace_fragment>
     }`,
@@ -78,13 +86,16 @@ function resize() {
   camera.updateProjectionMatrix();
   post.uniforms.uTexel.value.set(1 / (w * pr), 1 / (h * pr));
   post.uniforms.uThick.value = pr * 1.4;
+  const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  post.uniforms.uRay.value.set(tan * camera.aspect, tan);
 }
 window.addEventListener('resize', resize);
 resize();
 
 const sunDir = new THREE.Vector3(1, 0.3, 0).normalize();
 const sun = new THREE.DirectionalLight('#fff3dc', 2.6);
-scene.add(sun, new THREE.AmbientLight('#b4c0ff', 1.4));
+const ambient = new THREE.AmbientLight('#b4c0ff', 1.4);
+scene.add(sun, ambient);
 
 const skyGroup = new THREE.Group();
 scene.add(skyGroup);
@@ -94,10 +105,10 @@ const sky = new THREE.Mesh(
     side: THREE.BackSide,
     depthWrite: false,
     depthTest: false,
-    uniforms: { uUp: { value: new THREE.Vector3(0, 1, 0) }, uSun: { value: sunDir }, uDay: { value: 1 }, uTime: { value: 0 } },
+    uniforms: { uUp: { value: new THREE.Vector3(0, 1, 0) }, uSun: { value: sunDir }, uDay: { value: 1 }, uTime: { value: 0 }, uMist: { value: 0 }, uFog: { value: scene.fog.color } },
     vertexShader: `varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `
-      uniform vec3 uUp; uniform vec3 uSun; uniform float uDay; uniform float uTime; varying vec3 vDir;
+      uniform vec3 uUp; uniform vec3 uSun; uniform float uDay; uniform float uTime; uniform float uMist; uniform vec3 uFog; varying vec3 vDir;
       void main() {
         vec3 d = normalize(vDir);
         float k = smoothstep(-0.15, 0.75, dot(d, uUp));
@@ -110,6 +121,7 @@ const sky = new THREE.Mesh(
         vec3 col = mix(mix(night, day, uDay), dusk, (1.0 - abs(uDay * 2.0 - 1.0)) * 0.45);
         float s = max(dot(d, uSun), 0.0);
         col += vec3(1.0, 0.85, 0.6) * (pow(s, 700.0) * 4.0 + pow(s, 24.0) * 0.22);
+        col = mix(col, uFog * (1.0 + 0.12 * k + 0.05 * cloud), uMist);
         gl_FragColor = vec4(col, 1.0);
       }`,
   }),
@@ -187,6 +199,65 @@ function updateClouds(dt, now) {
   meteorStreak.position.copy(streak.from).addScaledVector(streak.dir, streak.t * 320);
   meteorStreak.quaternion.setFromUnitVectors(tmpA.set(1, 0, 0), streak.dir);
   meteorStreak.material.opacity = Math.sin(Math.PI * Math.min(1, streak.t));
+}
+
+function softTexture(blobs) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const g = canvas.getContext('2d');
+  for (const [x, y, r, a] of blobs) {
+    const fill = g.createRadialGradient(x, y, 0, x, y, r);
+    fill.addColorStop(0, `rgba(255, 255, 255, ${a})`);
+    fill.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    g.fillStyle = fill;
+    g.fillRect(0, 0, 128, 128);
+  }
+  return new THREE.CanvasTexture(canvas);
+}
+
+const wispTexture = softTexture(Array.from({ length: 9 }, () => {
+  const a = Math.random() * Math.PI * 2, d = Math.random() * 24;
+  return [64 + Math.cos(a) * d, 64 + Math.sin(a) * d, 20 + Math.random() * 18, 0.3];
+}));
+const wind = new THREE.Vector3(0.8, 0.15, -0.6).normalize();
+const wisps = Array.from({ length: lite ? 8 : 14 }, () => {
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: wispTexture, transparent: true, opacity: 0, depthWrite: false }));
+  sprite.visible = false;
+  scene.add(sprite);
+  return { sprite, dir: new THREE.Vector3(), drift: new THREE.Vector3(), speed: 0, lift: 0, size: 0, spin: 0, age: -1 };
+});
+
+function spawnWisp(w) {
+  anyTangent(me.p, tmpB);
+  tmpD.crossVectors(me.p, tmpB);
+  const a = Math.random() * Math.PI * 2, d = (5 + Math.random() * 13) / R;
+  w.dir.copy(me.p).addScaledVector(tmpB, Math.cos(a) * d).addScaledVector(tmpD, Math.sin(a) * d).normalize();
+  w.drift.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(0.8).add(wind);
+  w.speed = 0.6 + Math.random() * 0.8;
+  w.size = 9 + Math.random() * 6;
+  w.lift = w.size * 0.5 + Math.random() * 1.5;
+  w.spin = (Math.random() - 0.5) * 0.12;
+  w.age = 0;
+}
+
+function updateWisps(dt, thick) {
+  const on = thick > 0 && me.playing;
+  for (const w of wisps) {
+    w.sprite.visible = on;
+    if (!on) {
+      w.age = -1;
+      continue;
+    }
+    if (w.age < 0 || w.dir.distanceTo(me.p) * R > 20) spawnWisp(w);
+    w.age += dt;
+    w.dir.addScaledVector(tangentize(tmpA.copy(w.drift), w.dir), (w.speed * dt) / R).normalize();
+    w.sprite.position.copy(w.dir).multiplyScalar(R + ground(w.dir) + w.lift);
+    w.sprite.scale.setScalar(w.size);
+    const m = w.sprite.material;
+    m.rotation += w.spin * dt;
+    m.color.copy(scene.fog.color).multiplyScalar(1.12);
+    m.opacity = 0.55 * thick * Math.min(1, w.age / 2) * (1 - smooth(14, 20, w.dir.distanceTo(me.p) * R)) * smooth(4, 10, camera.position.distanceTo(w.sprite.position));
+  }
 }
 
 const moon = new MoonBoss();
@@ -389,9 +460,19 @@ const swirlMaterial = new THREE.ShaderMaterial({
   transparent: true,
   depthWrite: false,
   side: THREE.DoubleSide,
-  uniforms: { uTime: { value: 0 } },
-  vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fog: true,
+  uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uTime: { value: 0 } }]),
+  vertexShader: `
+    #include <fog_pars_vertex>
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+      gl_Position = projectionMatrix * mvPosition;
+      #include <fog_vertex>
+    }`,
   fragmentShader: `
+    #include <fog_pars_fragment>
     uniform float uTime; varying vec2 vUv;
     void main() {
       vec2 q = vUv - 0.5;
@@ -400,6 +481,7 @@ const swirlMaterial = new THREE.ShaderMaterial({
       vec3 col = mix(vec3(0.05, 0.01, 0.16), mix(vec3(0.42, 0.16, 1.0), vec3(0.35, 0.95, 1.0), arms), smoothstep(0.08, 0.75, r) * arms);
       col += vec3(0.9, 0.8, 1.0) * smoothstep(0.86, 1.0, r) * 0.6;
       gl_FragColor = vec4(col, 1.0 - smoothstep(0.92, 1.0, r));
+      #include <fog_fragment>
     }`,
 });
 const veil = document.createElement('div');
@@ -577,8 +659,8 @@ function updateParticles(dt) {
 }
 
 document.addEventListener('visibilitychange', () => sound.setPaused(document.hidden));
-const play = (name, volume = 1) => {
-  if (volume > 0.03) sound.play(name, { volume: Math.min(1, volume) });
+const play = (name, volume = 1, pitch = 1) => {
+  if (volume > 0.03) sound.play(name, { volume: Math.min(1, volume), pitch });
 };
 const SHOOT = { longshot: 'shootHeavy', harpoon: 'shootHeavy', orbiter: 'shootHeavy', sprayer: 'shootSpray', hedgehog: 'shootSpray', gatling: 'shootSpray', lobber: 'shootLob', gloop: 'shootLob', bertha: 'boulder' };
 const BREAK = { pine: 'breakTree', oak: 'breakTree', palm: 'breakTree', bush: 'breakBush', boom: 'breakBush', crystal: 'breakCrystal', mega: 'breakCrystal' };
@@ -1071,6 +1153,7 @@ function updateMoon(dt, now) {
 
 let podId = 0;
 const ringGeo = new THREE.RingGeometry(0.86, 1, 48);
+const ballGeo = new THREE.IcosahedronGeometry(1, 2);
 const discGeo = new THREE.CircleGeometry(1, 40);
 
 function addMeteor(m) {
@@ -1250,6 +1333,8 @@ makeGuide('boss', '#ff7a6a', '☾');
 makeGuide('ship', '#fff1d0', '▲');
 makeGuide('gold', '#ffe066', '★');
 makeGuide('hill', '#6dff9a', '⚑');
+makeGuide('blackhole', '#a26bff', '◉');
+makeGuide('giant', '#ff4d6d', '◆');
 
 function guide(kind, dir, show) {
   const g = guides[kind], on = show && me.playing && !me.dead;
@@ -1275,6 +1360,128 @@ const beam = new THREE.Mesh(
 );
 beam.visible = false;
 scene.add(beam);
+
+const holeDisk = new THREE.ShaderMaterial({
+  transparent: true,
+  depthWrite: false,
+  side: THREE.DoubleSide,
+  blending: THREE.AdditiveBlending,
+  uniforms: { uTime: { value: 0 } },
+  vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `
+    uniform float uTime; varying vec2 vUv;
+    void main() {
+      vec2 q = vUv - 0.5;
+      float r = length(q) * 2.0, a = atan(q.y, q.x);
+      float arms = 0.5 + 0.5 * sin(a * 3.0 - r * 16.0 + uTime * 7.0);
+      vec3 col = mix(vec3(1.0, 0.62, 0.22), vec3(0.55, 0.22, 1.0), smoothstep(0.3, 0.9, r));
+      float body = smoothstep(0.24, 0.34, r) * (1.0 - smoothstep(0.7, 1.0, r));
+      gl_FragColor = vec4(col * (0.7 + arms), body * (0.35 + 0.65 * arms));
+    }`,
+});
+const MOTES = 220;
+const MOTE_COLORS = ['#a26bff', '#ff9a3d', '#ffe2b0', '#7a3cff'];
+const hole = { dir: new THREE.Vector3(), group: null, disk: null, rim: null, floor: null, edge: null, motes: null, seeds: [] };
+
+function buildHole() {
+  hole.group = new THREE.Group();
+  hole.group.add(new THREE.Mesh(new THREE.SphereGeometry(1.6, 28, 18), new THREE.MeshBasicMaterial({ color: '#000000' })));
+  hole.group.add(new THREE.Mesh(new THREE.SphereGeometry(2.4, 28, 18), new THREE.MeshBasicMaterial({ color: '#7a3cff', transparent: true, opacity: 0.4, depthWrite: false, side: THREE.BackSide, blending: THREE.AdditiveBlending })));
+  hole.disk = new THREE.Mesh(discGeo, holeDisk);
+  hole.group.add(hole.disk);
+  const pos = new Float32Array(MOTES * 3), col = new Float32Array(MOTES * 3);
+  for (let i = 0; i < MOTES; i++) {
+    hole.seeds.push({ a: Math.random() * Math.PI * 2, r: 2 + Math.random() * 26, y: (Math.random() - 0.3) * 6 });
+    tmpColor.set(MOTE_COLORS[i % MOTE_COLORS.length]).toArray(col, i * 3);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  hole.motes = new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.5, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  hole.motes.frustumCulled = false;
+  hole.group.add(hole.motes);
+  hole.rim = new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 48), new THREE.MeshBasicMaterial({ color: '#ffc27a', transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+  hole.floor = new THREE.Mesh(discGeo, new THREE.MeshBasicMaterial({ color: '#12051f', transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide }));
+  hole.edge = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: '#ff8a3d', transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+  scene.add(hole.group, hole.rim, hole.floor, hole.edge);
+}
+
+function startBlackhole(p) {
+  if (!hole.group) buildHole();
+  hole.dir.set(p[0], p[1], p[2]).normalize();
+  const floor = R + ground(hole.dir);
+  hole.group.position.copy(hole.dir).multiplyScalar(floor + 3.4);
+  hole.group.quaternion.setFromUnitVectors(Y_AXIS, hole.dir);
+  for (const mesh of [hole.floor, hole.edge]) {
+    mesh.position.copy(hole.dir).multiplyScalar(floor + 0.2);
+    mesh.quaternion.setFromUnitVectors(tmpA.set(0, 0, 1), hole.dir);
+  }
+  ringEffect(hole.dir, floor + 0.3, 1, 26, 1.2, '#a26bff', false);
+  me.shake = Math.max(me.shake, nearness(hole.dir) * 2);
+}
+
+function endBlackhole() {
+  if (!hole.group) return;
+  tmpB.copy(hole.dir);
+  burst(hole.group.position, tmpB, '#ffffff', 40, 14, 1.8);
+  burst(hole.group.position, tmpB, '#a26bff', 50, 10, 1.6);
+  ringEffect(hole.dir, R + ground(hole.dir) + 0.3, 1, 18, 0.6, '#ffc27a', false);
+  play('warpOut', Math.max(0.4, nearness(hole.dir)));
+  me.shake = Math.max(me.shake, nearness(hole.dir) * 3);
+}
+
+function holeStrength() {
+  const cfg = EVENTS.blackhole, left = (timed.get('blackhole').until - serverNow()) / 1000;
+  return clamp(Math.min(cfg.duration - left, left) / cfg.grow, 0, 1);
+}
+
+function updateBlackhole(dt, now) {
+  const on = eventOn('blackhole');
+  guide('blackhole', hole.dir, on);
+  if (!hole.group) return;
+  for (const mesh of [hole.group, hole.rim, hole.floor, hole.edge]) mesh.visible = on;
+  if (!on) return;
+  const cfg = EVENTS.blackhole, k = holeStrength(), left = (timed.get('blackhole').until - serverNow()) / 1000;
+  const s = left > cfg.duration / 2 ? 1 + 3.4 * Math.pow(k - 1, 3) + 2.4 * Math.pow(k - 1, 2) : k * k;
+  const t = now / 1000;
+  holeDisk.uniforms.uTime.value = t;
+  hole.group.scale.setScalar(Math.max(0.001, s));
+  hole.disk.scale.setScalar(7.5);
+  hole.disk.rotation.set(-Math.PI / 2 + 0.25, 0, t * 1.4);
+  hole.rim.position.copy(hole.group.position);
+  hole.rim.quaternion.copy(camera.quaternion);
+  hole.rim.scale.setScalar(Math.max(0.001, s * (1.9 + 0.08 * Math.sin(t * 9))));
+  hole.floor.scale.setScalar(Math.max(0.001, cfg.core * s));
+  hole.edge.scale.setScalar(Math.max(0.001, cfg.core * s));
+  hole.edge.material.opacity = 0.55 + 0.35 * Math.sin(t * 8);
+  const pos = hole.motes.geometry.attributes.position;
+  hole.seeds.forEach((m, i) => {
+    m.r -= dt * (1.2 + 26 / (m.r + 1));
+    m.a += dt * (0.5 + 14 / (m.r + 0.5));
+    m.y -= m.y * Math.min(1, dt * 1.2);
+    if (m.r < 1.7) Object.assign(m, { a: Math.random() * Math.PI * 2, r: 8 + Math.random() * 20, y: (Math.random() - 0.3) * 6 });
+    pos.setXYZ(i, Math.cos(m.a) * m.r, m.y, Math.sin(m.a) * m.r);
+  });
+  pos.needsUpdate = true;
+  if (me.playing && !me.dead) me.shake = Math.max(me.shake, clamp(1 - (me.p.distanceTo(hole.dir) * R) / cfg.shake, 0, 1) * 0.7 * k);
+}
+
+const giantMark = { id: 0, ring: null };
+
+function updateGiant(now) {
+  const a = giantMark.id && eventOn('giant') ? avatars.get(giantMark.id) : null;
+  const show = Boolean(a && !a.dead && !a.pilot);
+  guide('giant', show ? a.p : me.p, show && a.id !== me.id);
+  if (!giantMark.ring) {
+    giantMark.ring = new THREE.Mesh(new THREE.RingGeometry(0.72, 1, 48), new THREE.MeshBasicMaterial({ color: '#ff4d6d', transparent: true, opacity: 0.75, depthWrite: false, side: THREE.DoubleSide }));
+    scene.add(giantMark.ring);
+  }
+  giantMark.ring.visible = show;
+  if (!show) return;
+  giantMark.ring.position.copy(a.p).multiplyScalar(R + a.base + 0.25);
+  giantMark.ring.quaternion.setFromUnitVectors(tmpA.set(0, 0, 1), a.p);
+  giantMark.ring.scale.setScalar(a.shown * 1.5 * (1 + 0.12 * Math.sin(now / 150)));
+}
 
 const AIM_SEGMENTS = 22;
 const aimGeo = new THREE.BufferGeometry();
@@ -1428,7 +1635,12 @@ const handlers = {
     applyBoss(m.boss);
     for (const z of m.zones) addZone(z);
     m.geysers.forEach((until, i) => { places.geysers[i].until = until; });
-    if (m.ev) setTimed(m.ev.k, m.ev.name, m.ev.until);
+    if (m.ev) {
+      setTimed(m.ev.k, m.ev.name, m.ev.until);
+      if (m.ev.k === 'blackhole') startBlackhole(m.ev.p);
+      if (m.ev.k === 'giant') giantMark.id = m.ev.id;
+      if (m.ev.k === 'potato') handlers.potato({ t: 'potato', id: m.ev.id, name: m.ev.name });
+    }
     const auto = params.get('name');
     if (auto) send({ t: 'join', name: auto });
   },
@@ -1555,7 +1767,7 @@ const handlers = {
     const c = critters.get(m.id);
     if (!c) return;
     if (m.by) {
-      burst(tmpA.copy(c.p).multiplyScalar(R + ground(c.p) + 0.8), c.p, CRITTER_COLOR[c.key], c.key === 'golem' ? 26 : 12, 6, c.key === 'golem' ? 1.6 : 1);
+      burst(tmpA.copy(c.p).multiplyScalar(R + ground(c.p) + 0.8), c.p, m.by < 0 ? '#a26bff' : CRITTER_COLOR[c.key], c.key === 'golem' ? 26 : 12, 6, c.key === 'golem' ? 1.6 : 1);
       play(c.key === 'blob' ? 'blobSquish' : 'critterDie', nearness(c.p));
       c.dying = 0.01;
       return;
@@ -1599,12 +1811,11 @@ const handlers = {
   },
   pop(m) {
     const dir = tmpB.set(m.p[0], m.p[1], m.p[2]).normalize();
-    const at = tmpA.copy(dir).multiplyScalar(R + ground(dir) + 0.6);
     if (m.big) {
-      ringEffect(dir, R + ground(dir) + 0.3, 0.6, m.r * 1.4, 0.6, '#ff6a2b', false);
-      burst(at, dir, '#ffffff', 30, 12, 1.6);
-      me.shake = Math.max(me.shake, nearness(dir) * 2);
+      potatoBlast(dir.clone(), m.r);
+      return;
     }
+    const at = tmpA.copy(dir).multiplyScalar(R + ground(dir) + 0.6);
     burst(at, dir, '#ff6a2b', 26, 9, 1.3);
     burst(at, dir, '#ffd34a', 14, 6, 1);
     burst(at, dir, '#3b3446', 10, 5, 1.1);
@@ -1637,6 +1848,14 @@ const handlers = {
     play('stomp', v);
     me.shake = Math.max(me.shake, v * 1.6);
   },
+  thud(m) {
+    tmpB.set(m.p[0], m.p[1], m.p[2]).normalize();
+    ringEffect(tmpB, R + ground(tmpB) + 0.35, 1, 9, 0.6, '#ffb0a0', false);
+    burst(tmpA.copy(tmpB).multiplyScalar(R + ground(tmpB) + 0.3), tmpB, '#c9b784', 26, 8, 1.6);
+    const v = nearness(tmpB);
+    play('stomp', v);
+    me.shake = Math.max(me.shake, v * 3);
+  },
   act(m) {
     me.abilityAt = performance.now() + m.cd * 1000;
   },
@@ -1644,6 +1863,16 @@ const handlers = {
     potato.id = m.id;
     if (timed.has('potato') && m.name) timed.get('potato').name = m.name;
     if (!m.id) return;
+    const holder = avatars.get(m.id);
+    if (holder) {
+      const thrower = m.from && avatars.get(m.from);
+      potato.drop = !thrower;
+      if (thrower) potato.start.copy(thrower.av.group.position).addScaledVector(thrower.p, 3.2 * thrower.size);
+      else potato.start.copy(holder.av.group.position).addScaledVector(holder.p, 18);
+      potato.tossAt = performance.now();
+      potato.caught = false;
+      play('potatoToss', m.id === me.id || m.from === me.id ? 0.9 : nearness(holder.p));
+    }
     if (m.id === me.id) banner('You have the hot potato', 'Shoot someone to pass it before it blows', 'swarm');
     else if (m.from === me.id) hud.toast(`Passed the hot potato to ${m.name}`);
     else if (!m.from) banner('Hot potato', `${m.name} has it. Run, or take it and pass it on.`, 'swarm');
@@ -1703,6 +1932,24 @@ const handlers = {
     } else if (m.k === 'potato') {
       setTimed('potato', m.name, until);
       play('bountyStart');
+    } else if (m.k === 'blackhole') {
+      setTimed('blackhole', '', until);
+      startBlackhole(m.p);
+      banner('Black hole', 'Run against the pull. The core tears you apart.', 'blackhole');
+      play('moonWake');
+    } else if (m.k === 'giant' && m.id) {
+      setTimed('giant', m.name, until);
+      giantMark.id = m.id;
+      if (m.id === me.id) banner('You are the giant', `Double damage, triple health. Survive ${EVENTS.giant.duration} seconds.`, 'giant');
+      else banner(`${m.name} is a giant`, 'Bring them down for a huge payout', 'giant');
+      play('bountyStart');
+    } else if (m.k === 'giantdown') {
+      giantMark.id = 0;
+      banner('The giant fell', m.topName && m.topName !== m.byName ? `${m.byName} landed the knockout. ${m.topName} hit hardest.` : `${m.byName} brought down ${m.name}`, 'good');
+      play('moonDown');
+    } else if (m.k === 'giantkept') {
+      giantMark.id = 0;
+      banner(`${m.name} survived`, 'The giant shrinks back down, a lot richer', 'reign');
     } else if (m.k === 'eclipse') {
       setTimed('eclipse', '', until);
       banner('Eclipse', 'Everything is enraged. Experience is doubled.', 'eclipse');
@@ -1766,6 +2013,8 @@ const handlers = {
     } else if (m.k === 'end') {
       timed.delete(m.what);
       if (m.what === 'hill') endHill();
+      if (m.what === 'blackhole') endBlackhole();
+      if (m.what === 'giant') giantMark.id = 0;
     } else if (m.k === 'meteor') {
       banner('Meteor shower', 'Stay out of the red rings. A big one is coming.', 'meteor');
       play('meteorWarn');
@@ -1986,7 +2235,7 @@ window.addEventListener('mousemove', (e) => {
 });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
-const moveDir = new THREE.Vector3(), rightDir = new THREE.Vector3(), nextP = new THREE.Vector3();
+const moveDir = new THREE.Vector3(), rightDir = new THREE.Vector3(), nextP = new THREE.Vector3(), pullDir = new THREE.Vector3();
 
 function stepTo(dir, ang) {
   nextP.copy(me.p).multiplyScalar(Math.cos(ang)).addScaledVector(dir, Math.sin(ang)).normalize();
@@ -2110,16 +2359,16 @@ function updateMe(dt, now) {
     } else if (me.y < 0) me.y = 0;
     const iz = dashing ? 1 : clamp((keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0) + touch.z, -1, 1);
     const ix = dashing ? 0 : clamp((keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0) + touch.x, -1, 1);
-    let speed = 0;
+    const slow = now < me.slowUntil ? 1 - me.slowBy : 1;
+    const stride = (me.diving ? SWIM.diveSpeed : me.swimming ? SWIM.speed : 1) * (now - me.lastFire < 300 ? 1 - (1 - me.stats.fireSlow) * (me.stats.ramp ? me.heat : 1) : 1);
+    const rush = (me.charge >= 1 ? 1 + ABILITY.charge.run : 1) * (adrenaline() ? ABILITY.adrenaline.run : 1);
+    const run = me.stats.moveSpeed * paceOf((avatars.get(me.id)?.size ?? 1) / (eventOn('tiny') ? EVENTS.tiny.scale : 1) / (eventOn('giant') && giantMark.id === me.id ? EVENTS.giant.scale : 1)) * rush;
     if (ix || iz) {
       rightDir.crossVectors(me.c, me.p);
       moveDir.copy(me.c).multiplyScalar(iz).addScaledVector(rightDir, ix).normalize();
-      const pace = (now < me.slowUntil ? 1 - me.slowBy : 1) * (moonPilot() ? ASCEND.speed : me.pilot ? EVENTS.ship.speed : dashing ? ABILITY.dash.speed
-        : (me.diving ? SWIM.diveSpeed : me.swimming ? SWIM.speed : 1) * (now - me.lastFire < 300 ? 1 - (1 - me.stats.fireSlow) * (me.stats.ramp ? me.heat : 1) : 1));
+      const pace = slow * (moonPilot() ? ASCEND.speed : me.pilot ? EVENTS.ship.speed : dashing ? ABILITY.dash.speed : stride);
       me.pace = pace;
-      const rush = (me.charge >= 1 ? 1 + ABILITY.charge.run : 1) * (adrenaline() ? ABILITY.adrenaline.run : 1);
-      speed = me.stats.moveSpeed * paceOf((avatars.get(me.id)?.size ?? 1) / (eventOn('tiny') ? EVENTS.tiny.scale : 1)) * pace * rush;
-      stepTo(moveDir, (speed * dt) / R);
+      stepTo(moveDir, (run * pace * dt) / R);
       me.moving = true;
     }
     if (me.push) {
@@ -2127,6 +2376,10 @@ function updateMe(dt, now) {
       me.push.left -= step;
       stepTo(tangentize(me.push.d, me.p), step / R);
       if (me.push.left <= 0) me.push = null;
+    }
+    if (eventOn('blackhole') && !me.pilot) {
+      const gap = me.p.distanceTo(hole.dir) * R;
+      stepTo(tangentize(pullDir.copy(hole.dir), me.p), Math.min(gap, run * slow * stride * EVENTS.blackhole.pull * holeStrength() * dt) / R);
     }
     tangentize(me.c, me.p);
     me.f.lerp(me.c, 1 - Math.exp(-18 * dt));
@@ -2292,7 +2545,7 @@ const focus = new THREE.Vector3(), camPos = new THREE.Vector3();
 let attract = 0;
 
 function clearDistance() {
-  let limit = me.dist * (moonPilot() ? 2.2 : me.pilot ? 2.4 : me.stats.view) * (eventOn('tiny') ? EVENTS.tiny.camera : 1);
+  let limit = me.dist * (moonPilot() ? 2.2 : me.pilot ? 2.4 : me.stats.view) * (eventOn('tiny') ? EVENTS.tiny.camera : 1) * (eventOn('giant') && giantMark.id === me.id ? EVENTS.giant.camera : 1);
   const cp = Math.cos(me.pitch);
   if (me.pilot) return limit;
   rightDir.crossVectors(me.c, me.p);
@@ -2331,21 +2584,34 @@ function updateCamera(dt) {
   camera.lookAt(focus);
 }
 
-function updateSky() {
+const FOG_DAY = new THREE.Color('#c6d0da'), FOG_NIGHT = new THREE.Color('#8e9bad');
+let mist = 0;
+
+function updateSky(dt) {
   const t = Date.now() / 1000;
   const a = t * ((Math.PI * 2) / 360);
   sunDir.set(Math.cos(a), 0.3, Math.sin(a)).normalize();
   sun.position.copy(sunDir).multiplyScalar(200);
   tmpA.copy(camera.position).normalize();
-  const dark = eventOn('eclipse') || eventOn('fog');
-  sun.intensity += ((dark ? 0.7 : 2.6) - sun.intensity) * 0.05;
+  mist = clamp(mist + (eventOn('fog') ? dt : -dt) / 2, 0, 1);
+  const thick = smooth(0, 1, mist), dark = eventOn('eclipse');
+  sun.intensity += ((dark ? 0.7 : 2.6 - 1.3 * thick) - sun.intensity) * 0.05;
+  ambient.intensity = 1.4 + 0.7 * thick;
   const day = dark ? 0 : smooth(-0.3, 0.3, (me.playing ? me.p : tmpA).dot(sunDir));
   sky.material.uniforms.uUp.value.copy(me.playing ? me.p : tmpA);
   sky.material.uniforms.uDay.value += (day - sky.material.uniforms.uDay.value) * 0.08;
   sky.material.uniforms.uTime.value = t;
+  sky.material.uniforms.uMist.value = thick;
+  scene.fog.color.lerpColors(FOG_NIGHT, FOG_DAY, sky.material.uniforms.uDay.value);
+  const reach = me.playing ? camera.position.distanceTo(focus) : camera.position.length() - R;
+  scene.fog.near = FOG_OFF[0] ** (1 - thick) * (reach + 2) ** thick;
+  scene.fog.far = FOG_OFF[1] ** (1 - thick) * (reach + 13) ** thick;
+  post.uniforms.uFogNear.value = scene.fog.near;
+  post.uniforms.uFogFar.value = scene.fog.far;
   giant.rotation.y = t * 0.01;
-  stars.material.opacity = 1 - day;
+  stars.material.opacity = (1 - day) * (1 - thick);
   skyGroup.position.copy(camera.position);
+  updateWisps(dt, thick);
 }
 
 let lastSend = 0;
@@ -2362,41 +2628,112 @@ function abilityState(now) {
   return { label: me.playing && !me.dead ? label : null, ready: clamp(1 - (me.abilityAt - now) / span, 0, 1) };
 }
 
-const pips = document.getElementById('pips'), pipJump = document.getElementById('pip-jump'), fog = document.getElementById('fog');
-const potato = { id: 0, mesh: null };
+const pips = document.getElementById('pips'), pipJump = document.getElementById('pip-jump'), pipJumpFill = document.getElementById('pip-jump-fill');
+const potato = { id: 0, mesh: null, halo: null, heated: null, pos: new THREE.Vector3(), start: new THREE.Vector3(), tossAt: -Infinity, drop: false, caught: true, beat: 0, spark: 0, count: 0 };
+const potatoCount = document.getElementById('potato-count'), potatoHeat = document.getElementById('potato-heat');
+const FUSE = new THREE.Vector3(0.11, 1.34, 0), SPARKS = ['#ffd34a', '#ff6a2b', '#fff6c4'];
 
-function updatePotato(now) {
+function updatePotato(dt, now) {
   if (!potato.mesh) {
     potato.mesh = new THREE.Mesh(buildCritterGeometries().popper, propMaterial);
-    scene.add(potato.mesh);
+    potato.halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTexture([[64, 64, 64, 1]]), color: '#ff3b2e', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    scene.add(potato.mesh, potato.halo);
   }
   const holder = potato.id && avatars.get(potato.id);
-  potato.mesh.visible = Boolean(holder && !holder.dead && eventOn('potato'));
-  if (!potato.mesh.visible) return;
-  const left = (timed.get('potato').until - serverNow()) / 1000;
-  potato.mesh.position.copy(holder.av.group.position).addScaledVector(holder.p, 3.2 * holder.size);
+  const on = Boolean(holder && !holder.dead && eventOn('potato')), mine = on && potato.id === me.id;
+  potato.mesh.visible = potato.halo.visible = on;
+  if (potato.heated && potato.heated !== holder) potato.heated.av.setHeat(0);
+  potato.heated = on ? holder : null;
+  potatoHeat.style.opacity = '0';
+  potatoCount.style.display = 'none';
+  if (!on) {
+    potato.count = 0;
+    return;
+  }
+  const left = (timed.get('potato').until - serverNow()) / 1000, u = clamp(1 - left / EVENTS.potato.duration, 0, 1);
+  const before = potato.beat;
+  potato.beat += dt * (1 + 7 * u * u * u);
+  const pulse = Math.exp(-(potato.beat % 1) * 5), loud = mine ? 0.8 : nearness(holder.p) * 0.6;
+  if (Math.floor(potato.beat) > Math.floor(before)) play('potatoTick', loud, 1 + u * 0.5);
+
+  tmpC.copy(holder.av.group.position).addScaledVector(holder.p, 3.2 * holder.size);
+  const k = Math.max(0, now - potato.tossAt) / (potato.drop ? 600 : 350);
+  if (k < 1) potato.pos.lerpVectors(potato.start, tmpC, potato.drop ? k * k : k).addScaledVector(holder.p, potato.drop ? 0 : 4 * k * (1 - k) * (1.5 + potato.start.distanceTo(tmpC) * 0.25));
+  else potato.pos.copy(tmpC);
+  if (k >= 1 && !potato.caught) {
+    potato.caught = true;
+    burst(potato.pos, holder.p, '#ff6a2b', 14, 6, 0.9);
+    burst(potato.pos, holder.p, '#ffd34a', 8, 5, 0.7);
+    holder.av.flash();
+  }
+  potato.mesh.position.copy(potato.pos);
   orient(potato.mesh, holder.p, holder.f);
-  potato.mesh.scale.setScalar(1.1 + 0.25 * Math.max(0, Math.sin(now / Math.max(40, left * 28))));
+  if (k < 1) potato.mesh.rotateX(k * Math.PI * 4);
+  potato.mesh.scale.setScalar(1.1 + 0.35 * pulse * (0.3 + 0.7 * u));
+  potato.mesh.updateMatrixWorld();
+  potato.spark += dt * (14 + 40 * u);
+  for (; potato.spark >= 1; potato.spark--) burst(tmpA.copy(FUSE).applyMatrix4(potato.mesh.matrixWorld), holder.p, SPARKS[Math.floor(Math.random() * 3)], 1, 2 + 3 * u, 0.45);
+
+  holder.av.setHeat((0.2 + 0.6 * u) * (0.35 + 0.65 * pulse));
+  potato.halo.position.copy(holder.av.group.position).addScaledVector(holder.p, holder.size);
+  potato.halo.scale.setScalar((3.2 + 1.8 * pulse * (0.4 + u)) * holder.size);
+  potato.halo.material.opacity = (0.2 + 0.4 * u) * (0.4 + 0.6 * pulse);
+  if (mine) potatoHeat.style.opacity = ((0.2 + 0.8 * u * u) * (0.45 + 0.55 * pulse)).toFixed(3);
+
+  const n = left <= 5 ? Math.max(1, Math.ceil(left)) : 0;
+  if (n !== potato.count && n) {
+    potatoCount.textContent = n;
+    potatoCount.dataset.n = n;
+    potatoCount.animate([{ scale: 2.2, opacity: 0.2 }, { scale: 1, opacity: 1 }], { duration: 280, easing: 'cubic-bezier(.34, 1.56, .64, 1)' });
+    play('countdownTick', loud * 1.2, 1 + (5 - n) * 0.12);
+  }
+  potato.count = n;
+  tmpA.copy(holder.av.group.position).addScaledVector(holder.p, 5.2 * holder.size).project(camera);
+  if (!n || tmpA.z > 1) return;
+  potatoCount.style.display = '';
+  potatoCount.style.left = `${(tmpA.x * 0.5 + 0.5) * window.innerWidth}px`;
+  potatoCount.style.top = `${(-tmpA.y * 0.5 + 0.5) * window.innerHeight}px`;
 }
+
+function fireball(pos, to, seconds, color) {
+  const mesh = new THREE.Mesh(ballGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, depthWrite: false }));
+  mesh.position.copy(pos);
+  mesh.scale.setScalar(0.4);
+  scene.add(mesh);
+  rings.push({ mesh, from: 0.4, to, t: 0, seconds, hold: false });
+}
+
+function potatoBlast(dir, r) {
+  const g = R + ground(dir), at = dir.clone().multiplyScalar(g + 1.2);
+  const v = me.playing ? clamp(1 - (me.p.distanceTo(dir) * R) / 45, 0, 1) : 0;
+  fireball(at, r * 0.9, 0.55, '#ffb43a');
+  fireball(at, r * 0.55, 0.3, '#ffffff');
+  ringEffect(dir, g + 0.3, 0.6, r * 2.6, 0.6, '#ff6a2b', false);
+  ringEffect(dir, g + 0.4, 0.4, r * 1.7, 0.4, '#fff2a8', false);
+  ringEffect(dir, g + 0.2, 1, r * 3.4, 1.1, '#3b3446', false);
+  burst(at, dir, '#ffffff', 30, 12, 1.6);
+  burst(at, dir, '#ff6a2b', 50, 16, 1.6);
+  burst(at, dir, '#ffd34a', 30, 11, 1.2);
+  burst(at, dir, '#3b3446', 40, 13, 2.4);
+  burst(at, dir, '#5a5266', 24, 9, 2);
+  me.shake = Math.max(me.shake, 5 * v);
+  play('potatoBlast', Math.max(0.25, v));
+}
+
 const pipAbility = document.getElementById('pip-ability'), pipAbilityLabel = document.getElementById('pip-ability-label');
 let knownAbility = null;
 function updatePips(now) {
   const mine = me.playing && !me.dead ? avatars.get(me.id) : null;
   pips.style.display = mine ? '' : 'none';
-  updatePotato(now);
-  if (!mine) {
-    fog.style.display = 'none';
-    return;
-  }
+  if (!mine) return;
   const [x, y] = screenPoint(tmpA.copy(mine.av.group.position));
-  const foggy = eventOn('fog');
-  fog.style.display = foggy ? '' : 'none';
-  if (foggy) fog.style.background = `radial-gradient(circle at ${x}px ${y - 30}px, transparent 0, transparent ${EVENTS.fog.clear}px, rgba(6, 8, 20, 0.985) ${EVENTS.fog.dark}px)`;
   pips.style.left = `${x}px`;
   pips.style.top = `${y + 14}px`;
-  const cooling = me.y > 0 ? 0 : (now - me.landAt) / (JUMP_COOLDOWN * 1000);
-  pipJump.classList.toggle('is-on', !me.pilot && !me.swimming && cooling < 1);
-  pipJump.style.setProperty('--p', clamp(cooling, 0, 1).toFixed(3));
+  const grounded = me.y === 0 && !me.pilot && !me.swimming, cooling = (now - me.landAt) / (JUMP_COOLDOWN * 1000);
+  const popping = grounded && cooling >= 1 && now - me.landAt - JUMP_COOLDOWN * 1000 < 350;
+  pipJump.classList.toggle('is-on', grounded && (cooling < 1 || popping));
+  pipJump.classList.toggle('is-ready', popping);
+  pipJumpFill.setAttribute('stroke-dasharray', `${(clamp(cooling, 0, 1) * 100).toFixed(1)} 100`);
   const { label, ready } = abilityState(now);
   pipAbility.classList.toggle('is-on', label !== null);
   if (label === null) return;
@@ -2416,7 +2753,7 @@ function updateHud(now) {
   const { label, ready } = abilityState(now);
   hud.setAbility(label, ready);
   sound.setMusic(!me.playing ? 'menu' : boss.state === 1 || boss.state === 2 ? 'boss' : eventOn('ship') ? 'ship' : eventOn('eclipse') ? 'eclipse'
-    : meteors.size > 0 || eventOn('swarm') || eventOn('erupt') || eventOn('flood') || reign.mine ? 'danger' : sky.material.uniforms.uDay.value > 0.5 ? 'day' : 'night');
+    : meteors.size > 0 || eventOn('swarm') || eventOn('erupt') || eventOn('flood') || eventOn('blackhole') || eventOn('giant') || reign.mine ? 'danger' : sky.material.uniforms.uDay.value > 0.5 ? 'day' : 'night');
   const wait = me.stats.regenDelay - (now - me.hurtAt) / 1000;
   const soaking = me.playing && inPlace(places.springs, PLACES.springs.radius);
   hud.setRegen(!me.playing || me.dead || me.hp >= me.maxHp ? null : me.healing || soaking ? 'heal' : 'wait', Math.max(0, wait));
@@ -2424,7 +2761,7 @@ function updateHud(now) {
   const names = {
     swarm: (n) => `Swarm hunting ${n}`, gravity: () => 'Low gravity', eclipse: () => 'Eclipse', bounty: (n) => `Bounty on ${n}`, ship: (n) => `${n} is flying the ship`,
     hill: () => 'Hold the hill', flood: () => 'Flood', rush: () => 'Gold rush', erupt: () => 'Eruption', ascend: (n) => `${n} is the Moon`,
-    tiny: () => 'Shrink ray', shuffle: () => 'Shuffle', fog: () => 'Pea soup', potato: (n) => `Hot potato: ${n}`,
+    tiny: () => 'Shrink ray', shuffle: () => 'Shuffle', fog: () => 'Pea soup', potato: (n) => `Hot potato: ${n}`, blackhole: () => 'Black hole', giant: (n) => `Giant: ${n}`,
   };
   const list = [];
   for (const [k, e] of timed) {
@@ -2444,6 +2781,8 @@ function tick(now) {
   if (!world) return;
   if (me.playing) updateMe(dt, now);
   updateAvatars(dt);
+  updateGiant(now);
+  updateBlackhole(dt, now);
   updateNodes(dt);
   updateCritters(dt);
   dropStaleVolleys(now);
@@ -2459,9 +2798,10 @@ function tick(now) {
   updateMoon(dt, now);
   updateParticles(dt);
   updateCamera(dt);
+  updatePotato(dt, now);
   updateBars();
   updateAim();
-  updateSky();
+  updateSky(dt);
   sendPosition(now);
   renderer.setRenderTarget(target);
   renderer.render(scene, camera);
