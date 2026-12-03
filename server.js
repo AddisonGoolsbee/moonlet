@@ -890,12 +890,13 @@ function kill(victim, source, now) {
   victim.level = Math.min(victim.level, Math.max(1, Math.floor(victim.level * DEATH_LEVEL_KEEP) + victim.stats.keep));
   victim.xp = 0;
   victim.cls = classForLevel(victim.cls, victim.level);
-  victim.cards.length = Math.min(victim.cards.length, victim.level - 1);
+  victim.cards = [];
   victim.offer = null;
-  victim.pending = [];
+  victim.pending = Array(victim.level - 1).fill(false);
   refreshStats(victim);
   setProgress(victim);
   refreshEvo(victim);
+  openOffer(victim);
   broadcast({ t: 'dead', id: victim.id, by: source.id, byName: source.name });
   broadcastRoster();
 }
