@@ -1765,9 +1765,12 @@ const handlers = {
     applyBoss(m.boss);
     for (const z of m.zones) addZone(z);
     m.geysers.forEach((until, i) => { places.geysers[i].until = until; });
+    for (const rock of m.rocks) addMeteor(rock);
+    for (const f of m.flights) setTimed(f.k, f.name, f.until);
     if (m.ev) {
       setTimed(m.ev.k, m.ev.name, m.ev.until);
       if (m.ev.k === 'blackhole') startBlackhole(m.ev.p);
+      if (m.ev.k === 'hill') startHill(m.ev.p);
       if (m.ev.k === 'giant') giantMark.id = m.ev.id;
       if (m.ev.k === 'potato') handlers.potato({ t: 'potato', id: m.ev.id, name: m.ev.name });
     }
@@ -2010,6 +2013,14 @@ const handlers = {
   },
   act(m) {
     me.abilityAt = performance.now() + m.cd * 1000;
+  },
+  pos(m) {
+    if (me.warp || me.dead) return;
+    me.zip = null;
+    me.push = null;
+    me.p.set(m.p[0], m.p[1], m.p[2]).normalize();
+    tangentize(me.f, me.p);
+    tangentize(me.c, me.p);
   },
   potato(m) {
     potato.id = m.id;
