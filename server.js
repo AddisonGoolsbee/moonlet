@@ -2795,6 +2795,7 @@ function endPotato() {
     hurtPlayer(pl, cfg.blast, potato, now);
   }
   holder.protectedUntil = 0;
+  holder.diveOk = false;
   hurtPlayer(holder, holder.maxHp * 10, potato, now);
 }
 
