@@ -734,9 +734,9 @@ rainbowGem.setAttribute('color', new THREE.Float32BufferAttribute(
 
 const SHAPES = {
   gem: rainbowGem,
+  timeDome: new THREE.SphereGeometry(1, 28, 10, 0, Math.PI * 2, 0, HALF),
+  timeRim: new THREE.TorusGeometry(1, 0.012, 4, 64).rotateX(HALF),
   wardDisc: facets(new THREE.SphereGeometry(1.67, 6, 2, 0, Math.PI * 2, 0, 0.5).rotateX(HALF).translate(0, 0, -1.5), 0.45),
-  wardDome: facets(new THREE.SphereGeometry(4, 18, 5, 0, Math.PI * 2, 0, HALF), 0.45),
-  wardRim: facets(new THREE.TorusGeometry(4, 0.09, 5, 40).rotateX(HALF), 1),
   ball: new THREE.SphereGeometry(1, 20, 14),
   tube: new THREE.CylinderGeometry(1, 1, 1, 14).rotateX(HALF),
   flare: new THREE.CylinderGeometry(1, 0.45, 1, 14).rotateX(HALF),
@@ -835,15 +835,18 @@ const GEAR = {
     ],
   }),
   longshot: gear({ muzzle: [0, 0, 1.08], held: [-0.42, 0.14, 0.1], gripR: GRIP, parts: RIFLE }),
-  ghost: gear({
+  skywire: gear({
     muzzle: [0, 0, 1.08],
-    held: [-0.5, 0.14, 0.1],
+    held: [-0.42, 0.14, 0.1],
     gripR: GRIP,
     parts: [
       ...RIFLE,
-      ['body', 'cone', 'cloak', [0, -0.26, -0.02], [0.47, 0.47, 0.8], [-HALF, 0, 0]],
-      ['head', 'ball', 'cloak', [0, 0.05, -0.16], [0.57, 0.57, 0.57]],
-      ['head', 'cone', 'cloak', [0, 0.38, -0.42], [0.2, 0.2, 0.42], [-2.2, 0, 0]],
+      ['held', 'tube', 'dark', [0, -0.11, 0.3], [0.05, 0.05, 0.32]],
+      ['held', 'cone', 'metal', [0, -0.11, 0.5], [0.06, 0.06, 0.12]],
+      ['held', 'cone', 'accent', [0.05, -0.11, 0.47], [0.02, 0.02, 0.08], [0, 0.6, 0]],
+      ['held', 'cone', 'accent', [-0.05, -0.11, 0.47], [0.02, 0.02, 0.08], [0, -0.6, 0]],
+      ['body', 'tube', 'dark', [0, 0.2, -0.32], [0.17, 0.17, 0.16], [0, HALF, 0]],
+      ['body', 'ring', 'wood', [0, 0.2, -0.32], [0.15, 0.15, 0.2], [0, HALF, 0]],
     ],
   }),
   orbiter: gear({
@@ -1001,22 +1004,22 @@ const GEAR = {
       ['head', 'gem', 'rainbow', [0, 0.52, 0.14], [0.11, 0.22, 0.11], [0.3, 0, 0]],
     ],
   }),
-  bulwark: gear({
+  stasis: gear({
     held: [-0.4, 0.14, 0.14],
     muzzle: [0, 0, 0.32],
     gripR: GRIP,
-    guard: [0.5, 0.3, 0.3],
+    guard: [0.5, 0.26, 0.28],
     parts: [
       ...PISTOL,
-      ['guard', 'box', 'metal', [0, 0, 0], [0.62, 1, 0.07]],
-      ['guard', 'tube', 'metal', [0, 0.5, 0], [0.31, 0.31, 0.07]],
-      ['guard', 'box', 'accent', [0, 0.2, 0.04], [0.62, 0.12, 0.02]],
-      ['guard', 'box', 'dark', [0, -0.42, 0.04], [0.62, 0.1, 0.02]],
-      ['guard', 'ball', 'accent', [0, 0.5, 0.04], [0.1, 0.1, 0.03]],
-      ['body', 'box', 'metal', [0, 0.2, -0.38], [0.42, 0.36, 0.06]],
-      ['body', 'ball', 'metal', [0.42, 0.38, 0], [0.2, 0.13, 0.2]],
-      ['body', 'ball', 'metal', [-0.42, 0.38, 0], [0.2, 0.13, 0.2]],
-      ['head', 'box', 'metal', [0, 0.47, -0.04], [0.12, 0.1, 0.52]],
+      ['guard', 'tube', 'glass', [0, 0, 0], [0.32, 0.32, 0.05]],
+      ['guard', 'ring', 'metal', [0, 0, 0], [0.32, 0.32, 0.16]],
+      ['guard', 'box', 'dark', [0, 0.12, 0.04], [0.03, 0.22, 0.02]],
+      ['guard', 'box', 'dark', [0.07, 0, 0.04], [0.16, 0.03, 0.02]],
+      ['body', 'cone', 'glass', [0, 0.36, -0.36], [0.15, 0.15, 0.16], [HALF, 0, 0]],
+      ['body', 'cone', 'glass', [0, 0.04, -0.36], [0.15, 0.15, 0.16], [-HALF, 0, 0]],
+      ['body', 'ball', 'lamp', [0, 0.2, -0.36], [0.05, 0.05, 0.05]],
+      ['body', 'tube', 'metal', [0, 0.37, -0.36], [0.17, 0.17, 0.03], [HALF, 0, 0]],
+      ['body', 'tube', 'metal', [0, 0.03, -0.36], [0.17, 0.17, 0.03], [HALF, 0, 0]],
     ],
   }),
 };
@@ -1026,6 +1029,8 @@ const WAIST = 0.45;
 const ARM_LENGTH = 0.27;
 const ACCENT = '#ff8a2e';
 const WARD = new THREE.Color('#8fe9ff');
+const CHILL = new THREE.Color('#5fc8ff');
+const TIME = new THREE.Color('#a9e4ff');
 const DOWN = new THREE.Vector3(0, -1, 0);
 const TAG_WIDTH = 512;
 const TAG_HEIGHT = 192;
@@ -1066,7 +1071,7 @@ export class Avatar {
     this.flames = [];
     this.name = name;
     this.hp = 1;
-    this.hidden = 0;
+    this.faded = false;
     this.time = 0;
     this.phase = 0;
     this.walk = 0;
@@ -1096,6 +1101,7 @@ export class Avatar {
     this.stars = 0;
     this.charge = 0;
     this.charged = 0;
+    this.chill = 0;
     this.shield = 0;
     this.guardUp = 0;
     this.wardHit = 0;
@@ -1125,7 +1131,6 @@ export class Avatar {
       metal: toon('#5b6685'),
       dark: toon('#2a2f45'),
       wood: toon('#a8713d'),
-      cloak: toon('#4b3f6b'),
       red: toon('#ff5a4f'),
       gold: toon('#ffd23f'),
       accent: toon(ACCENT),
@@ -1211,15 +1216,20 @@ export class Avatar {
     this.bubble.visible = false;
     this.figure.add(this.bubble);
 
+    this.timeMaterial = new THREE.MeshBasicMaterial({ color: TIME, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide });
+    this.timeRim = new THREE.MeshBasicMaterial({ color: TIME, transparent: true, opacity: 0.6, depthWrite: false });
+    this.dome = new THREE.Group();
+    this.timeShell = new THREE.Mesh(SHAPES.timeDome, this.timeMaterial);
+    this.dome.add(this.timeShell, new THREE.Mesh(SHAPES.timeRim, this.timeRim));
+    this.dome.visible = false;
+    this.timeRadius = 0;
+    this.group.add(this.dome);
+
     const ward = { color: WARD, vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide };
     this.wardMaterial = new THREE.MeshBasicMaterial({ ...ward, opacity: 0.4 });
-    this.rimMaterial = new THREE.MeshBasicMaterial({ ...ward, opacity: 0.9 });
     this.disc = new THREE.Mesh(SHAPES.wardDisc, this.wardMaterial);
     this.disc.position.set(0, 0.85, 0.8);
-    this.dome = new THREE.Group();
-    this.domeShell = new THREE.Mesh(SHAPES.wardDome, this.wardMaterial);
-    this.dome.add(this.domeShell, new THREE.Mesh(SHAPES.wardRim, this.rimMaterial));
-    this.figure.add(this.disc, this.dome);
+    this.figure.add(this.disc);
     this.setShield(0);
 
     const canvas = document.createElement('canvas');
@@ -1306,15 +1316,13 @@ export class Avatar {
     this.update(0, { moving: false, recoil: 0, airborne: false, dash: false, swim: false, dive: false });
   }
 
-  setHidden(mode) {
-    if (mode === this.hidden) return;
-    this.hidden = mode;
-    this.figure.visible = mode !== 1;
-    const ghostly = mode === 2;
+  setFaded(on) {
+    if (on === this.faded) return;
+    this.faded = on;
     for (const material of [...this.toon, ...this.flat]) {
-      material.transparent = ghostly;
-      material.opacity = ghostly ? 0.35 : 1;
-      material.depthWrite = !ghostly;
+      material.transparent = on;
+      material.opacity = on ? 0.35 : 1;
+      material.depthWrite = !on;
       material.needsUpdate = true;
     }
   }
@@ -1355,10 +1363,18 @@ export class Avatar {
     this.charge = frac;
   }
 
+  setChill(on) {
+    this.chill = on ? 1 : 0;
+  }
+
+  setStasis(radius) {
+    this.timeRadius = radius;
+    this.dome.visible = radius > 0;
+  }
+
   setShield(mode) {
     this.shield = mode;
-    this.disc.visible = mode === 1;
-    this.dome.visible = mode === 2;
+    this.disc.visible = mode > 0;
     this.s.ward.x = 0.4;
     this.s.ward.v = 0;
   }
@@ -1622,11 +1638,8 @@ export class Avatar {
     const swell = s.ward.x * (1 + 0.03 * pulse + 0.12 * this.wardHit);
     this.wardMaterial.color.copy(WARD).lerp(WHITE, this.wardHit);
     this.wardMaterial.opacity = 0.32 + 0.12 * pulse + 0.45 * this.wardHit;
-    this.rimMaterial.color.copy(this.wardMaterial.color);
     this.disc.rotation.z = t * 0.7;
     this.disc.scale.setScalar(swell);
-    this.domeShell.rotation.y = t * 0.15;
-    this.dome.scale.set(swell / this.group.scale.x, swell / this.group.scale.y, swell / this.group.scale.z);
 
     for (const [flame, length] of this.flames) flame.scale.z = length * (0.6 + 0.25 * Math.sin(t * 40) + this.rush * 2.4);
     this.flies.rotation.y = t * 2.4;
@@ -1640,12 +1653,19 @@ export class Avatar {
     this.tag.position.y = 2 + spec.lift + (0.075 + (TAG_SIZE * TAG_HEIGHT) / TAG_WIDTH / 2) * zoom;
 
     if (this.bubble.visible) this.bubble.scale.setScalar(1 + Math.sin(t * 3) * 0.03);
+    if (this.dome.visible) {
+      const ripple = 1 + 0.025 * Math.sin(t * 2.2);
+      this.dome.scale.set((this.timeRadius * ripple) / level, (this.timeRadius * (2 - ripple)) / level, (this.timeRadius * ripple) / level);
+      this.timeShell.rotation.y = t * 0.25;
+      this.timeMaterial.opacity = 0.12 + 0.06 * Math.sin(t * 3.1);
+    }
 
-    const glowing = this.hurt > 0 || this.heat > 0;
+    const glowing = this.hurt > 0 || this.heat > 0 || this.chill > 0;
     if (glowing || this.glowing) {
       this.hurt = Math.max(0, this.hurt - dt * 2.5);
       const white = Math.max(0, (this.hurt - 0.7) / 0.3);
-      for (const material of this.toon) material.emissive.setRGB(Math.min(1, this.hurt * 1.1 + this.heat), white * 0.9 + this.heat * 0.1, white * 0.9);
+      if (this.hurt > 0 || this.heat > 0) for (const material of this.toon) material.emissive.setRGB(Math.min(1, this.hurt * 1.1 + this.heat), white * 0.9 + this.heat * 0.1, white * 0.9);
+      else for (const material of this.toon) material.emissive.copy(CHILL).multiplyScalar(0.35 + 0.1 * pulse);
     }
     this.glowing = glowing;
   }
@@ -1656,7 +1676,8 @@ export class Avatar {
     this.shadow.material.dispose();
     this.bubble.material.dispose();
     this.wardMaterial.dispose();
-    this.rimMaterial.dispose();
+    this.timeMaterial.dispose();
+    this.timeRim.dispose();
     this.tag.material.dispose();
     this.tagTexture.dispose();
   }

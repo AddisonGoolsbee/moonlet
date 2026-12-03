@@ -662,7 +662,7 @@ document.addEventListener('visibilitychange', () => sound.setPaused(document.hid
 const play = (name, volume = 1, pitch = 1) => {
   if (volume > 0.03) sound.play(name, { volume: Math.min(1, volume), pitch });
 };
-const SHOOT = { longshot: 'shootHeavy', ghost: 'shootHeavy', orbiter: 'shootHeavy', sprayer: 'shootSpray', hedgehog: 'shootSpray', gatling: 'shootSpray', lobber: 'shootLob', gloop: 'shootLob', bertha: 'boulder' };
+const SHOOT = { longshot: 'shootHeavy', skywire: 'shootHeavy', orbiter: 'shootHeavy', sprayer: 'shootSpray', hedgehog: 'shootSpray', gatling: 'shootSpray', lobber: 'shootLob', gloop: 'shootLob', bertha: 'boulder' };
 const BREAK = { pine: 'breakTree', oak: 'breakTree', palm: 'breakTree', bush: 'breakBush', boom: 'breakBush', crystal: 'breakCrystal', mega: 'breakCrystal' };
 const HIT = { pine: 'hitTree', oak: 'hitTree', palm: 'hitTree', bush: 'hitTree', boom: 'hitFlesh', crystal: 'hitCrystal', mega: 'hitCrystal' };
 let xpAt = 0;
@@ -701,7 +701,6 @@ const me = {
   lastFire: 0,
   heat: 0,
   shake: 0,
-  hidden: false,
   abilityAt: 0,
   dashUntil: 0,
   warpAt: 0,
@@ -712,6 +711,7 @@ const me = {
   slowBy: 0,
   slowUntil: 0,
   push: null,
+  zip: null,
   landAt: 0,
   hurtAt: 0,
   wet: false,
@@ -755,7 +755,7 @@ function addAvatar(info) {
   av.setTint(tmpColor.setHSL(info.hue / 360, 0.85, 0.6));
   av.setClass(info.cls);
   scene.add(av.group);
-  const a = { id: info.id, av, p: new THREE.Vector3(0, 1, 0), f: new THREE.Vector3(0, 0, 1), tp: new THREE.Vector3(0, 1, 0), tf: new THREE.Vector3(0, 0, 1), y: 0, ty: 0, mv: 0, recoil: 0, hp: info.maxHp, dead: false, prot: false, hidden: false, fresh: true, size: 1, shown: 1, cls: info.cls };
+  const a = { id: info.id, av, p: new THREE.Vector3(0, 1, 0), f: new THREE.Vector3(0, 0, 1), tp: new THREE.Vector3(0, 1, 0), tf: new THREE.Vector3(0, 0, 1), y: 0, ty: 0, mv: 0, recoil: 0, hp: info.maxHp, dead: false, prot: false, fresh: true, size: 1, shown: 1, cls: info.cls };
   if (info.id === me.id) av.setNameVisible(false);
   avatars.set(info.id, a);
   return a;
@@ -803,27 +803,28 @@ function applySnapshot(m) {
       a = addAvatar(info);
     }
     const info = roster.get(id);
-    const hp = r[9], dead = (r[10] & 1) === 1, prot = (r[10] & 2) === 2, hidden = (r[10] & 4) === 4;
+    const hp = r[9], dead = (r[10] & 1) === 1, prot = (r[10] & 2) === 2;
     a.pilot = (r[10] & 16) === 16;
     a.healing = (r[10] & 32) === 32;
-    const shield = (r[10] & 64) === 64 ? (roster.get(id)?.cls === 'bulwark' ? 2 : 1) : 0;
+    const shield = (r[10] & 64) === 64 ? 1 : 0;
     if (shield !== a.shield) {
       a.shield = shield;
       a.av.setShield(shield);
     }
-    if (id === me.id) me.pilot = a.pilot;
-    if (hidden !== a.hidden) {
-      a.hidden = hidden;
-      a.av.setHidden(hidden ? (id === me.id ? 2 : 1) : 0);
-      if (id === me.id) me.hidden = hidden;
+    const stasis = (r[10] & 256) === 256 && info ? CLASSES[info.cls].mods.stasis : 0;
+    if (stasis !== a.stasis) {
+      a.stasis = stasis;
+      a.av.setStasis(stasis);
+      if (stasis) play('stasis', nearness(a.p));
     }
+    if (id === me.id) me.pilot = a.pilot;
     if (hp !== a.hp) {
       a.hp = hp;
       if (info) a.av.setHp(clamp(hp / info.maxHp, 0, 1));
     }
     if (prot !== a.prot) {
       a.prot = prot;
-      if (!prot) a.av.setHidden(a.hidden ? (id === me.id ? 2 : 1) : 0);
+      if (!prot) a.av.setFaded(false);
       else ringEffect(a.p, R + ground(a.p) + 0.3, 3.2, 0.9, PROTECT_MS / 1000, '#8ff3ff', true);
     }
     a.dead = dead;
@@ -865,11 +866,13 @@ shotOutline.frustumCulled = false;
 shotOutline.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
 shotOutline.count = 0;
 scene.add(shotOutline);
-const SHOT_RIM = 0.14;
+const SHOT_RIM = 0.1;
+const EMBER_SPARKS = ['#ffd34a', '#ff7a2e', '#ff3b2f'];
 
 function shotColor(owner, kind, flags, out) {
   if (kind === SHOT_KIND.boss) return out.set('#ff3b2f');
   if (kind === SHOT_KIND.critter) return out.set('#b6ff5a');
+  if (kind === SHOT_KIND.ember) return out.set('#ff7a2e');
   const info = roster.get(owner);
   return out.setHSL((info ? info.hue : 50) / 360, 0.9, flags & 1 ? 0.85 : 0.62);
 }
@@ -884,6 +887,7 @@ function addShot(r, confirmed) {
   };
   if (s.kind === SHOT_KIND.shell && !confirmed) shellWarning(s);
   shotColor(s.owner, s.kind, r[13], s.color);
+  s.tint = s.color.clone();
   shots.set(s.id, s);
   const a = avatars.get(s.owner);
   if (a && !confirmed) {
@@ -963,7 +967,7 @@ function updateShots() {
   let n = 0;
   for (const s of shots.values()) {
     const age = (now - s.t0) / 1000;
-    const shell = s.kind === SHOT_KIND.shell, round = shell || s.kind === SHOT_KIND.boulder;
+    const shell = s.kind === SHOT_KIND.shell, round = shell || s.kind === SHOT_KIND.boulder || s.kind === SHOT_KIND.ember;
     const dist = s.sp * age;
     if (dist >= Math.min(s.rg, s.end)) {
       if (s.hit || shell) shotImpact(s, Math.min(s.rg, s.end), true);
@@ -981,11 +985,12 @@ function updateShots() {
     tmpD.crossVectors(tmpA, tmpB);
     tmpQ.setFromRotationMatrix(tmpM.makeBasis(tmpD, tmpA, tmpB));
     const fat = shell ? 0.9 : s.r;
-    tmpS.set(fat, fat, fat * (round ? 1 : 2.6));
+    tmpS.set(fat, fat, fat * (round ? 1 : 1.2));
     shotMesh.setMatrixAt(n, tmpM.compose(tmpC, tmpQ, tmpS));
     shotMesh.setColorAt(n, s.color);
-    const rim = SHOT_RIM + fat * 0.18;
-    tmpS.set(fat + rim, fat + rim, fat * (round ? 1 : 2.6) + rim);
+    if (s.kind === SHOT_KIND.ember && Math.random() < 0.4) burst(tmpC, tmpA, EMBER_SPARKS[Math.floor(Math.random() * 3)], 1, 1.4, 0.7);
+    const rim = SHOT_RIM + fat * 0.12;
+    tmpS.set(fat + rim, fat + rim, fat * (round ? 1 : 1.2) + rim);
     shotOutline.setMatrixAt(n, tmpM.compose(tmpC, tmpQ, tmpS));
     n++;
   }
@@ -1752,6 +1757,7 @@ const handlers = {
   },
   spawn(m) {
     if (m.id === me.id) {
+      me.zip = null;
       me.p.set(m.p[0], m.p[1], m.p[2]).normalize();
       tangentize(me.f, me.p);
       tangentize(me.c, me.p);
@@ -1830,6 +1836,22 @@ const handlers = {
     me.slowBy = m.v;
     me.slowUntil = performance.now() + m.ms;
   },
+  sw(m) {
+    const s = shots.get(m.id);
+    if (!s) return;
+    const travelled = (s.sp * (m.at - s.t0)) / 1000;
+    s.slowed = m.sp < s.sp || (s.slowed && m.sp === s.sp);
+    s.sp = m.sp;
+    s.t0 = m.at - (travelled / m.sp) * 1000;
+    s.color.copy(s.tint);
+    if (s.slowed) s.color.lerp(SLOWED_SHOT, 0.6);
+  },
+  zip(m) {
+    const a = avatars.get(m.id);
+    if (!a) return;
+    zips.set(m.id, { to: new THREE.Vector3(m.to[0], m.to[1], m.to[2]), at: performance.now(), ms: m.ms });
+    if (m.id !== me.id) play('grapple', nearness(a.p));
+  },
   push(m) {
     me.push = { d: new THREE.Vector3(m.d[0], m.d[1], m.d[2]), left: m.n };
   },
@@ -1894,7 +1916,7 @@ const handlers = {
     const a = avatars.get(m.id);
     if (a) burst(tmpA.copy(a.av.group.position).addScaledVector(a.p, 1), a.p, '#a26bff', 18, 6);
     if (m.id === me.id && !me.dead) {
-      Object.assign(me, { warp: 1, warpT: 0, warpTo: new THREE.Vector3(m.p[0], m.p[1], m.p[2]).normalize() });
+      Object.assign(me, { zip: null, warp: 1, warpT: 0, warpTo: new THREE.Vector3(m.p[0], m.p[1], m.p[2]).normalize() });
       play('warpIn');
     } else if (a) {
       a.fresh = true;
@@ -2263,18 +2285,111 @@ const moonPilot = () => me.pilot && boss.pilot === me.id;
 const adrenaline = () => me.stats.adrenaline && me.hp < ABILITY.adrenaline.below * me.maxHp;
 const reign = { id: 0, stage: 0, mine: false };
 
+const SLOWED_SHOT = new THREE.Color('#bfefff');
+const zips = new Map();
+const ropeMaterial = new THREE.LineBasicMaterial({ color: '#2a2f45' });
+const hookGeo = new THREE.ConeGeometry(0.22, 0.6, 6).rotateX(Math.PI);
+const hookMaterial = new THREE.MeshBasicMaterial({ color: '#c9d3e8' });
+const hookMark = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: '#8fe9ff', transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide }));
+hookMark.visible = false;
+scene.add(hookMark);
+const grappleAim = new THREE.Vector3();
+
+function grappleTarget(out) {
+  const a = (ABILITY.grapple.range * Math.cos(clamp((me.pitch - 0.25) * 1.5, 0, MAX_ELEVATION))) / R;
+  out.copy(me.p).multiplyScalar(Math.cos(a)).addScaledVector(me.c, Math.sin(a)).normalize();
+  return world.height(out.x, out.y, out.z) >= SWIM.depth + sea;
+}
+
+function startZip(to, now) {
+  me.zip = { from: me.p.clone(), to: to.clone(), at: now, ms: ABILITY.grapple.time * 1000 };
+  me.push = null;
+  me.vy = 0;
+  zips.set(me.id, { to: to.clone(), at: now, ms: me.zip.ms });
+}
+
+function zipStep(now) {
+  const t = Math.min(1, (now - me.zip.at) / me.zip.ms), angle = me.zip.from.angleTo(me.zip.to);
+  tmpA.crossVectors(me.zip.from, me.zip.to).normalize();
+  if (angle > 1e-6) me.p.copy(me.zip.from).applyAxisAngle(tmpA, angle * t).normalize();
+  me.y = 4 * ABILITY.grapple.height * t * (1 - t);
+  me.vy = 0;
+  me.moving = true;
+  if (t < 1) return;
+  me.p.copy(me.zip.to);
+  me.y = 0;
+  me.zip = null;
+  me.landAt = now;
+}
+
+function updateZips(now) {
+  for (const [id, z] of zips) {
+    const a = avatars.get(id), t = (now - z.at) / z.ms;
+    if (!a || a.dead || t >= 1) {
+      if (a && !a.dead) {
+        tmpA.copy(z.to).multiplyScalar(R + ground(z.to) + 0.3);
+        burst(tmpA, z.to, '#d9cfb8', 16, 5, 1.1);
+        ringEffect(z.to, R + ground(z.to) + 0.2, 0.4, 2.6, 0.35, '#ffffff', false);
+        if (id === me.id) play('land', 0.8);
+      }
+      if (z.rope) scene.remove(z.rope, z.hook);
+      if (z.rope) z.rope.geometry.dispose();
+      zips.delete(id);
+      continue;
+    }
+    if (!z.rope) {
+      z.rope = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), ropeMaterial);
+      z.rope.frustumCulled = false;
+      z.hook = new THREE.Mesh(hookGeo, hookMaterial);
+      z.hook.position.copy(z.to).multiplyScalar(R + ground(z.to) + 0.3);
+      z.hook.quaternion.setFromUnitVectors(tmpB.set(0, -1, 0), tmpC.copy(z.to).negate());
+      scene.add(z.rope, z.hook);
+    }
+    const ends = z.rope.geometry.attributes.position;
+    tmpA.copy(a.av.group.position).addScaledVector(a.p, 1.1 * a.size);
+    ends.setXYZ(0, tmpA.x, tmpA.y, tmpA.z);
+    ends.setXYZ(1, z.hook.position.x, z.hook.position.y, z.hook.position.z);
+    ends.needsUpdate = true;
+  }
+  hookMark.visible = me.playing && !me.dead && me.stats.grapple > 0 && !me.zip && now >= me.abilityAt;
+  if (!hookMark.visible) return;
+  const dry = grappleTarget(grappleAim);
+  hookMark.position.copy(grappleAim).multiplyScalar(R + ground(grappleAim) + 0.3);
+  hookMark.quaternion.setFromUnitVectors(tmpB.set(0, 0, 1), grappleAim);
+  hookMark.scale.setScalar(0.9);
+  hookMark.material.color.set(dry ? '#8fe9ff' : '#ff6a4a');
+}
+
+function updateChill() {
+  for (const a of avatars.values()) {
+    let chilled = false;
+    for (const b of avatars.values()) if (b !== a && b.stasis && !b.dead && a.p.distanceTo(b.p) * R <= b.stasis) chilled = true;
+    a.av.setChill(chilled && !a.dead);
+  }
+}
+
 function ability(now) {
-  if (!me.playing || me.dead || now < me.abilityAt) return;
+  if (!me.playing || me.dead || now < me.abilityAt || me.zip) return;
   if (moonPilot()) {
     send({ t: 'act' });
     me.abilityAt = now + ASCEND.storm.every * 1000;
     play('blobSquish');
     return;
   }
-  if (!(me.stats.dash || me.stats.turrets || me.stats.reflect)) return;
-  if (inPlace(places.springs, PLACES.springs.radius) || me.swimming || me.pilot) return;
+  if (!(me.stats.dash || me.stats.turrets || me.stats.reflect || me.stats.grapple || me.stats.stasis)) return;
+  if (inPlace(places.springs, PLACES.springs.radius) || (me.swimming && !me.stats.grapple) || me.pilot) return;
+  if (me.stats.grapple) {
+    if (!grappleTarget(grappleAim)) return play('uiDeny', 0.6);
+    send({ t: 'act', p: [grappleAim.x, grappleAim.y, grappleAim.z].map((v) => Math.round(v * 10000) / 10000) });
+    me.abilityAt = now + ABILITY.grapple.cooldown * 1000;
+    startZip(grappleAim, now);
+    play('grapple');
+    return;
+  }
   send({ t: 'act' });
-  if (me.stats.reflect) {
+  if (me.stats.stasis) {
+    me.abilityAt = now + ABILITY.stasis.cooldown * 1000;
+  } else if (me.stats.reflect) {
     me.abilityAt = now + ABILITY.reflect.cooldown * 1000;
     play('sentinelZap');
   } else if (me.stats.dash) {
@@ -2334,7 +2449,7 @@ function updateMe(dt, now) {
   me.moving = false;
   if (!me.dead) {
     const dashing = now < me.dashUntil, firing = mouseFire || keys.has('Enter') || keys.has('KeyF') || me.auto;
-    me.swimming = !me.pilot && world.height(me.p.x, me.p.y, me.p.z) < SWIM.depth + sea;
+    me.swimming = !me.pilot && !me.zip && world.height(me.p.x, me.p.y, me.p.z) < SWIM.depth + sea;
     const wasDiving = me.diving;
     const wasSwimming = me.wet;
     me.wet = me.swimming;
@@ -2368,7 +2483,9 @@ function updateMe(dt, now) {
     const stride = (me.diving ? SWIM.diveSpeed : me.swimming ? SWIM.speed : 1) * (now - me.lastFire < 300 ? 1 - (1 - me.stats.fireSlow) * (me.stats.ramp ? me.heat : 1) : 1);
     const rush = (me.charge >= 1 ? 1 + ABILITY.charge.run : 1) * (adrenaline() ? ABILITY.adrenaline.run : 1);
     const run = me.stats.moveSpeed * paceOf((avatars.get(me.id)?.size ?? 1) / (eventOn('tiny') ? EVENTS.tiny.scale : 1) / (eventOn('giant') && giantMark.id === me.id ? EVENTS.giant.scale : 1)) * rush;
-    if (ix || iz) {
+    if (me.zip) {
+      zipStep(now);
+    } else if (ix || iz) {
       rightDir.crossVectors(me.c, me.p);
       moveDir.copy(me.c).multiplyScalar(iz).addScaledVector(rightDir, ix).normalize();
       const pace = slow * (moonPilot() ? ASCEND.speed : me.pilot ? EVENTS.ship.speed : dashing ? ABILITY.dash.speed : stride);
@@ -2416,6 +2533,7 @@ function updateMe(dt, now) {
     }
     if (now > me.warpAt && !me.pilot && places.holes.some((h) => inPlace(h, PLACES.hole.radius))) {
       me.warpAt = now + PLACES.hole.cooldown * 1000;
+      me.zip = null;
       me.warp = 1;
       me.warpT = 0;
       me.warpTo = null;
@@ -2436,7 +2554,7 @@ function updateMe(dt, now) {
         burst(tmpA.copy(mine.av.group.position).addScaledVector(me.p, 0.6), me.p, '#6dff9a', 5, 2.4, 0.8);
       }
     }
-    hud.setTag(moonPilot() ? `You are the Moon: click to bombard, Shift calls a meteor storm, survive for ${ASCEND.surviveStars} stars` : me.pilot ? 'Piloting: fire calls strikes' : avatars.get(me.id)?.prot ? 'Spawn shield' : soaking ? 'Hot springs: healing, no shooting' : me.diving ? 'Diving: nothing can hit you' : me.swimming ? 'Swimming: no shooting' : me.hidden ? 'Hidden' : eventOn('gravity') ? 'Low gravity' : me.auto ? 'Auto fire' : null);
+    hud.setTag(moonPilot() ? `You are the Moon: click to bombard, Shift calls a meteor storm, survive for ${ASCEND.surviveStars} stars` : me.pilot ? 'Piloting: fire calls strikes' : avatars.get(me.id)?.prot ? 'Spawn shield' : soaking ? 'Hot springs: healing, no shooting' : me.diving ? 'Diving: nothing can hit you' : me.swimming ? 'Swimming: no shooting' : eventOn('gravity') ? 'Low gravity' : me.auto ? 'Auto fire' : null);
     if (firing && now - me.lastFire < 500) me.heat = Math.min(1, me.heat + dt / ABILITY.ramp.time);
     else if (now - me.lastFire > 600) me.heat = 0;
     const rate = (moonPilot() ? ASCEND.volley.rate : me.pilot ? EVENTS.ship.strikeRate : me.stats.fireRate * (me.stats.ramp ? 1 + (me.stats.ramp - 1) * me.heat : 1)) * 0.97;
@@ -2456,7 +2574,7 @@ function updateMe(dt, now) {
       me.shake = Math.max(me.shake, 0.18);
     }
   }
-  if (me.y > 0 || me.vy > 0) {
+  if (!me.zip && (me.y > 0 || me.vy > 0)) {
     me.vy -= GRAVITY * (eventOn('gravity') ? EVENTS.gravity.scale : 1) * dt;
     me.y = Math.max(0, me.y + me.vy * dt);
     if (me.y === 0) me.vy = 0;
@@ -2482,8 +2600,8 @@ function updateAvatars(dt) {
       if (dt > 0) a.vy = (a.vy ?? 0) + ((a.y - lastY) / dt - (a.vy ?? 0)) * k;
     }
     a.recoil = Math.max(0, a.recoil - dt * 7);
-    if (a.prot && !a.hidden) {
-      a.av.setHidden(Math.floor(performance.now() / 90) % 2 ? 2 : 0);
+    if (a.prot) {
+      a.av.setFaded(Math.floor(performance.now() / 90) % 2 === 1);
       if (Math.random() < dt * 10) burst(tmpA.copy(a.av.group.position).addScaledVector(a.p, 0.4 + Math.random() * 1.6), a.p, '#bff6ff', 1, 2.6, 0.7);
     }
     if (a.healing && !a.dead && Math.random() < dt * 7) burst(tmpA.copy(a.av.group.position).addScaledVector(a.p, 1.4 * a.size), a.p, '#6dff9a', 1, 2.4, 0.9);
@@ -2628,8 +2746,8 @@ function sendPosition(now) {
 }
 
 function abilityState(now) {
-  const label = moonPilot() ? 'Meteor storm' : me.stats.dash ? 'Dash' : me.stats.turrets ? 'Plant turret' : me.stats.reflect ? 'Shield' : null;
-  const span = (moonPilot() ? ASCEND.storm.every : me.stats.dash ? ABILITY.dash.cooldown : me.stats.reflect ? ABILITY.reflect.cooldown : ABILITY.turret.cooldown) * 1000;
+  const label = moonPilot() ? 'Meteor storm' : me.stats.dash ? 'Dash' : me.stats.turrets ? 'Plant turret' : me.stats.reflect ? 'Shield' : me.stats.grapple ? 'Grapple' : me.stats.stasis ? 'Stasis' : null;
+  const span = (moonPilot() ? ASCEND.storm.every : me.stats.dash ? ABILITY.dash.cooldown : me.stats.reflect ? ABILITY.reflect.cooldown : me.stats.grapple ? ABILITY.grapple.cooldown : me.stats.stasis ? ABILITY.stasis.cooldown : ABILITY.turret.cooldown) * 1000;
   return { label: me.playing && !me.dead ? label : null, ready: clamp(1 - (me.abilityAt - now) / span, 0, 1) };
 }
 
@@ -2798,6 +2916,8 @@ function tick(now) {
   updateTouch(dt);
   updateClouds(dt, now);
   updateRings(dt);
+  updateZips(now);
+  updateChill();
   updateShip(dt, now);
   updateHud(now);
   updateMoon(dt, now);

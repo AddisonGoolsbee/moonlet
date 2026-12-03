@@ -17,7 +17,7 @@ Up to five times a second (each tier has its own pace) the body builds 315 numbe
 
 Choices that are impossible right now (no such target, ability on cooldown) are masked out. The body carries the choice out every tick until the next decision.
 
-Hand-written pieces that remain, all in the body: walking around obstacles, never stepping into lava or a hazard zone, jump and dive physics, the gun sight (lead and arc needed to hit the chosen target), boarding the ship or moon when possible, and random card and evolution picks.
+Hand-written pieces that remain, all in the body: walking around obstacles, never stepping into lava or a hazard zone, jump and dive physics, the gun sight (lead and arc needed to hit the chosen target), where a grapple lands (the farthest safe ground along the direction the brain chose to move), boarding the ship or moon when possible, and random card and evolution picks.
 
 Cost on the server: with nine bots and no players the whole server used 1.2% of one core and 82 MB in a 30 second run.
 
@@ -35,15 +35,17 @@ A tier is a brain file plus handicaps (`BOT_TIERS` in `server.js`): aim error in
 
 Measured on 2026-12-03 in 142 lobbies of 10 minutes seated with the default mix plus one old scripted bot, and about 1,700 mirror duels per tier (same class and level on each side) against the old scripted bot at its live settings. The regular tier is the closest match to the bots the game had before.
 
+The brains were trained before the balance round that replaced Ghost and Bulwark with Skywire and Stasis. Re-measured on that game on 2026-12-03 (44 lobbies of 10 minutes, 440 mirror duels per tier against the regular tier), the order holds: rookie wins 35% of duels against regular, veteran 71%, ace 88%, and lobby scores are 2,228, 5,418, 12,755 and 16,998. The ace wins 79% as Skywire and 86% as Stasis against the basic brain.
+
 - `basic` is the old script distilled into a network by imitation.
 - `veteran` is an early self-play snapshot.
 - `ace` is the self-play brain after 600 more iterations (259 million decisions) with the fight and fairness rewards.
 
-The lobby is filled from `BOT_MIX`, a comma separated list of tier names (default `regular,rookie,veteran,regular,ace,rookie,veteran,regular,rookie`). A shorter list repeats. `BOT_BRAINS` points at a different brains folder.
+The lobby is filled from `BOT_MIX`, a comma separated list of tier names (default `rookie,regular,veteran,ace,rookie,regular,rookie,veteran,regular`). The target is 40% rookie, 30% regular, 20% veteran and 10% ace: the nine bot seats hold 3, 3, 2 and 1. Bots always hold the first seats of the list, so as people join and bots leave the shares hold, and any lobby with four or more bots has one of each tier. Within a tier the lowest scorer leaves first. A shorter list repeats. `BOT_BRAINS` points at a different brains folder.
 
 ## Simulators
 
-`--duel`, `--matrix`, `--gap` and `--ffa` play every bot with one brain: `basic` by default, or `--brain ace`, `--brain veteran`, or a path to a file. Use `basic` for class balance. It finishes fights the way the old script did (2% to 20% of duels time out). The ace often does not: between two aces, 78% of Comet against Gatling duels at level 20 and 93% of Gatling mirror duels at level 24 run out the clock.
+`--duel`, `--matrix`, `--gap`, `--ffa` and `--arena` (the `tools/arena.js` balance suite) play every bot with one brain: `basic` by default, or `--brain ace`, `--brain veteran`, or a path to a file. Use `basic` for class balance. It finishes fights the way the old script did (2% to 20% of duels time out). The ace often does not: between two aces, 78% of Comet against Gatling duels at level 20 and 93% of Gatling mirror duels at level 24 run out the clock.
 
 ## Training
 
@@ -70,4 +72,5 @@ node tools/train.js tiers --tiers weak:11:0.1:0.4:1:brains/basic.json,strong:3.5
 
 - Two aces still stall many high level duels. A hurt ace retreats, heals and comes back, and a retreating shooter outranges a chaser, so equals rarely finish each other. Raising the cost of a timeout cut self-play timeouts from 97% to about 25% overall but not at high levels.
 - Dash and stomp classes are the ace's weakest (Comet, Bruiser and Pogo won 59% to 64% against the script when the average was 81%), and it rarely uses abilities.
+- No brain has trained on Skywire's grapple or Stasis's bubble. They use both (the ability inputs and outputs are shared with the classes they replaced) but have not learned when it pays.
 - Card and evolution picks are random.
