@@ -2773,7 +2773,7 @@ function updateMe(dt, now) {
 
   me.moving = false;
   if (!me.dead) {
-    const dashing = now < me.dashUntil, firing = mouseFire || keys.has('Enter') || keys.has('KeyF') || me.auto;
+    const dashing = now < me.dashUntil, held = mouseFire || keys.has('Enter') || keys.has('KeyF'), firing = held || me.auto;
     me.swimming = !me.pilot && !me.zip && world.height(me.p.x, me.p.y, me.p.z) < SWIM.depth + sea;
     const wasDiving = me.diving;
     const wasSwimming = me.wet;
@@ -2879,9 +2879,9 @@ function updateMe(dt, now) {
         burst(tmpA.copy(mine.av.group.position).addScaledVector(me.p, 0.6), me.p, '#6dff9a', 5, 2.4, 0.8);
       }
     }
-    hud.setTag(moonPilot() ? `You are the Moon: click to bombard, Shift calls a meteor storm, survive for ${ASCEND.surviveStars} stars` : me.pilot ? 'Piloting: fire calls strikes' : avatars.get(me.id)?.prot ? 'Spawn shield' : soaking ? 'Hot springs: healing, no shooting' : me.diving ? 'Diving: nothing can hit you' : me.swimming ? 'Swimming: no shooting' : eventOn('gravity') ? 'Low gravity' : me.auto ? 'Auto fire' : null);
-    if (firing && now - me.lastFire < 500) me.heat = Math.min(1, me.heat + dt / ABILITY.ramp.time);
-    else if (now - me.lastFire > 600) me.heat = 0;
+    hud.setTag(moonPilot() ? `You are the Moon: click to bombard, Shift calls a meteor storm, survive for ${ASCEND.surviveStars} stars` : me.pilot ? 'Piloting: fire calls strikes' : avatars.get(me.id)?.prot ? 'Spawn shield' : soaking ? 'Hot springs: healing, no shooting' : me.diving ? 'Diving: nothing can hit you' : me.swimming ? 'Swimming: no shooting' : eventOn('gravity') ? 'Low gravity' : me.heat >= 1 ? 'Spun up: top fire rate, slow walk' : me.heat > 0 ? 'Spinning up' : me.auto ? 'Auto fire' : null);
+    if (me.stats.ramp && held && now - me.lastFire < 500) me.heat = Math.min(1, me.heat + dt / ABILITY.ramp.time);
+    else if (!held || now - me.lastFire > 600) me.heat = 0;
     const rate = (moonPilot() ? ASCEND.volley.rate : me.pilot ? EVENTS.ship.strikeRate : me.stats.fireRate * (me.stats.ramp ? 1 + (me.stats.ramp - 1) * me.heat : 1)) * 0.97;
     const ready = !soaking && !me.swimming && me.y < 4 && now - me.lastFire >= 1000 / rate;
     const charging = me.stats.charge === 1 && !me.pilot && mouseFire && ready;
@@ -2893,7 +2893,7 @@ function updateMe(dt, now) {
       const c = Math.round(me.charge * 100) / 100;
       me.charge = 0;
       me.lastFire = now;
-      send({ t: 'fire', d: [me.c.x, me.c.y, me.c.z].map((v) => Math.round(v * 10000) / 10000), e: Math.round(lobTilt() * 1000) / 1000, c });
+      send({ t: 'fire', d: [me.c.x, me.c.y, me.c.z].map((v) => Math.round(v * 10000) / 10000), e: Math.round(lobTilt() * 1000) / 1000, c, h: held ? 1 : 0 });
       if (!me.pilot) predictVolley(now, c);
       sfx.fire(1, me.pilot ? 'lobber' : me.cls);
       me.shake = Math.max(me.shake, 0.18);
@@ -3294,7 +3294,7 @@ function updateHud(now) {
     else list.push({ label: names[k](e.name), seconds: Math.ceil(left) });
   }
   hud.setEvents(list.slice(0, 3));
-  hud.setCharge(me.charge > 0 ? me.charge : null);
+  hud.setCharge(me.charge > 0 ? me.charge : me.heat > 0 && !me.dead ? me.heat : null);
   compass.classList.toggle('is-open', me.playing && !me.dead);
 }
 

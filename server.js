@@ -598,7 +598,7 @@ function onMessage(conn, text) {
   if (msg.t === 'leave') return onLeave(conn, pl);
   switch (msg.t) {
     case 'm': return onMove(pl, msg.d, now);
-    case 'fire': return onFire(pl, msg.d, msg.e, msg.c, now);
+    case 'fire': return onFire(pl, msg.d, msg.e, msg.c, now, msg.h);
     case 'respawn': return onRespawn(pl, now);
     case 'pick': return onPick(pl, msg.i);
     case 'evolve': return onEvolve(pl, msg.c);
@@ -694,11 +694,11 @@ function snapBack(pl, now) {
 
 const zipping = (pl, p, now) => now < pl.zipUntil && dist(p, pl.zip.to) <= dist(pl.zip.from, pl.zip.to) + MOVE_LIMIT;
 
-function onFire(pl, d, e, c, now) {
+function onFire(pl, d, e, c, now, h) {
   if (!Array.isArray(d) || d.length !== 3 || !d.every((v) => Number.isFinite(v)) || !Number.isFinite(e)) return;
   if (c !== undefined && !Number.isFinite(c)) return;
   const aim = tangent(pl.p, d);
-  if (aim) fire(pl, aim, Math.min(MAX_ELEVATION, Math.max(0, e)), now, Math.min(1, Math.max(0, c ?? 0)));
+  if (aim) fire(pl, aim, Math.min(MAX_ELEVATION, Math.max(0, e)), now, Math.min(1, Math.max(0, c ?? 0)), h === 1);
 }
 
 function onLeave(conn, pl) {
@@ -944,7 +944,12 @@ function refreshStats(pl) {
 function evolve(pl, cls) {
   pl.cls = cls;
   bump(tally.chosen, cls);
+  const banned = (id) => CLASSES[cls].bans?.includes(id), kept = pl.cards.filter((id) => !banned(id));
+  pl.pending.push(...Array(pl.cards.length - kept.length).fill(true));
+  pl.cards = kept;
+  if (pl.offer) pl.offer = pl.offer.map((id) => (banned(id) ? drawCard(pl, pl.offer, RARITY_WEIGHTS) : id));
   refreshStats(pl);
+  openOffer(pl);
   refreshEvo(pl);
   broadcastRoster();
 }
@@ -981,7 +986,7 @@ function gainXp(pl, base, kind, name) {
 function drawCard(pl, taken, weights) {
   const pools = weights.map(() => []);
   for (const card of CARDS) {
-    if (taken.includes(card.id) || pl.cards.filter((id) => id === card.id).length >= card.max) continue;
+    if (taken.includes(card.id) || CLASSES[pl.cls].bans?.includes(card.id) || pl.cards.filter((id) => id === card.id).length >= card.max) continue;
     pools[card.rarity].push(card.id);
   }
   const open = pools.filter((pool, rarity) => pool.length && weights[rarity] > 0);
@@ -1321,7 +1326,7 @@ function strikeFromOrbit(pl, aim, now) {
   broadcast({ t: 'sh', s: [shotView(shot)] });
 }
 
-function fire(pl, aim, e, now, c) {
+function fire(pl, aim, e, now, c, spin) {
   const { stats } = pl;
   if (pl.dead || shots.size >= MAX_SHOTS) return;
   if (pl.piloting === 'moon') return moonVolley(pl, aim, now);
@@ -1330,7 +1335,7 @@ function fire(pl, aim, e, now, c) {
   if (inSprings(pl.p) || swimming(pl) || now < pl.fireAt - FIRE_SLACK_MS + held * ABILITY.charge.time * 1000) return;
   if (stats.ramp > 0) {
     const idle = now - pl.firedAt;
-    if (idle > RAMP_RESET_MS) pl.heat = 0;
+    if (!spin || idle > RAMP_RESET_MS) pl.heat = 0;
     else if (idle < RAMP_HOLD_MS) pl.heat = Math.min(1, pl.heat + idle / 1000 / ABILITY.ramp.time);
   }
   const rate = stats.fireRate * (stats.ramp > 0 ? 1 + (stats.ramp - 1) * pl.heat : 1);
@@ -3271,7 +3276,7 @@ function botBody(bot, now, dt) {
   const sight = order.target && botAim(bot, order.target);
   if (sight) {
     bot.f = rotate(bot.p, sight.line, (Math.random() * 2 - 1) * s.skill.aim * DEGREE);
-    if (order.fire) fire(bot, bot.f, sight.e, now, order.charge);
+    if (order.fire) fire(bot, bot.f, sight.e, now, order.charge, dist(bot.p, order.target.p) < shotRange(bot.stats));
   } else if (order.heading) {
     bot.f = order.heading;
   }
