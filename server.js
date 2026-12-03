@@ -804,7 +804,7 @@ function humanCount() {
 
 function leader() {
   let best = null;
-  for (const pl of players.values()) if (pl.score > 0 && (!best || pl.score > best.score)) best = pl;
+  for (const pl of players.values()) if (!pl.dead && pl.score > 0 && (!best || pl.score > best.score)) best = pl;
   return best;
 }
 
@@ -973,7 +973,7 @@ function kill(victim, source, now) {
   if (players.has(source.id)) bump(tally.kills, players.get(source.id).cls);
   if (players.has(source.id) && source.id !== victim.id) players.get(source.id).kos++;
   const marked = timed !== null && timed.k === 'bounty' && timed.target === victim.id;
-  const pot = bounty(victim.score, (leader() === victim ? 1.5 : 1) * (marked ? EVENTS.bounty.multiplier : 1));
+  const pot = bounty(victim.score, (reign.id === victim.id ? 1.5 : 1) * (marked ? EVENTS.bounty.multiplier : 1));
   const shares = new Map();
   let total = 0;
   for (const { by, n, at } of victim.hits) {

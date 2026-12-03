@@ -754,6 +754,7 @@ function addAvatar(info) {
   const av = new Avatar({ hue: info.hue, name: info.name });
   av.setTint(tmpColor.setHSL(info.hue / 360, 0.85, 0.6));
   av.setClass(info.cls);
+  av.setCrown(info.id === leaderId);
   scene.add(av.group);
   const a = { id: info.id, av, p: new THREE.Vector3(0, 1, 0), f: new THREE.Vector3(0, 0, 1), tp: new THREE.Vector3(0, 1, 0), tf: new THREE.Vector3(0, 0, 1), y: 0, ty: 0, mv: 0, recoil: 0, hp: info.maxHp, dead: false, prot: false, fresh: true, size: 1, shown: 1, cls: info.cls };
   if (info.id === me.id) av.setNameVisible(false);
@@ -774,7 +775,6 @@ function applyRoster(list) {
   for (const info of list) roster.set(info.id, info);
   for (const id of [...avatars.keys()]) if (!roster.has(id)) dropAvatar(id);
   const rows = [...list].sort((a, b) => b.score - a.score);
-  leaderId = rows.length && rows[0].score > 0 ? rows[0].id : 0;
   for (const info of list) {
     const a = avatars.get(info.id);
     if (!a) continue;
@@ -1788,6 +1788,11 @@ const handlers = {
   met: addMeteor,
   zone: addZone,
   reign(m) {
+    if ((m.id || 0) !== leaderId) {
+      avatars.get(leaderId)?.av.setCrown(false);
+      leaderId = m.id || 0;
+      avatars.get(leaderId)?.av.setCrown(true);
+    }
     if (!m.id) {
       Object.assign(reign, { id: 0, stage: 0, mine: false });
       hud.setReign(null);
