@@ -322,7 +322,7 @@ function buildNodeGrid(reach) {
   return cells;
 }
 
-const nodeGrid = buildNodeGrid(GRID_REACH);
+let nodeGrid = buildNodeGrid(GRID_REACH), nodeReach = GRID_REACH;
 const COVER_STEP = (2 * R) / GRID_N;
 let coverGrid = null, coverReach = 0, coverStamp = 0;
 
@@ -1412,6 +1412,10 @@ function leech(owner, dealt) {
 }
 
 function collideWorld(shot, owner, pos, travelled, alt, now) {
+  if (shot.r > nodeReach) {
+    nodeReach = shot.r + 0.1;
+    nodeGrid = buildNodeGrid(nodeReach);
+  }
   for (const node of nodeGrid[cellOf(pos)]) {
     if (node.hp <= 0 || !level(shot, alt, 0, node.top)) continue;
     if (!touches(pos, node.p, shot.r + node.def.radius) || !unseen(shot, node)) continue;
