@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  R, makeWorld, NODE_TYPES, CRITTER_KEYS, EVENTS, SHOT_KIND, BASE_STATS, CARD_BY_ID, CLASSES, PLACES, ABILITY, GRAVITY, SHOT_ALT,
+  R, LEVEL_CAP, makeWorld, NODE_TYPES, CRITTER_KEYS, EVENTS, SHOT_KIND, BASE_STATS, CARD_BY_ID, CLASSES, PLACES, ABILITY, GRAVITY, SHOT_ALT,
   DEATH_LEVEL_KEEP, RESPAWN_MS, AIR_DODGE, PLAYER_HEIGHT, PLAYER_RADIUS, SWIM, CRITTERS, LAUNCH_FADE, MAX_ELEVATION, PROTECT_MS, JUMP_COOLDOWN, REIGN, ASCEND, sizeOf, paceOf, cardText, shotRange, shotAltitude, sunDirection, configureWorld,
 } from '/shared/world.js';
 import { ROOM_CODE } from '/shared/rooms.js';
@@ -276,6 +276,8 @@ const critters = new Map();
 const meteors = new Map();
 let propMaterial = null;
 let nodeGeos = null;
+const ghosts = {};
+const GHOST_MAX = 32;
 let leaderId = 0;
 let serverOffset = 0;
 const serverNow = () => performance.now() + serverOffset;
@@ -314,6 +316,17 @@ function buildPlanet() {
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.computeVertexNormals();
+  const normal = geo.attributes.normal, shared = new Map(), keys = [];
+  for (let i = 0; i < n; i++) {
+    const key = `${Math.round(pos.getX(i) * 1e4)},${Math.round(pos.getY(i) * 1e4)},${Math.round(pos.getZ(i) * 1e4)}`;
+    keys.push(key);
+    const sum = shared.get(key) ?? shared.set(key, new THREE.Vector3()).get(key);
+    sum.add(tmpA.fromBufferAttribute(normal, i));
+  }
+  for (let i = 0; i < n; i++) {
+    tmpA.copy(shared.get(keys[i])).normalize();
+    normal.setXYZ(i, tmpA.x, tmpA.y, tmpA.z);
+  }
   scene.add(new THREE.Mesh(geo, toonMaterial({ vertexColors: true })));
   ocean = new THREE.Mesh(new THREE.IcosahedronGeometry(R, 30), toonMaterial({ color: '#35a7ef', transparent: true, opacity: 0.84 }));
   scene.add(ocean);
@@ -321,6 +334,16 @@ function buildPlanet() {
 
 let ocean = null;
 const TREES = new Set(['pine', 'oak', 'palm']);
+
+const ghostMaterial = toonMaterial({ vertexColors: true, transparent: true, depthWrite: false });
+ghostMaterial.onBeforeCompile = (shader) => {
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nattribute float fade;\nvarying float vFade;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFade = fade;');
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', '#include <common>\nvarying float vFade;')
+    .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a *= vFade;');
+};
 
 function buildNodes() {
   nodeGeos = buildNodeGeometries();
@@ -338,6 +361,13 @@ function buildNodes() {
     meshes[key].frustumCulled = false;
     next[key] = 0;
     scene.add(meshes[key]);
+    const ghostGeo = nodeGeos[key].clone();
+    ghostGeo.setAttribute('fade', new THREE.InstancedBufferAttribute(new Float32Array(GHOST_MAX), 1));
+    ghosts[key] = new THREE.InstancedMesh(ghostGeo, ghostMaterial, GHOST_MAX);
+    ghosts[key].frustumCulled = false;
+    ghosts[key].setColorAt(0, WHITE);
+    ghosts[key].count = 0;
+    scene.add(ghosts[key]);
   }
   const trees = world.nodes.filter((n) => TREES.has(n.type));
   const stumps = new THREE.InstancedMesh(nodeGeos.stump, propMaterial, trees.length);
@@ -351,7 +381,10 @@ function buildNodes() {
       type: NODE_TYPES[n.type],
       tree: TREES.has(n.type),
       mesh: meshes[key],
+      ghost: ghosts[key],
       index: next[key]++,
+      matrix: new THREE.Matrix4(),
+      fade: 0,
       dir,
       pos: dir.clone().multiplyScalar(R + n.h - 0.1),
       quat: new THREE.Quaternion().setFromUnitVectors(Y_AXIS, dir).multiply(tmpQ.setFromAxisAngle(Y_AXIS, n.yaw)),
@@ -392,8 +425,47 @@ function writeNode(v) {
   }
   tmpS.set(Math.max(0.0001, v.scale * wide * (1 + squash)), Math.max(0.0001, v.scale * tall * (1 - squash)), Math.max(0.0001, v.scale * wide * (1 + squash)));
   tmpQ2.setFromAxisAngle(tmpA.set(1, 0, 0), tilt);
-  v.mesh.setMatrixAt(v.index, tmpM.compose(v.pos, tmpQ.copy(v.quat).multiply(tmpQ2), tmpS));
+  v.matrix.compose(v.pos, tmpQ.copy(v.quat).multiply(tmpQ2), tmpS);
+  v.mesh.setMatrixAt(v.index, v.fade > 0 ? HIDDEN : v.matrix);
   v.mesh.instanceMatrix.needsUpdate = true;
+}
+
+const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
+const sightRay = new THREE.Ray(), sightTip = new THREE.Vector3(), sightHit = new THREE.Vector3(), sightBody = new THREE.Vector3();
+
+function hidesView(v, from, to) {
+  const len = from.distanceTo(to);
+  sightRay.set(from, tmpD.copy(to).sub(from).divideScalar(len));
+  sightTip.copy(v.pos).addScaledVector(v.dir, v.top);
+  const gap = v.reach + 0.4;
+  return sightRay.distanceSqToSegment(v.pos, sightTip, sightHit) < gap * gap && from.distanceTo(sightHit) < len
+    && tmpD.copy(sightHit).sub(v.pos).dot(v.dir) < v.top;
+}
+
+function fadeOccluders(dt) {
+  for (const g of Object.values(ghosts)) g.count = 0;
+  const active = me.playing && !tour.on;
+  sightBody.copy(focus).addScaledVector(eye, -2.3);
+  const near = (camera.position.distanceTo(focus) + 6) / R;
+  for (const v of nodeViews) {
+    const hit = active && v.hp > 0 && v.dir.distanceTo(eye) < near
+      && (hidesView(v, camera.position, focus) || hidesView(v, camera.position, sightBody));
+    const fade = clamp(v.fade + (hit ? dt : -dt) * 5, 0, 1);
+    const swap = (fade > 0) !== (v.fade > 0);
+    v.fade = fade;
+    if (swap) writeNode(v);
+    if (fade === 0 || v.ghost.count >= GHOST_MAX) continue;
+    const i = v.ghost.count++;
+    v.ghost.setMatrixAt(i, v.matrix);
+    v.ghost.setColorAt(i, v.lucky ? GOLD : WHITE);
+    v.ghost.geometry.attributes.fade.setX(i, 1 - 0.7 * fade);
+  }
+  for (const g of Object.values(ghosts)) {
+    if (!g.count) continue;
+    g.instanceMatrix.needsUpdate = true;
+    g.instanceColor.needsUpdate = true;
+    g.geometry.attributes.fade.needsUpdate = true;
+  }
 }
 
 function setLucky(v, lucky) {
@@ -1281,7 +1353,7 @@ function addMeteor(m) {
   }
   const radius = m.pod ? 2.5 : m.fire ? EVENTS.erupt.radius : m.big ? EVENTS.meteor.finaleRadius : EVENTS.meteor.radius;
   ring.scale.setScalar(radius);
-  rock.scale.setScalar(m.pod ? 1 : m.big ? 6 : 1.8);
+  rock.scale.setScalar(m.pod ? 1 : m.big ? 4 : 1.2);
   scene.add(rock);
   meteors.set(m.id, { dir, base, ring, disc, rock, radius, big: Boolean(m.big), pod: Boolean(m.pod), at: m.at, from: m.at - (m.pod ? 1 : m.fire ? EVENTS.erupt.warn : m.big ? EVENTS.meteor.finaleWarn : EVENTS.meteor.warn) * 1000 });
 }
@@ -2992,24 +3064,10 @@ function updateAvatars(dt) {
 const focus = new THREE.Vector3(), camPos = new THREE.Vector3(), eye = new THREE.Vector3(0, 1, 0);
 let attract = 0;
 
-function clearDistance() {
-  let limit = me.dist * (moonPilot() ? 2.2 : me.pilot ? 2.4 : me.stats.view) * (eventOn('giant') && giantMark.id === me.id ? EVENTS.giant.camera : 1);
-  if (me.pilot) return limit;
-  const cp = Math.cos(me.pitch), sp = Math.sin(me.pitch);
-  rightDir.crossVectors(me.c, me.p);
-  for (const v of nodeViews) {
-    if (v.hp <= 0 || v.top < 2) continue;
-    tmpA.copy(v.dir).sub(me.p);
-    const back = -tmpA.dot(me.c) * R, side = Math.abs(tmpA.dot(rightDir)) * R;
-    if (side >= v.reach) continue;
-    const enter = back - Math.sqrt(v.reach * v.reach - side * side);
-    if (enter < 0.6) continue;
-    const reach = enter / cp;
-    if (reach > limit) continue;
-    tmpB.copy(focus).addScaledVector(me.c, -enter).addScaledVector(me.p, sp * reach);
-    if (tmpB.length() < R + v.node.h + v.top + 0.3) limit = Math.min(limit, Math.max(4, reach - 0.5 / cp));
-  }
-  return limit;
+const zoomOf = (level) => 2 / 3 + ((level - 1) / (LEVEL_CAP - 1)) ** 0.7 / 3;
+
+function viewDistance() {
+  return me.dist * zoomOf(me.level) * (moonPilot() ? 2.2 : me.pilot ? 2.4 : me.stats.view) * (eventOn('giant') && giantMark.id === me.id ? EVENTS.giant.camera : 1);
 }
 
 const killcam = { id: 0, critter: null, watched: null, t: 0, home: new THREE.Vector3(), dir: new THREE.Vector3(), fwd: new THREE.Vector3(), spin: new THREE.Vector3(), lift: 0, dist: 0, pitch: 0 };
@@ -3089,7 +3147,7 @@ function updateCamera(dt) {
   if (me.dead) up = updateKillcam(dt);
   else {
     focus.copy(up).multiplyScalar(R + me.base + Math.max(me.y, 0) * 0.5 + 3.3 + (me.pilot ? ship.alt * 0.6 : 0));
-    me.camDist += (clearDistance() - me.camDist) * Math.min(1, dt * 8);
+    me.camDist += (viewDistance() - me.camDist) * Math.min(1, dt * 8);
     camPos.copy(focus).addScaledVector(me.c, -Math.cos(me.pitch) * me.camDist).addScaledVector(up, Math.sin(me.pitch) * me.camDist);
   }
   eye.copy(up);
@@ -3326,6 +3384,7 @@ function tick(now) {
   updateMoon(dt, now);
   updateParticles(dt);
   updateCamera(dt);
+  fadeOccluders(dt);
   updatePotato(dt, now);
   updateBars();
   updateAim();

@@ -319,8 +319,10 @@ function stump() {
   ]);
 }
 
+const RESOURCE_SCALE = 1.5;
+
 export function buildNodeGeometries() {
-  return {
+  const geos = {
     pine: pine(['#2e8f47', '#3daa52', '#57c664'], false),
     pineSnow: pine(['#2a7a6a', '#35917c', SNOW], true),
     oak: oak(),
@@ -331,12 +333,11 @@ export function buildNodeGeometries() {
     gold: gold(),
     crystal: crystal(),
     stump: stump(),
-    shard: shard(),
-    mega: mega(),
-    spire: crownSpire(),
     obsidian: obsidian(),
     boom: boom(),
   };
+  for (const geo of Object.values(geos)) geo.scale(RESOURCE_SCALE, RESOURCE_SCALE, RESOURCE_SCALE);
+  return { ...geos, shard: shard(), mega: mega(), spire: crownSpire() };
 }
 
 const quill = (center, radii, azimuth, elevation, size, color) => ({

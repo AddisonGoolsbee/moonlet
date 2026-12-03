@@ -66,18 +66,18 @@ export function sunDirection(ms, out) {
 export const isNight = (p, sun) => p[0] * sun[0] + p[1] * sun[1] + p[2] * sun[2] < -0.1;
 
 export const NODE_TYPES = {
-  pine: { hp: 42, xp: 6, respawn: 25, radius: 0.5, height: 3.5 },
-  oak: { hp: 42, xp: 6, respawn: 25, radius: 0.55, height: 3.0 },
-  palm: { hp: 34, xp: 6, respawn: 25, radius: 0.4, height: 2.8 },
-  bush: { hp: 20, xp: 4, respawn: 20, radius: 0.6, height: 0.9 },
-  rock: { hp: 64, xp: 8, respawn: 30, radius: 0.85, height: 0.9 },
-  iron: { hp: 100, xp: 14, respawn: 45, radius: 0.85, height: 1.0 },
-  gold: { hp: 155, xp: 24, respawn: 60, radius: 0.85, height: 0.9 },
-  crystal: { hp: 225, xp: 40, respawn: 80, radius: 0.7, height: 1.7 },
+  pine: { hp: 42, xp: 6, respawn: 25, radius: 0.75, height: 5.25 },
+  oak: { hp: 42, xp: 6, respawn: 25, radius: 0.825, height: 4.5 },
+  palm: { hp: 34, xp: 6, respawn: 25, radius: 0.6, height: 4.2 },
+  bush: { hp: 20, xp: 4, respawn: 20, radius: 0.9, height: 1.35 },
+  rock: { hp: 64, xp: 8, respawn: 30, radius: 1.275, height: 1.35 },
+  iron: { hp: 100, xp: 14, respawn: 45, radius: 1.275, height: 1.5 },
+  gold: { hp: 155, xp: 24, respawn: 60, radius: 1.275, height: 1.35 },
+  crystal: { hp: 225, xp: 40, respawn: 80, radius: 1.05, height: 2.55 },
   mega: { hp: 600, xp: 130, respawn: 120, radius: 1.5, height: 4.0 },
   spire: { hp: 2400, xp: 900, respawn: 180, radius: 1.6, height: 9.0 },
-  boom: { hp: 26, xp: 10, respawn: 40, radius: 0.6, height: 1.1, blast: { radius: 5, damage: 110, chain: 150 } },
-  obsidian: { hp: 360, xp: 75, respawn: 90, radius: 1.0, height: 1.6 },
+  boom: { hp: 26, xp: 10, respawn: 40, radius: 0.9, height: 1.65, blast: { radius: 5, damage: 110, chain: 150 } },
+  obsidian: { hp: 360, xp: 75, respawn: 90, radius: 1.5, height: 2.4 },
 };
 
 export const CRITTERS = {
@@ -401,7 +401,7 @@ export function makeWorld(seed) {
   const clear = (p) => units(p, crown) > 15 && units(p, volcano) > PLACES.volcano.radius + 1 && units(p, springs) > 9
     && landmarks.holes.every((hole) => units(p, hole) > 5) && geysers.every((g) => units(p, g) > 3);
   const nodes = [];
-  const minChord = 2.6 / R;
+  const minChord = 3.9 / R;
   const near = new Map();
   const cell = (v) => Math.floor(v / minChord);
   const crowded = (x, y, z) => {
