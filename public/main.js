@@ -17,10 +17,12 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
 const params = new URLSearchParams(location.search);
-const lite = params.has('lite');
+const coarse = matchMedia('(pointer: coarse)').matches;
+const lite = params.has('lite') || coarse;
+document.body.classList.toggle('is-touch', coarse);
 const canvas = document.getElementById('game');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
-renderer.setPixelRatio(lite ? 1 : Math.min(window.devicePixelRatio, 2));
+renderer.setPixelRatio(lite ? Math.min(window.devicePixelRatio, coarse ? 1.5 : 1) : Math.min(window.devicePixelRatio, 2));
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(58, 1, 0.3, 2000);
 
@@ -1815,7 +1817,7 @@ ws.onclose = () => {
 hud.setPlaying(false);
 hud.showStart();
 function capturePointer() {
-  if (!me.playing || me.dead || document.pointerLockElement === canvas) return;
+  if (touch.on || !me.playing || me.dead || document.pointerLockElement === canvas) return;
   const lock = canvas.requestPointerLock();
   if (lock) lock.catch(() => {});
 }
@@ -1834,6 +1836,11 @@ const PICK_KEYS = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3, Digit5: 4 };
 window.addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT' || !me.playing) return;
   if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+  press(e.code, e.repeat);
+});
+
+function press(code, repeat) {
+  const e = { code, repeat };
   if (!e.repeat && e.code in PICK_KEYS) pick(PICK_KEYS[e.code]);
   if (!e.repeat && (e.code === 'ShiftLeft' || e.code === 'ShiftRight')) ability(performance.now());
   if (!e.repeat && e.code === 'Space' && me.stats.pound && me.y > 0.6 && !me.pounding && !me.pilot) {
@@ -1847,7 +1854,111 @@ window.addEventListener('keydown', (e) => {
     hud.toast(me.auto ? 'Auto fire on' : 'Auto fire off');
   }
   keys.add(e.code);
+}
+
+const touch = { on: coarse, move: null, look: null, x: 0, z: 0 };
+const touchEl = document.getElementById('touch'), stick = document.getElementById('stick'), knob = document.getElementById('stick-knob');
+const jumpBtn = document.getElementById('touch-jump'), abilityBtn = document.getElementById('touch-ability');
+const STICK_REACH = 55;
+
+function touchMode() {
+  if (touch.on) return;
+  touch.on = true;
+  document.body.classList.add('is-touch');
+}
+
+canvas.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  touchMode();
+  if (!me.playing || me.dead) return;
+  for (const t of e.changedTouches) {
+    if (t.clientX < innerWidth * 0.45 && !touch.move) {
+      touch.move = { id: t.identifier, x: t.clientX, y: t.clientY };
+      stick.style.left = `${t.clientX}px`;
+      stick.style.top = `${t.clientY}px`;
+      stick.classList.add('is-on');
+    } else if (!touch.look) {
+      touch.look = { id: t.identifier, x: t.clientX, y: t.clientY };
+      mouseFire = true;
+    }
+  }
+}, { passive: false });
+
+canvas.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  for (const t of e.changedTouches) {
+    if (touch.move && t.identifier === touch.move.id) {
+      let dx = t.clientX - touch.move.x, dy = t.clientY - touch.move.y;
+      const len = Math.hypot(dx, dy);
+      if (len > STICK_REACH) {
+        dx *= STICK_REACH / len;
+        dy *= STICK_REACH / len;
+      }
+      knob.style.transform = `translate(${dx}px, ${dy}px)`;
+      const live = len > STICK_REACH * 0.2;
+      touch.x = live ? dx / STICK_REACH : 0;
+      touch.z = live ? -dy / STICK_REACH : 0;
+    } else if (touch.look && t.identifier === touch.look.id) {
+      yawDelta -= (t.clientX - touch.look.x) * 0.0065;
+      me.pitch = clamp(me.pitch + (t.clientY - touch.look.y) * 0.005, 0.08, 1.25);
+      touch.look.x = t.clientX;
+      touch.look.y = t.clientY;
+    }
+  }
+}, { passive: false });
+
+function touchEnd(e) {
+  for (const t of e.changedTouches) {
+    if (touch.move && t.identifier === touch.move.id) {
+      touch.move = null;
+      touch.x = touch.z = 0;
+      knob.style.transform = '';
+      stick.classList.remove('is-on');
+    } else if (touch.look && t.identifier === touch.look.id) {
+      touch.look = null;
+      mouseFire = false;
+    }
+  }
+}
+canvas.addEventListener('touchend', touchEnd);
+canvas.addEventListener('touchcancel', touchEnd);
+
+function holdButton(btn, down, up) {
+  btn.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    btn.classList.add('is-down');
+    down();
+  }, { passive: false });
+  const release = (e) => {
+    e.preventDefault();
+    btn.classList.remove('is-down');
+    up();
+  };
+  btn.addEventListener('touchend', release);
+  btn.addEventListener('touchcancel', release);
+}
+holdButton(jumpBtn, () => press('Space', false), () => keys.delete('Space'));
+holdButton(abilityBtn, () => ability(performance.now()), () => {});
+document.getElementById('prompt').addEventListener('click', () => {
+  const key = document.getElementById('prompt-key').textContent;
+  if (key === 'G' && me.ascend) send({ t: 'ascend' });
+  else if (key === 'Space') {
+    press('Space', false);
+    setTimeout(() => keys.delete('Space'), 150);
+  }
 });
+document.addEventListener('gesturestart', (e) => e.preventDefault());
+
+function updateTouch() {
+  const show = touch.on && me.playing && !me.dead;
+  touchEl.style.display = show ? '' : 'none';
+  if (!show) return;
+  const { label } = abilityState(performance.now());
+  abilityBtn.hidden = label === null;
+  if (label !== null && abilityBtn.textContent !== label) abilityBtn.textContent = label;
+  const jump = me.swimming ? 'Dive' : me.stats.pound && me.y > 0.6 ? 'Slam' : 'Jump';
+  if (jumpBtn.textContent !== jump) jumpBtn.textContent = jump;
+}
 window.addEventListener('keyup', (e) => keys.delete(e.code));
 window.addEventListener('blur', () => { keys.clear(); mouseFire = false; });
 canvas.addEventListener('mousedown', (e) => {
@@ -1989,8 +2100,8 @@ function updateMe(dt, now) {
       me.y = 0;
       me.vy = 5.5;
     } else if (me.y < 0) me.y = 0;
-    const iz = dashing ? 1 : (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
-    const ix = dashing ? 0 : (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
+    const iz = dashing ? 1 : clamp((keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0) + touch.z, -1, 1);
+    const ix = dashing ? 0 : clamp((keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0) + touch.x, -1, 1);
     let speed = 0;
     if (ix || iz) {
       rightDir.crossVectors(me.c, me.p);
@@ -2332,6 +2443,7 @@ function tick(now) {
   updateMeteors();
   updatePlaces(now);
   updatePips(now);
+  updateTouch();
   updateClouds(dt, now);
   updateRings(dt);
   updateShip(dt, now);
