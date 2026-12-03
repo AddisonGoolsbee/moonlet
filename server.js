@@ -198,6 +198,7 @@ let moonFreeAt = 0;
 const geyserRest = lm.geysers.map(() => 0);
 let ship = null;
 let nextPlayerId = 1;
+let nextVisitorId = 1;
 let nextShotId = 1;
 let nextCritterId = 1;
 let nextMeteorId = 1;
@@ -446,13 +447,13 @@ function onUpgrade(req, socket, head) {
   socket.setNoDelay(true);
   const now = performance.now();
   const conn = {
-    socket, buf: EMPTY, parts: null, partsSize: 0, player: null,
+    socket, buf: EMPTY, parts: null, partsSize: 0, player: null, visitor: nextVisitorId++, tour: null,
     lastSeen: now, lastPing: now, windowStart: now, windowCount: 0,
   };
   conns.add(conn);
   socket.on('data', (chunk) => onData(conn, chunk));
   socket.on('close', () => forget(conn));
-  send(conn, helloMessage());
+  send(conn, { ...helloMessage(), visitor: conn.visitor });
   if (head.length) onData(conn, head);
 }
 
@@ -555,6 +556,10 @@ function onMessage(conn, text) {
     if (!pl) join(conn, msg.name, now);
     return;
   }
+  if (msg.t === 'tour') {
+    if (!pl) onTour(conn, msg.d);
+    return;
+  }
   if (!pl) return;
   switch (msg.t) {
     case 'm': return onMove(pl, msg.d, now);
@@ -576,6 +581,16 @@ function onGeyser(pl, i, now) {
   broadcast({ t: 'geyser', i, until: geyserRest[i], by: pl.id });
 }
 
+function onTour(conn, d) {
+  if (d === undefined) {
+    conn.tour = null;
+    return;
+  }
+  if (!Array.isArray(d) || d.length !== 3 || !d.every((v) => Number.isFinite(v))) return;
+  const p = unit(d);
+  if (p) conn.tour = p.map(r4);
+}
+
 function cleanName(name) {
   if (typeof name !== 'string') return 'Wanderer';
   const printable = name.replace(/[\p{C}\p{Zl}\p{Zp}<>&"']/gu, '').trim();
@@ -595,6 +610,7 @@ function uniqueName(name) {
 function join(conn, name, now) {
   const pl = addPlayer(uniqueName(cleanName(name)), conn, now);
   conn.player = pl;
+  conn.tour = null;
   rebalanceBots();
   send(conn, { t: 'you', id: pl.id, p: pl.p.map(r4) });
   sendMe(pl, now);
@@ -720,7 +736,9 @@ function snapshot(now) {
     p.push([pl.id, r4(pl.p[0]), r4(pl.p[1]), r4(pl.p[2]), r4(pl.f[0]), r4(pl.f[1]), r4(pl.f[2]), r4(pl.y), pl.mv, Math.ceil(pl.hp), flags]);
   }
   for (const critter of critters.values()) c.push(critterView(critter));
-  return { t: 's', now, p, c, b: bossView(), ship: shipView(), sea };
+  const v = [];
+  for (const conn of conns) if (conn.tour) v.push([conn.visitor, ...conn.tour]);
+  return { t: 's', now, p, c, v, b: bossView(), ship: shipView(), sea };
 }
 
 function farFromPlayers(points, self) {
@@ -862,7 +880,7 @@ function evolve(pl, cls) {
 
 function gainXp(pl, base, kind, name) {
   if (pl.dead || pl.frozen) return;
-  const n = Math.round(kind === 'kill' ? base : base * XP_SCALE * pl.stats.xpGain * (eclipsed() ? EVENTS.eclipse.xp : 1));
+  const n = Math.round(kind === 'kill' || kind === 'assist' ? base : base * XP_SCALE * pl.stats.xpGain * (eclipsed() ? EVENTS.eclipse.xp : 1));
   if (n <= 0) return;
   pl.score += Math.round(n * reignBoost(pl));
   bump(tally.xp, pl.cls, n);
@@ -984,7 +1002,7 @@ function kill(victim, source, now) {
   }
   for (const [id, n] of shares) {
     const hitter = players.get(id);
-    if (hitter) gainXp(hitter, (pot * n) / total, 'kill', victim.name);
+    if (hitter) gainXp(hitter, (pot * n) / total, id === source.id ? 'kill' : 'assist', victim.name);
   }
   victim.score = Math.floor(victim.score * DEATH_SCORE_KEEP);
   if (victim.id === reign.id) endReign();

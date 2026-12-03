@@ -513,6 +513,8 @@ function buildPlaces() {
   ship.mesh = new THREE.Mesh(geos.ship, propMaterial);
   ship.mesh.visible = false;
   scene.add(ship.mesh);
+  tour.mesh = saucer();
+  tour.mesh.visible = false;
   placeOn(new THREE.Mesh(geos.springRocks, propMaterial), places.springs, 0.25);
   flatDisc(places.springs, 6.4, R + 0.08, '#5ff2d6', 0.75);
   flatDisc(places.volcano, PLACES.volcano.crater - 0.3, R + world.height(L.volcano[0], L.volcano[1], L.volcano[2]) + 0.9, '#ff6a1f', 1);
@@ -743,7 +745,7 @@ function anyTangent(up, out) {
   return out.normalize();
 }
 
-const nearness = (dir) => (me.playing ? clamp(1 - (me.p.distanceTo(dir) * R) / 30, 0, 1) : 0);
+const nearness = (dir) => (me.playing ? clamp(1 - (me.p.distanceTo(dir) * R) / 30, 0, 1) : tour.on ? 0.7 * clamp(1 - (tour.p.distanceTo(dir) * R) / 45, 0, 1) : 0);
 
 function orient(object, up, forward) {
   tmpD.crossVectors(up, forward);
@@ -852,6 +854,7 @@ function applySnapshot(m) {
   applyCritters(m.c);
   applyBoss(m.b);
   applyShip(m.ship);
+  applyVisitors(m.v);
 }
 
 const SHOT_MAX = 700;
@@ -1320,6 +1323,142 @@ function updateShip(dt, now) {
   ship.mesh.rotateY(now / 900);
 }
 
+const TOUR = { altitude: 20, scale: 1.5, speed: 11, turn: 0.55, look: 1.4, near: 14, linger: 16000, entry: 2.5 };
+const tour = {
+  on: false, id: 0, mesh: null, follow: null, nextAim: 0, sentAt: 0, blend: 0,
+  p: new THREE.Vector3(0, 1, 0), f: new THREE.Vector3(0, 0, 1), view: new THREE.Vector3(0, 0, 1), aim: new THREE.Vector3(0, 1, 0),
+  lookDir: new THREE.Vector3(0, 1, 0), from: new THREE.Vector3(), cam: new THREE.Vector3(), look: new THREE.Vector3(),
+};
+const visitors = new Map();
+const beamGeo = new THREE.ConeGeometry(2.6, 12, 20, 1, true);
+const beamMaterial = new THREE.MeshBasicMaterial({ color: '#c9b6ff', transparent: true, opacity: 0.16, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+
+function saucer() {
+  const mesh = new THREE.Mesh(placeGeos.tour, propMaterial);
+  const beam = new THREE.Mesh(beamGeo, beamMaterial);
+  beam.position.y = -6;
+  beam.rotation.x = Math.PI;
+  mesh.add(beam);
+  mesh.scale.setScalar(TOUR.scale);
+  scene.add(mesh);
+  return mesh;
+}
+
+function placeSaucer(mesh, p, now, phase) {
+  mesh.position.copy(p).multiplyScalar(R + TOUR.altitude + Math.sin(now / 420 + phase) * 0.6);
+  orient(mesh, p, anyTangent(p, tmpB));
+  mesh.rotateY(now / 700 + phase);
+}
+
+function applyVisitors(rows) {
+  for (const v of visitors.values()) v.seen = false;
+  for (const [id, x, y, z] of rows) {
+    if (id === tour.id) continue;
+    let v = visitors.get(id);
+    if (!v) {
+      v = { mesh: saucer(), p: new THREE.Vector3(x, y, z), tp: new THREE.Vector3() };
+      visitors.set(id, v);
+    }
+    v.tp.set(x, y, z);
+    v.seen = true;
+  }
+  for (const [id, v] of visitors) {
+    if (v.seen) continue;
+    scene.remove(v.mesh);
+    visitors.delete(id);
+  }
+}
+
+function updateVisitors(dt, now) {
+  const k = 1 - Math.exp(-8 * dt);
+  for (const [id, v] of visitors) {
+    v.p.lerp(v.tp, k).normalize();
+    placeSaucer(v.mesh, v.p, now, id);
+  }
+}
+
+function turnToward(f, p, goal, max) {
+  tmpD.crossVectors(p, f);
+  tmpC.copy(goal).sub(p);
+  const turn = clamp(Math.atan2(tmpC.dot(tmpD), tmpC.dot(f)), -max, max);
+  f.multiplyScalar(Math.cos(turn)).addScaledVector(tmpD, Math.sin(turn));
+  tangentize(f, p);
+}
+
+function pickSight(now) {
+  const last = tour.follow;
+  tour.nextAim = now + TOUR.linger;
+  tour.follow = null;
+  if (boss.state === 1 || boss.state === 2) {
+    tour.aim.copy(boss.dir);
+    return;
+  }
+  let best = -Infinity;
+  for (const a of avatars.values()) {
+    if (a.dead) continue;
+    let crowd = Math.random() * 2 - (a === last ? 3 : 0);
+    for (const b of avatars.values()) if (b !== a && !b.dead && a.p.distanceTo(b.p) * R < 30) crowd++;
+    if (crowd > best) {
+      best = crowd;
+      tour.follow = a;
+    }
+  }
+  if (!tour.follow) tour.aim.randomDirection();
+}
+
+function startTour() {
+  if (!world || me.playing || tour.on) return;
+  sound.unlock();
+  tour.on = true;
+  tour.blend = 0;
+  tour.nextAim = 0;
+  tour.from.copy(camera.position);
+  tour.p.copy(camera.position).normalize();
+  anyTangent(tour.p, tour.f);
+  tour.view.copy(tour.f);
+  tour.lookDir.copy(tour.p);
+  hud.hideStart();
+  hud.setTouring(true);
+}
+
+function leaveTour() {
+  if (!tour.on) return;
+  tour.on = false;
+  tour.follow = null;
+  send({ t: 'tour' });
+  attract = Math.atan2(tour.p.z, tour.p.x);
+  hud.setTouring(false);
+  hud.showStart();
+}
+
+function updateTour(dt, now) {
+  tour.mesh.visible = tour.on;
+  if (!tour.on) return;
+  if (now >= tour.nextAim || (tour.follow && (tour.follow.dead || avatars.get(tour.follow.id) !== tour.follow))) pickSight(now);
+  const goal = tour.follow ? tour.follow.p : tour.aim;
+  if (goal.distanceTo(tour.p) * R > TOUR.near) turnToward(tour.f, tour.p, goal, TOUR.turn * dt);
+  tour.p.addScaledVector(tour.f, (TOUR.speed * dt) / R).normalize();
+  tangentize(tour.f, tour.p);
+  tangentize(tour.view, tour.p);
+  if (goal.distanceTo(tour.p) * R > 3) turnToward(tour.view, tour.p, goal, TOUR.look * dt);
+  tour.lookDir.lerp(goal, 1 - Math.exp(-3 * dt)).normalize();
+  placeSaucer(tour.mesh, tour.p, now, 0);
+  if (now - tour.sentAt < 100) return;
+  tour.sentAt = now;
+  const r = (v) => Math.round(v * 10000) / 10000;
+  send({ t: 'tour', d: [r(tour.p.x), r(tour.p.y), r(tour.p.z)] });
+}
+
+function tourCamera(dt) {
+  tour.blend = Math.min(1, tour.blend + dt / TOUR.entry);
+  const ease = smooth(0, 1, tour.blend);
+  tour.cam.copy(tour.mesh.position).addScaledVector(tour.view, -16).addScaledVector(tour.p, 7);
+  tour.look.copy(tour.lookDir).multiplyScalar(R + ground(tour.lookDir));
+  camera.position.lerpVectors(tour.from, tour.cam, ease);
+  camera.up.lerpVectors(Y_AXIS, tour.p, ease).normalize();
+  camera.lookAt(tmpA.copy(tour.look).multiplyScalar(ease));
+}
+
 const guides = {};
 
 const compass = document.getElementById('compass');
@@ -1626,6 +1765,7 @@ function setTimed(k, name, until) {
 const handlers = {
   hello(m) {
     serverOffset = m.now - performance.now();
+    tour.id = m.visitor;
     world = makeWorld(m.seed);
     buildPlanet();
     buildNodes();
@@ -1732,6 +1872,11 @@ const handlers = {
       hud.floater(`+${m.n}`, x, y - 30, 'crit');
       hud.knockout(m.name ? `Knocked out ${m.name}` : 'Knockout', m.n);
       play('levelUp', 0.8);
+      return;
+    }
+    if (m.k === 'assist') {
+      hud.floater(`+${m.n} assist`, x + (Math.random() - 0.5) * 40, y - 20, 'xp');
+      sfx.xp();
       return;
     }
     hud.floater(`+${m.n} xp`, x + (Math.random() - 0.5) * 60, y, 'xp');
@@ -2071,6 +2216,8 @@ ws.onmessage = (e) => {
 };
 ws.onclose = () => {
   me.playing = false;
+  tour.on = false;
+  hud.setTouring(false);
   document.exitPointerLock();
   hud.setPlaying(false);
   hud.hideDeath();
@@ -2096,6 +2243,8 @@ hud.onPlay((name) => {
   }
   if (!me.playing) send({ t: 'join', name });
 });
+hud.onTour(startTour);
+hud.onLeaveTour(leaveTour);
 hud.onPick(pick);
 hud.onRespawn(() => send({ t: 'respawn' }));
 hud.onEvolve(evolve);
@@ -2104,6 +2253,7 @@ const keys = new Set();
 let mouseFire = false, yawDelta = 0;
 const PICK_KEYS = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3, Digit5: 4 };
 window.addEventListener('keydown', (e) => {
+  if (e.code === 'Escape' && tour.on) return leaveTour();
   if (e.target.tagName === 'INPUT' || !me.playing) return;
   if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
   press(e.code, e.repeat);
@@ -2682,6 +2832,7 @@ function clearDistance() {
 }
 
 function updateCamera(dt) {
+  if (tour.on) return tourCamera(dt);
   if (!me.playing) {
     attract += dt * 0.07;
     camera.position.set(Math.cos(attract) * R * 2.7, R * 0.8, Math.sin(attract) * R * 2.7);
@@ -2875,7 +3026,7 @@ function updateHud(now) {
   hudAt = now + 100;
   const { label, ready } = abilityState(now);
   hud.setAbility(label, ready);
-  sound.setMusic(!me.playing ? 'menu' : boss.state === 1 || boss.state === 2 ? 'boss' : eventOn('ship') ? 'ship' : eventOn('eclipse') ? 'eclipse'
+  sound.setMusic(!me.playing && !tour.on ? 'menu' : boss.state === 1 || boss.state === 2 ? 'boss' : eventOn('ship') ? 'ship' : eventOn('eclipse') ? 'eclipse'
     : meteors.size > 0 || eventOn('swarm') || eventOn('erupt') || eventOn('flood') || eventOn('blackhole') || eventOn('giant') || reign.mine ? 'danger' : sky.material.uniforms.uDay.value > 0.5 ? 'day' : 'night');
   const wait = me.stats.regenDelay - (now - me.hurtAt) / 1000;
   const soaking = me.playing && inPlace(places.springs, PLACES.springs.radius);
@@ -2919,6 +3070,8 @@ function tick(now) {
   updateZips(now);
   updateChill();
   updateShip(dt, now);
+  updateTour(dt, now);
+  updateVisitors(dt, now);
   updateHud(now);
   updateMoon(dt, now);
   updateParticles(dt);
@@ -2939,4 +3092,4 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 
-window.__moonlet = { me, avatars, nodeViews, roster, shots, critters, boss, keys, tick };
+window.__moonlet = { me, avatars, nodeViews, roster, shots, critters, boss, keys, tick, tour, camera };
