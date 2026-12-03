@@ -103,7 +103,6 @@ const sky = new THREE.Mesh(
         float cloud = sin(d.x * 3.1 + 1.0 + uTime * 0.02) * sin(d.y * 4.3 + 2.0) * sin(d.z * 3.7 - uTime * 0.015);
         vec3 nebula = mix(vec3(0.30, 0.05, 0.42), vec3(0.03, 0.34, 0.40), 0.5 + 0.5 * sin(d.x * 5.0 + d.z * 3.0));
         night += nebula * smoothstep(0.08, 0.6, cloud) * 0.5;
-        day += vec3(0.25, 0.2, 0.1) * smoothstep(0.2, 0.7, cloud) * 0.25;
         vec3 col = mix(mix(night, day, uDay), dusk, (1.0 - abs(uDay * 2.0 - 1.0)) * 0.45);
         float s = max(dot(d, uSun), 0.0);
         col += vec3(1.0, 0.85, 0.6) * (pow(s, 700.0) * 4.0 + pow(s, 24.0) * 0.22);
@@ -139,15 +138,15 @@ meteorStreak.visible = false;
 skyGroup.add(meteorStreak);
 const streak = { t: 1, from: new THREE.Vector3(), dir: new THREE.Vector3(), next: 0 };
 
-const CLOUDS = 26, PUFFS = 6;
+const CLOUDS = 18, PUFFS = 6;
 const cloudMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 14, 10), new THREE.MeshBasicMaterial({ color: '#f6f8ff', transparent: true, opacity: 0.97, depthWrite: false }), CLOUDS * PUFFS);
 cloudMesh.frustumCulled = false;
 scene.add(cloudMesh);
 const clouds = [];
 for (let i = 0; i < CLOUDS; i++) {
-  const y = Math.random() * 1.6 - 0.8, a = Math.random() * Math.PI * 2, r = Math.sqrt(1 - y * y), size = 0.8 + Math.random() * 0.7;
+  const y = Math.random() * 1.6 - 0.8, a = Math.random() * Math.PI * 2, r = Math.sqrt(1 - y * y), size = 1.7 + Math.random() * 0.6;
   clouds.push({
-    dir: new THREE.Vector3(r * Math.cos(a), y, r * Math.sin(a)), alt: 22 + Math.random() * 12, speed: 0.006 + Math.random() * 0.01,
+    dir: new THREE.Vector3(r * Math.cos(a), y, r * Math.sin(a)), alt: 26 + Math.random() * 12, speed: 0.006 + Math.random() * 0.01,
     puffs: Array.from({ length: PUFFS }, (_, j) => {
       const along = (j - (PUFFS - 1) / 2) / ((PUFFS - 1) / 2), s = size * (2.9 - 1.5 * along * along + Math.random() * 0.5);
       return { x: along * 4.4 * size, z: (Math.random() - 0.5) * 1.6 * size, up: s * 0.35, s };
@@ -793,7 +792,7 @@ function shotSplat(s) {
   const wet = world.height(tmpB.x, tmpB.y, tmpB.z) < 0;
   tmpA.copy(tmpB).multiplyScalar(R + ground(tmpB) + 0.2);
   burst(tmpA, tmpB, wet ? '#dff4ff' : s.color, wet ? 7 : 5, wet ? 5 : 3.5, 0.9);
-  ringEffect(tmpB, R + ground(tmpB) + 0.18, s.r * 0.6, s.r * 2.4 + 0.5, 0.3, wet ? '#ffffff' : s.color, false);
+  if (me.p.distanceTo(tmpB) * R < 24) ringEffect(tmpB, R + ground(tmpB) + 0.18, s.r * 0.6, s.r * 2.4 + 0.5, 0.3, wet ? '#ffffff' : s.color, false);
   play(wet ? 'splash' : 'splat', nearness(tmpB) * 0.5);
 }
 
