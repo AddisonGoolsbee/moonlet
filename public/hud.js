@@ -1,5 +1,5 @@
-import { LEVEL_CAP, RARITY_NAMES } from '/shared/world.js';
-import { CARD_ICONS } from '/icons.js';
+import { LEVEL_CAP, RARITY_NAMES } from '../shared/world.js';
+import { CARD_ICONS } from './icons.js';
 
 const NAME_KEY = 'moonlet.name';
 const SPRING = 'cubic-bezier(.34, 1.56, .64, 1)';

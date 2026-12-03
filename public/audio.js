@@ -1,4 +1,4 @@
-import { mulberry32 } from '/shared/world.js';
+import { mulberry32 } from '../shared/world.js';
 
 const MAX_VOICES = 24;
 const LOOKAHEAD = 0.15;

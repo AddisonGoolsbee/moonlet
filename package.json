@@ -12,6 +12,7 @@
   "dependencies": {
     "@fontsource-variable/dynapuff": "5.3.0",
     "@fontsource-variable/nunito": "5.3.0",
+    "esbuild": "0.28.2",
     "sirv": "3.0.2",
     "three": "0.160.0",
     "ws": "8.23.1"

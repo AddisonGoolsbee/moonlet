@@ -1,6 +1,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import esbuild from 'esbuild';
 import sirv from 'sirv';
 import { WebSocketServer } from 'ws';
 import {
@@ -341,7 +342,7 @@ function gridCritters() {
 
 const STATIC_OPTIONS = { dev: true, etag: true, setHeaders: (res) => res.setHeader('X-Content-Type-Options', 'nosniff') };
 const STATIC = [
-  ['/vendor/three/', 'node_modules/three/build'],
+  ['/build/', 'build'],
   ['/vendor/fonts/', 'node_modules/@fontsource-variable/dynapuff/files'],
   ['/vendor/fonts/', 'node_modules/@fontsource-variable/nunito/files'],
   ['/shared/', 'shared'],
@@ -3008,7 +3009,12 @@ function countByType(things) {
   return Object.entries(counts).map(([type, n]) => `${type} ${n}`).join(', ');
 }
 
-function startServer() {
+async function startServer() {
+  const bundler = await esbuild.context({
+    entryPoints: [path.join(ROOT, 'public', 'main.js')], outdir: path.join(ROOT, 'build'),
+    bundle: true, format: 'esm', minify: true, sourcemap: 'linked', logLevel: 'warning',
+  });
+  await bundler.watch();
   rebalanceBots();
   populateCritters();
   const server = http.createServer(onRequest);
