@@ -127,14 +127,19 @@ function closePools(pools) {
 }
 
 function duelSummary(replies) {
-  const levels = {};
-  for (const { rows } of replies) {
-    for (const row of rows) {
+  const levels = {}, classes = {};
+  for (const reply of replies) {
+    for (const row of reply.rows) {
       const total = (levels[row.level] ??= { wins: 0, losses: 0, draws: 0, seconds: 0 });
       for (const key of Object.keys(total)) total[key] += row[key];
     }
+    for (const [cls, row] of Object.entries(reply.classes)) {
+      const total = (classes[cls] ??= { wins: 0, losses: 0, draws: 0 });
+      for (const key of Object.keys(total)) total[key] += row[key];
+    }
   }
-  const out = { rate: 0, games: 0, levels: {} };
+  const out = { rate: 0, games: 0, levels: {}, classes: {} };
+  for (const [cls, { wins, losses, draws }] of Object.entries(classes)) out.classes[cls] = { rate: fixed((wins + draws / 2) / (wins + losses + draws), 2), games: wins + losses + draws };
   for (const [level, { wins, losses, draws, seconds }] of Object.entries(levels)) {
     const games = wins + losses + draws;
     out.levels[level] = { rate: fixed((wins + draws / 2) / games), draws: fixed(draws / games), seconds: fixed(seconds / games, 1) };
@@ -156,9 +161,10 @@ function ffaSummary(replies) {
   };
 }
 
-async function compare(pools, a, b, { games, minutes, sharp, skills }) {
-  const duel = duelSummary(await askAll(pools, { t: 'eval', kind: 'duel', a, b, games, sharp, skills }));
-  const ffa = minutes > 0 ? ffaSummary(await askAll(pools, { t: 'eval', kind: 'ffa', a, b, minutes, sharp, skills })) : null;
+async function compare(pools, a, b, { games, minutes, sharps, skills }) {
+  const match = { t: 'eval', brains: b ? [a, b] : [a], sides: [0, b ? 1 : -1], sharps, skills };
+  const duel = duelSummary(await askAll(pools, { ...match, kind: 'duel', games }));
+  const ffa = minutes > 0 ? ffaSummary(await askAll(pools, { ...match, kind: 'ffa', minutes })) : null;
   return { duel, ffa };
 }
 
@@ -168,7 +174,7 @@ async function train() {
     samples: num('samples', 3000), gamma: num('gamma', 0.995), lambda: num('lambda', 0.95), epochs: num('epochs', 3), mbs: num('mbs', 6),
     lr: num('lr', 5e-4), clip: num('clip', 0.2), entropy: num('entropy', 0.01), valueCoef: num('value-coef', 0.5), maxNorm: num('max-norm', 0.5),
     klStop: num('kl-stop', 0.03), evalEvery: num('eval-every', 10), evalGames: num('eval-games', 6), evalMinutes: num('eval-minutes', 6),
-    leagueEvery: num('league-every', 10), leagueSize: num('league-size', 24), sharp: num('sharp', 1),
+    leagueEvery: num('league-every', 10), leagueSize: num('league-size', 24), clone: arg('phase', 'ppo') === 'clone', betaIters: num('beta-iters', 30), betaFloor: num('beta-floor', 0.25),
   };
   const iters = num('iters', Infinity);
   fs.mkdirSync(dir, { recursive: true });
@@ -193,7 +199,7 @@ async function train() {
   console.log(`training in ${dir} from iteration ${state.iter}, ${N_WEIGHTS} weights, ${workers} workers on ${pools.map((pool) => `${pool.host}:${pool.workers}`).join(' ')}, ${JSON.stringify(cfg)}`);
   const check = async () => {
     const began = performance.now();
-    const { duel, ffa } = await compare(pools, w, null, { games: cfg.evalGames, minutes: cfg.evalMinutes, sharp: cfg.sharp });
+    const { duel, ffa } = await compare(pools, w, null, { games: cfg.evalGames, minutes: cfg.evalMinutes });
     const fitness = duel.rate + 0.25 * Math.log(ffa.ratio), best = fitness > state.best;
     if (best) {
       state.best = fitness;
@@ -205,15 +211,16 @@ async function train() {
   if (state.iter === 0) await check();
   for (let done = 0; done < iters; done++) {
     const began = performance.now(), past = state.league[Math.floor(Math.random() * state.league.length)];
-    const rolls = await askAll(pools, { t: 'rollout', w, past, samples: cfg.samples, gamma: cfg.gamma, lambda: cfg.lambda });
-    const rolled = performance.now(), total = { n: 0, policy: 0, value: 0, entropy: 0, kl: 0, clipped: 0 };
+    const beta = Math.max(cfg.betaFloor, 1 - state.iter / cfg.betaIters);
+    const rolls = await askAll(pools, { t: 'rollout', w, past, samples: cfg.samples, gamma: cfg.gamma, lambda: cfg.lambda, clone: cfg.clone, beta });
+    const rolled = performance.now(), total = { n: 0, policy: 0, value: 0, entropy: 0, kl: 0, clipped: 0, heads: 0, agree: 0 };
     let rounds = 0, stop = false, norm = 0;
     for (let epoch = 0; epoch < cfg.epochs && !stop; epoch++) {
       for (let mb = 0; mb < cfg.mbs && !stop; mb++) {
-        const parts = await Promise.all(pools.map((pool) => pool.ask({ t: 'grad', w, epoch, mb, mbs: cfg.mbs, cfg: { clip: cfg.clip, entropy: cfg.entropy, valueCoef: cfg.valueCoef } })));
+        const parts = await Promise.all(pools.map((pool) => pool.ask({ t: 'grad', w, epoch, mb, mbs: cfg.mbs, cfg: { clip: cfg.clip, entropy: cfg.entropy, valueCoef: cfg.valueCoef, clone: cfg.clone } })));
         const n = sum(parts, (part) => part.stats.n), kl = sum(parts, (part) => part.stats.kl) / n;
         for (const part of parts) for (const key of Object.keys(total)) total[key] += part.stats[key];
-        if (kl > cfg.klStop) {
+        if (!cfg.clone && kl > cfg.klStop) {
           stop = true;
           break;
         }
@@ -253,8 +260,9 @@ async function train() {
     }
     log({
       iter: state.iter, samples: state.samples, rollSecs: fixed((rolled - began) / 1000, 1), gradSecs: fixed((performance.now() - rolled) / 1000, 1), rounds,
-      kinds, value: fixed(total.value / total.n), returns: fixed(Math.sqrt(sum(rolls, (roll) => roll.returns) / samples)), entropy: fixed(total.entropy / total.n),
-      kl: fixed(total.kl / total.n, 4), clipped: fixed(total.clipped / total.n), norm: fixed(norm), shares, at: new Date().toISOString(),
+      kinds, value: fixed(total.value / total.n), returns: fixed(Math.sqrt(sum(rolls, (roll) => roll.returns) / samples)),
+      ...(cfg.clone ? { beta: fixed(beta, 2), miss: fixed(total.policy / total.heads), agree: fixed(total.agree / total.heads) } : { entropy: fixed(total.entropy / total.n), kl: fixed(total.kl / total.n, 4), clipped: fixed(total.clipped / total.n) }),
+      norm: fixed(norm), shares, at: new Date().toISOString(),
     });
     if (state.iter % cfg.evalEvery === 0) await check();
     if (state.iter % 5 === 0 || done === iters - 1) save();
@@ -263,16 +271,20 @@ async function train() {
   closePools(pools);
 }
 
+const skillOf = (aim, dodge, react) => ({ aim: Number(aim), dodge: Number(dodge), react: Number(react) });
+const told = (skill) => `aim error ${skill.aim} degrees, notices ${skill.dodge * 100}% of shots, thinks every ${skill.react * 1000} ms`;
+
 async function evaluate() {
   const a = readBrain(arg('a')), b = arg('b') ? readBrain(arg('b')) : null;
-  const skill = { aim: num('aim', 3), dodge: num('dodge', 0.3), wits: num('wits', 1) }, other = { aim: num('aim-b', skill.aim), dodge: num('dodge-b', skill.dodge), wits: num('wits-b', 1) };
+  const skill = skillOf(arg('aim', 3), arg('dodge', 0.3), arg('react', 0.2)), other = skillOf(arg('aim-b', skill.aim), arg('dodge-b', skill.dodge), arg('react-b', skill.react));
+  const sharps = [num('sharp', 1), num('sharp-b', 1)];
   const pools = await openPools();
   const began = performance.now();
-  const { duel, ffa } = await compare(pools, a, b, { games: num('games', 12), minutes: num('minutes', 8), sharp: num('sharp', 1), skills: [skill, other] });
-  const told = (side) => `aim error ${side.aim} degrees, notices ${side.dodge * 100}% of shots, brain in charge ${side.wits * 100}% of the time`;
-  console.log(`${arg('a')} (A, ${told(skill)}) against ${arg('b') ?? 'the scripted bots'} (B, ${told(other)}), sharpness ${num('sharp', 1)}`);
+  const { duel, ffa } = await compare(pools, a, b, { games: num('games', 12), minutes: num('minutes', 8), sharps, skills: [skill, other] });
+  console.log(`${arg('a')} (A, ${told(skill)}, sharpness ${sharps[0]}) against ${arg('b') ?? 'the coach'} (B, ${told(other)}${b ? `, sharpness ${sharps[1]}` : ''})`);
   console.log(`mirror duels, same class and level each side, ${duel.games} games: A wins ${Math.round(duel.rate * 100)}% (a draw counts as half)`);
   for (const [level, row] of Object.entries(duel.levels)) console.log(`  level ${level}: ${Math.round(row.rate * 100)}%, draws ${Math.round(row.draws * 100)}%, mean fight ${row.seconds} s`);
+  console.log(`  by class: ${Object.entries(duel.classes).sort((x, y) => x[1].rate - y[1].rate).map(([cls, row]) => `${cls} ${Math.round(row.rate * 100)}%`).join(', ')}`);
   if (ffa) {
     console.log(`free for all, 5 a side, ${ffa.matches} matches: A's score is ${ffa.ratio}x B's (95% CI ${ffa.ratioLow} to ${ffa.ratioHigh}), A has the top scorer in ${Math.round(ffa.top * 100)}%`);
     console.log(`  per bot: final level A ${ffa.level[0]} B ${ffa.level[1]}, knockouts A ${ffa.kos[0]} B ${ffa.kos[1]}, deaths A ${ffa.deaths[0]} B ${ffa.deaths[1]}`);
@@ -281,33 +293,33 @@ async function evaluate() {
   closePools(pools);
 }
 
-// Plays lobbies seated like --mix, where each --tiers entry is name:aim:dodge:wits, and prints how each tier fares.
+// Plays lobbies seated like --mix and prints how each tier fares. A --tiers entry is name:aim:dodge:react:sharp:brain, where brain is a file or - for the coach.
 async function tiers() {
-  const a = readBrain(arg('a')), sharp = num('sharp', 1);
-  const table = Object.fromEntries(arg('tiers').split(',').map((text) => {
-    const [name, aim, dodge, wits] = text.split(':');
-    return [name, { name, aim: Number(aim), dodge: Number(dodge), wits: Number(wits) }];
+  const files = [], table = Object.fromEntries(arg('tiers').split(',').map((text) => {
+    const [name, aim, dodge, react, sharp, file] = text.split(':');
+    if (file !== '-' && !files.includes(file)) files.push(file);
+    return [name, { name, ...skillOf(aim, dodge, react), sharp: Number(sharp), brain: files.indexOf(file) }];
   }));
-  const seats = arg('mix').split(',').map((name) => table[name]);
+  const brains = files.map((file) => readBrain(file)), seats = arg('mix').split(',').map((name) => table[name]);
   const pools = await openPools();
   const totals = {};
-  for (const { rows } of await askAll(pools, { t: 'eval', kind: 'mix', a, seats, minutes: num('minutes', 8), sharp })) {
+  for (const { rows } of await askAll(pools, { t: 'eval', kind: 'mix', brains, seats, minutes: num('minutes', 8) })) {
     for (const row of rows) {
       const total = (totals[row.name] ??= { n: 0, score: 0, level: 0, kos: 0, deaths: 0, top: 0 });
       for (const key of Object.keys(total)) total[key] += row[key];
     }
   }
   const lobbies = sum(Object.values(totals), (total) => total.top);
-  console.log(`${lobbies} lobbies of ${seats.length} bots for ${num('minutes', 8)} minutes, sharpness ${sharp}`);
+  console.log(`${lobbies} lobbies of ${seats.length} bots for ${num('minutes', 8)} minutes`);
   for (const [name, total] of Object.entries(totals)) {
     const each = (key) => (total[key] / total.n).toFixed(key === 'score' ? 0 : 2), tier = table[name];
-    console.log(`  ${name.padEnd(8)} aim ${tier.aim}, notices ${tier.dodge}, wits ${tier.wits}: score ${each('score')}, level ${each('level')}, knockouts ${each('kos')}, deaths ${each('deaths')}, top of the lobby ${((100 * total.top) / lobbies).toFixed(0)}% (${(100 * seats.filter((seat) => seat === tier).length / seats.length).toFixed(0)}% of seats)`);
+    console.log(`  ${name.padEnd(8)} ${tier.brain < 0 ? 'coach' : files[tier.brain]}, ${told(tier)}, sharpness ${tier.sharp}: score ${each('score')}, level ${each('level')}, knockouts ${each('kos')}, deaths ${each('deaths')}, top of the lobby ${((100 * total.top) / lobbies).toFixed(0)}% (${((100 * seats.filter((seat) => seat === tier).length) / seats.length).toFixed(0)}% of seats)`);
   }
   if (num('games', 0) > 0) {
-    const base = table[arg('base', 'regular')];
+    const base = table[arg('base')];
     for (const tier of Object.values(table)) {
       if (tier === base) continue;
-      const duel = duelSummary(await askAll(pools, { t: 'eval', kind: 'duel', a: tier.wits > 0 ? a : null, b: null, games: num('games'), sharp, skills: [tier, base] }));
+      const duel = duelSummary(await askAll(pools, { t: 'eval', kind: 'duel', brains, sides: [tier.brain, base.brain], sharps: [tier.sharp, base.sharp], skills: [tier, base], games: num('games') }));
       console.log(`  ${tier.name} against ${base.name} in mirror duels: ${Math.round(duel.rate * 100)}% (${Object.entries(duel.levels).map(([level, row]) => `level ${level} ${Math.round(row.rate * 100)}%`).join(', ')})`);
     }
   }
@@ -319,8 +331,8 @@ else if (MODE === 'tiers') await tiers();
 else if (MODE === 'run') await train();
 else if (MODE === 'eval') await evaluate();
 else {
-  console.log('usage: node tools/train.js run [--dir tools/brains] [--pools local:48,host:48] [--iters n] [--samples 3000] [--from brain.json]');
-  console.log('       node tools/train.js eval --a brain.json [--b other.json] [--pools ...] [--games 12] [--minutes 8] [--sharp 1] [--aim 3] [--dodge 0.3] [--wits 1] [--aim-b 3] [--dodge-b 0.3]');
-  console.log('       node tools/train.js tiers --a brain.json --tiers rookie:11:0.1:0,regular:8:0.3:0,ace:3.5:0.7:1 (name:aim:dodge:wits) --mix regular,rookie,ace [--base regular] [--games 12] [--minutes 8] [--sharp 1]');
+  console.log('usage: node tools/train.js run [--phase clone|ppo] [--dir tools/brains] [--pools local:48,host:48] [--iters n] [--samples 3000] [--from brain.json]');
+  console.log('       node tools/train.js eval --a brain.json [--b other.json] [--pools ...] [--games 12] [--minutes 8] [--sharp 1] [--aim 3] [--dodge 0.3] [--react 0.2] [--sharp-b 1] [--aim-b 3] [--dodge-b 0.3] [--react-b 0.2]');
+  console.log('       node tools/train.js tiers --tiers name:aim:dodge:react:sharp:brain.json,... --mix name,name,... [--base name --games 12] [--minutes 8]');
   process.exit(1);
 }

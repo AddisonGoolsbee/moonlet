@@ -1,16 +1,18 @@
 import fs from 'node:fs';
 
-export const HEAD_NAMES = ['plan', 'move', 'fire', 'jump', 'act', 'dive'];
-export const HEADS = [7, 9, 2, 3, 3, 3];
+export const HEAD_NAMES = ['move', 'target', 'fire', 'jump', 'act', 'dive'];
+export const MOVES = 16;
+export const SLOTS = 10;
+export const HEADS = [1 + MOVES, SLOTS, 4, 2, 2, 2];
 export const HEAD = Object.fromEntries(HEAD_NAMES.map((name, i) => [name, i]));
-export const PLAN = { auto: 0, first: 1, second: 2, third: 3, farm: 4, retreat: 5, heal: 6 };
+export const HEAD_OFFSET = HEADS.map((_, h) => HEADS.slice(0, h).reduce((sum, n) => sum + n, 0));
 export const N_HEADS = HEADS.length;
 export const N_LOGITS = HEADS.reduce((sum, n) => sum + n, 0);
 export const N_OUT = N_LOGITS + 1;
-export const N_IN = 170;
-export const HIDDEN = [128, 96];
+export const N_IN = 312;
+export const HIDDEN = [192, 128];
 export const N_WEIGHTS = HIDDEN[0] * (N_IN + 1) + HIDDEN[1] * (HIDDEN[0] + 1) + N_OUT * (HIDDEN[1] + 1);
-const DEFAULT_BIAS = 3;
+export const NO_LABEL = 255;
 const [H1, H2] = HIDDEN;
 const OFF2 = H1 * (N_IN + 1);
 const OFF3 = OFF2 + H2 * (H1 + 1);
@@ -32,11 +34,6 @@ export function seedWeights(random) {
   fill(0, H1, N_IN, 1);
   fill(OFF2, H2, H1, 1);
   fill(OFF3, N_OUT, H2, 0.02);
-  let row = 0;
-  for (const size of HEADS) {
-    w[OFF3 + row * (H2 + 1)] = DEFAULT_BIAS;
-    row += size;
-  }
   return w;
 }
 
@@ -61,33 +58,33 @@ export function forward(net, x) {
   return out[N_LOGITS];
 }
 
-function softmaxes(net, sharp) {
+// `mask` holds 1 for each option that can be taken now, starting at `maskOff`. Option 0 of every head is always open.
+function softmaxes(net, mask, maskOff, sharp) {
   const { out, probs } = net;
   let off = 0;
   for (const size of HEADS) {
     let top = -Infinity, total = 0;
-    for (let i = 0; i < size; i++) top = Math.max(top, out[off + i]);
-    for (let i = 0; i < size; i++) total += probs[off + i] = Math.exp((out[off + i] - top) * sharp);
+    for (let i = 0; i < size; i++) if (mask[maskOff + off + i]) top = Math.max(top, out[off + i]);
+    for (let i = 0; i < size; i++) total += probs[off + i] = mask[maskOff + off + i] ? Math.exp((out[off + i] - top) * sharp) : 0;
     for (let i = 0; i < size; i++) probs[off + i] /= total;
     off += size;
   }
 }
 
-// Picks one option per head into `acts` and returns the log probability of that choice under the unsharpened policy. `sharp` above 1 leans toward the favourite options; Infinity is not allowed, use 50 for near greedy.
-export function decide(net, x, acts, random, sharp = 1) {
+// Picks one open option per head into `acts` and returns the log probability of that choice. `sharp` above 1 leans toward the favourite options and below 1 spreads the choice out.
+export function decide(net, x, mask, maskOff, acts, random, sharp = 1) {
   const value = forward(net, x);
-  softmaxes(net, sharp);
+  softmaxes(net, mask, maskOff, sharp);
   const { probs } = net;
   let off = 0, logp = 0;
   for (let h = 0; h < N_HEADS; h++) {
     const size = HEADS[h];
-    let roll = random(), pick = size - 1;
+    let roll = random(), pick = 0;
     for (let i = 0; i < size; i++) {
+      if (probs[off + i] === 0) continue;
+      pick = i;
       roll -= probs[off + i];
-      if (roll < 0) {
-        pick = i;
-        break;
-      }
+      if (roll < 0) break;
     }
     acts[h] = pick;
     logp += Math.log(probs[off + pick] + 1e-12);
@@ -97,34 +94,8 @@ export function decide(net, x, acts, random, sharp = 1) {
   return logp;
 }
 
-// Adds one sample's PPO gradient to `g` and its loss terms to `stats`.
-export function accumulate(net, g, x, acts, actOff, oldLogp, adv, ret, cfg, stats) {
-  const { w, h1, h2, out, probs, d1, d2, dOut } = net;
-  const value = forward(net, x);
-  softmaxes(net, 1);
-  let off = 0, logp = 0;
-  for (let h = 0; h < N_HEADS; h++) {
-    logp += Math.log(probs[off + acts[actOff + h]] + 1e-12);
-    off += HEADS[h];
-  }
-  const ratio = Math.exp(logp - oldLogp);
-  const clipped = Math.min(1 + cfg.clip, Math.max(1 - cfg.clip, ratio));
-  const live = ratio * adv <= clipped * adv;
-  const pull = live ? -adv * ratio : 0;
-  off = 0;
-  let entropy = 0;
-  for (let h = 0; h < N_HEADS; h++) {
-    const size = HEADS[h], took = acts[actOff + h];
-    let ent = 0;
-    for (let i = 0; i < size; i++) ent -= probs[off + i] * Math.log(probs[off + i] + 1e-12);
-    for (let i = 0; i < size; i++) {
-      const p = probs[off + i];
-      dOut[off + i] = pull * ((i === took ? 1 : 0) - p) + cfg.entropy * p * (Math.log(p + 1e-12) + ent);
-    }
-    entropy += ent;
-    off += size;
-  }
-  dOut[N_LOGITS] = cfg.valueCoef * (value - ret);
+function backward(net, g, x) {
+  const { w, h1, h2, d1, d2, dOut } = net;
   d2.fill(0);
   let k = OFF3;
   for (let o = 0; o < N_OUT; o++) {
@@ -151,12 +122,70 @@ export function accumulate(net, g, x, acts, actOff, oldLogp, adv, ret, cfg, stat
     g[k++] += d;
     for (let i = 0; i < N_IN; i++) g[k++] += d * x[i];
   }
+}
+
+// Adds one sample's PPO gradient to `g` and its loss terms to `stats`.
+export function accumulate(net, g, x, mask, maskOff, acts, actOff, oldLogp, adv, ret, cfg, stats) {
+  const { probs, dOut } = net;
+  const value = forward(net, x);
+  softmaxes(net, mask, maskOff, 1);
+  let off = 0, logp = 0;
+  for (let h = 0; h < N_HEADS; h++) {
+    logp += Math.log(probs[off + acts[actOff + h]] + 1e-12);
+    off += HEADS[h];
+  }
+  const ratio = Math.exp(logp - oldLogp);
+  const clipped = Math.min(1 + cfg.clip, Math.max(1 - cfg.clip, ratio));
+  const live = ratio * adv <= clipped * adv;
+  const pull = live ? -adv * ratio : 0;
+  off = 0;
+  let entropy = 0;
+  for (let h = 0; h < N_HEADS; h++) {
+    const size = HEADS[h], took = acts[actOff + h];
+    let ent = 0;
+    for (let i = 0; i < size; i++) ent -= probs[off + i] * Math.log(probs[off + i] + 1e-12);
+    for (let i = 0; i < size; i++) {
+      const p = probs[off + i];
+      dOut[off + i] = pull * ((i === took ? 1 : 0) - p) + cfg.entropy * p * (Math.log(p + 1e-12) + ent);
+    }
+    entropy += ent;
+    off += size;
+  }
+  dOut[N_LOGITS] = cfg.valueCoef * (value - ret);
+  backward(net, g, x);
   stats.n++;
   stats.policy += -Math.min(ratio * adv, clipped * adv);
   stats.value += 0.5 * (value - ret) * (value - ret);
   stats.entropy += entropy;
   stats.kl += oldLogp - logp;
   if (ratio !== clipped) stats.clipped++;
+}
+
+// Adds one sample's imitation gradient to `g`: cross entropy toward the coach's choice on every head that has one, plus the value loss.
+export function imitate(net, g, x, mask, maskOff, labels, labelOff, ret, cfg, stats) {
+  const { probs, dOut } = net;
+  const value = forward(net, x);
+  softmaxes(net, mask, maskOff, 1);
+  let off = 0;
+  for (let h = 0; h < N_HEADS; h++) {
+    const size = HEADS[h], want = labels[labelOff + h], taught = want !== NO_LABEL && mask[maskOff + off + want] === 1;
+    let best = 0;
+    for (let i = 0; i < size; i++) {
+      const p = probs[off + i];
+      if (p > probs[off + best]) best = i;
+      dOut[off + i] = taught ? p - (i === want ? 1 : 0) : 0;
+    }
+    if (taught) {
+      stats.heads++;
+      stats.policy += -Math.log(probs[off + want] + 1e-12);
+      if (best === want) stats.agree++;
+    }
+    off += size;
+  }
+  dOut[N_LOGITS] = cfg.valueCoef * (value - ret);
+  backward(net, g, x);
+  stats.n++;
+  stats.value += 0.5 * (value - ret) * (value - ret);
 }
 
 export function writeBrain(file, weights, extra = {}) {
