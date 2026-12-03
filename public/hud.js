@@ -502,7 +502,7 @@ export const hud = {
     if (state !== 'wait') return;
     regenTotal = Math.max(regenTotal, seconds);
     regenText.textContent = `Healing in ${shown}s`;
-    regenRing.style.setProperty('--left', (seconds / regenTotal).toFixed(3));
+    regenRing.style.setProperty('--left', regenTotal > 0 ? (seconds / regenTotal).toFixed(3) : '0');
   },
 
   setBuild(cards) {
