@@ -303,7 +303,7 @@ export const hud = {
     health.regen = state;
     if (state === 'wait') {
       health.waitMax = Math.max(health.waitMax, seconds);
-      health.left = (seconds / health.waitMax).toFixed(3);
+      health.left = health.waitMax > 0 ? (seconds / health.waitMax).toFixed(3) : '0';
       health.text = `Healing in ${seconds.toFixed(1)}s`;
     }
     if (state === 'heal') health.text = 'Healing';
