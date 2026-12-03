@@ -14,3 +14,6 @@
 {"gen":10,"secs":53.4,"matches":48,"fitMean":1.173,"fitMax":1.882,"fitMin":0.525,"centerVsBaseline":1.227,"step":0.1652,"norm":6.37,"at":"2026-12-03T04:55:43.628Z"}
 {"gen":11,"secs":58.2,"matches":48,"fitMean":1.206,"fitMax":2.264,"fitMin":0.478,"centerVsBaseline":1.231,"step":0.1631,"norm":6.4,"at":"2026-12-03T04:56:41.785Z"}
 {"gen":12,"secs":58.6,"matches":48,"fitMean":1.209,"fitMax":2.093,"fitMin":0.529,"centerVsBaseline":1.184,"step":0.1553,"norm":6.43,"at":"2026-12-03T04:57:40.377Z"}
+{"gen":13,"secs":48.2,"matches":48,"fitMean":1.181,"fitMax":2.061,"fitMin":0.572,"centerVsBaseline":1.24,"step":0.1511,"norm":6.46,"at":"2026-12-03T04:58:28.583Z"}
+{"gen":14,"secs":66.3,"matches":48,"fitMean":1.262,"fitMax":2.274,"fitMin":0.332,"centerVsBaseline":1.215,"step":0.1476,"norm":6.48,"at":"2026-12-03T04:59:34.929Z"}
+{"check":15,"matches":24,"ratio":1.275,"ratioCI":[1.128,1.442],"winRate":0.792,"winCI":[0.595,0.908],"topRate":0.542,"topCI":[0.351,0.721],"kos":[3.01,2.85],"deaths":[4.41,5.51],"logEdge":0.24318827845050203,"best":true,"secs":29}

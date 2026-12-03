@@ -36,20 +36,22 @@ node tools/evolve.js eval --brain a.json --vs b.json --matches 64 --minutes 10
 
 `run` resumes from `tools/brains/state.json` if it exists. Ctrl-C at any time loses at most one generation. Delete `tools/brains/` to start fresh. `eval` plays 5 v 5 and reports how often A out-scores B and how often A has the top scorer (95% Wilson intervals), the score ratio (95% t interval), and knockouts and deaths per bot.
 
-## The current run
+## The first run (stopped)
 
-- Started 2026-12-02 20:46 PST in `~/workspace/moonlet-evolve` on Addison's Mac, as the Herdr pane `moonlet-evolve`, with the command above. The branch was first merged with `main`, so it trains on the current game, including the black hole and giant events and the new cards.
-- About 55 s per generation while the Mac was also running class balance sims, so roughly 6 to 7 hours for 400 generations, less on an idle machine.
-- Checks so far, as the centre brain's score relative to the scripted bots (95% CI):
+- Ran 2026-12-02 20:46 to 21:00 PST on Addison's Mac with the `run` command above, then stopped on purpose: training moves to another computer.
+- `tools/brains/` holds its final state (generation 15 done). Running the same `run` command in this directory resumes from it. Delete `tools/brains/` first to start fresh instead.
+- The branch was merged with `main` first, so it trains on the current game, including the black hole and giant events and the new cards.
+- About 55 s per generation on the Mac while class balance sims shared the CPU, so a full 400 generations would take roughly 6 to 7 hours there; scale by core count on another machine.
+- Checks, as the centre brain's score relative to the scripted bots (95% CI):
 
 | Check (generation) | Score ratio | Win rate |
 |---|---|---|
 | 0 | 1.20 (1.03 to 1.40) | 0.71 |
 | 5 | 1.27 (1.09 to 1.48) | 0.75 |
 | 10 | 1.12 (1.00 to 1.26) | 0.58 |
+| 15 | 1.28 (1.13 to 1.44) | 0.79 |
 
   These are within noise of the built-in 1.2x edge; real learning should show as a sustained rise in later checks.
-- `tools/brains/` in this commit is a snapshot taken at generation 12, not the final result.
 
 ## When the run finishes
 
