@@ -1420,6 +1420,10 @@ function updateShip(dt, now) {
 const guides = {};
 
 const compass = document.getElementById('compass');
+let compassHalf = 0;
+const measureCompass = () => { compassHalf = (Math.min(300, compass.parentElement.clientWidth) - 22) / 2; };
+window.addEventListener('resize', measureCompass);
+measureCompass();
 
 function makeGuide(kind, color, glyph) {
   const pillar = new THREE.Mesh(
@@ -1457,7 +1461,7 @@ function guide(kind, dir, show) {
   tangentize(tmpA, me.p);
   tmpB.crossVectors(me.c, me.p);
   const angle = near ? 0 : Math.atan2(tmpA.dot(tmpB), tmpA.dot(me.c));
-  g.mark.style.transform = `translateX(${(clamp(angle / 2.4, -1, 1) * 139).toFixed(1)}px) scale(${near ? 1.25 : 1})`;
+  g.mark.style.transform = `translateX(${(clamp(angle / 2.4, -1, 1) * compassHalf).toFixed(1)}px) scale(${near ? 1.25 : 1})`;
   g.mark.style.opacity = Math.abs(angle) > 2.4 ? 0.5 : 1;
 }
 
