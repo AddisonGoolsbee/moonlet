@@ -1,0 +1,442 @@
+#!/usr/bin/env node
+// End to end test of private games: the HTTP API, WebSocket rooms, limits, idle shutdown, and the start screen in headless Chrome.
+// usage: node tools/test-rooms.js [--url http://host:port] [--shots DIR]
+// Without --url it starts its own servers, one of them with short room timeouts. With --url it skips the checks that need those.
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { configureWorld, makeWorld, R } from '../shared/world.js';
+import { ROOM_SETTINGS } from '../shared/rooms.js';
+
+const ROOT = path.join(import.meta.dirname, '..');
+const args = process.argv.slice(2);
+const flag = (name) => (args.includes(`--${name}`) ? args[args.indexOf(`--${name}`) + 1] : undefined);
+const CHROME = process.env.CHROME || (process.platform === 'darwin'
+  ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+  : path.join(os.homedir(), 'packages/moonlet-browsers/chrome-headless-shell-linux64/chrome-headless-shell'));
+const IDLE_MS = 3000;
+const MAX_ROOMS = 3;
+const CDP_MS = 30000;
+const shotsDir = flag('shots') || fs.mkdtempSync(path.join(os.tmpdir(), 'moonlet-rooms-'));
+fs.mkdirSync(shotsDir, { recursive: true });
+const children = [];
+process.on('exit', () => {
+  for (const child of children) child.kill();
+});
+process.on('uncaughtException', (err) => {
+  console.error(err);
+  process.exit(2);
+});
+process.on('unhandledRejection', (err) => {
+  console.error(err);
+  process.exit(2);
+});
+let shotCount = 0;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+let failures = 0;
+function check(name, ok, detail = '') {
+  if (!ok) failures++;
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? `: ${detail}` : ''}`);
+}
+
+async function freePort() {
+  const srv = net.createServer().listen(0, '127.0.0.1');
+  await new Promise((r) => srv.once('listening', r));
+  const { port } = srv.address();
+  await new Promise((r) => srv.close(r));
+  return port;
+}
+
+async function startServer(env) {
+  const port = await freePort();
+  const server = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', ...env }, stdio: ['ignore', 'pipe', 'inherit'] });
+  children.push(server);
+  server.stdout.on('data', (d) => process.env.VERBOSE && process.stdout.write(d));
+  const at = `http://127.0.0.1:${port}`;
+  for (let i = 0; i < 100 && !(await fetch(at).then((r) => r.ok, () => false)); i++) await sleep(100);
+  return at;
+}
+
+const own = !flag('url');
+const base = flag('url') || await startServer({});
+const origin = new URL(base).origin;
+
+const api = (pathname, init = {}, at = base) => fetch(at + pathname, { ...init, headers: { origin: new URL(at).origin, 'content-type': 'application/json', ...init.headers } });
+const createRoom = async (settings, at = base) => {
+  const res = await api('/api/rooms', { method: 'POST', body: JSON.stringify(settings) }, at);
+  return { status: res.status, body: await res.json() };
+};
+
+const humansIn = async (code, want, at = base) => {
+  let humans = -1;
+  for (let i = 0; i < 40 && humans !== want; i++, await sleep(250)) humans = (await (await api(`/api/rooms/${code}`, {}, at)).json()).humans;
+  return humans;
+};
+
+function stepToward(p, to, size, f) {
+  const d = p[0] * to[0] + p[1] * to[1] + p[2] * to[2];
+  const ahead = [to[0] - d * p[0], to[1] - d * p[1], to[2] - d * p[2]], len = Math.hypot(...ahead);
+  if (len < 1e-6) return { p, f };
+  const dir = ahead.map((v) => v / len), a = Math.min(Math.acos(Math.min(1, d)), size);
+  return { p: p.map((v, i) => v * Math.cos(a) + dir[i] * Math.sin(a)), f: dir };
+}
+
+async function volcanoOf(code) {
+  const c = connect(code);
+  const hello = await c.next((m) => m.t === 'hello');
+  c.close();
+  configureWorld(hello.room.settings);
+  return { volcano: makeWorld(hello.seed).landmarks.volcano, R };
+}
+
+function connect(room, at = base) {
+  const ws = new WebSocket(`${at.replace('http', 'ws')}/ws${room ? `?room=${room}` : ''}`, { headers: { origin: new URL(at).origin } });
+  const inbox = [];
+  const waiters = [];
+  ws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    inbox.push(m);
+    for (const w of [...waiters]) if (w.test(m)) {
+      waiters.splice(waiters.indexOf(w), 1);
+      w.resolve(m);
+    }
+  };
+  const next = (test, ms = 8000) => {
+    const found = inbox.find(test);
+    if (found) return Promise.resolve(found);
+    return new Promise((resolve, reject) => {
+      const w = { test, resolve };
+      waiters.push(w);
+      setTimeout(() => {
+        if (waiters.includes(w)) reject(new Error('timed out waiting for a message'));
+      }, ms);
+    });
+  };
+  const opened = new Promise((resolve) => {
+    ws.onopen = () => resolve(true);
+    ws.onerror = () => resolve(false);
+  });
+  const send = (m) => ws.send(JSON.stringify(m));
+  return { ws, inbox, next, opened, send, close: () => ws.close() };
+}
+
+// API
+{
+  const noOrigin = await fetch(`${base}/api/rooms`, { method: 'POST', body: '{}' });
+  check('creating a room needs a same-site origin', noOrigin.status === 403, `status ${noOrigin.status}`);
+  const bad = await api('/api/rooms', { method: 'POST', body: '{nope' });
+  check('bad JSON is rejected', bad.status === 400, `status ${bad.status}`);
+  const big = await api('/api/rooms', { method: 'POST', body: JSON.stringify({ pad: 'x'.repeat(10000) }) }).catch(() => ({ status: 'reset' }));
+  check('oversized bodies are refused', big.status !== 201, `status ${big.status}`);
+  check('unknown codes are 404', (await api('/api/rooms/ZZZZZ')).status === 404);
+  check('malformed codes are 404', (await api('/api/rooms/..%2F..')).status === 404);
+}
+
+const { status, body: clamped } = await createRoom({ bots: 99, size: 0.33, water: 71, xp: 1.1, critters: -5, events: 'lots', eventList: ['fog', 'meteor', 'nope'] });
+check('room created', status === 201, JSON.stringify(clamped));
+const s = clamped.settings;
+check('settings are clamped and snapped', s.bots === 20 && s.size === 0.5 && s.water === 70 && s.xp === 1 && s.critters === 0 && s.events === ROOM_SETTINGS.events.value,
+  JSON.stringify(s));
+check('event list keeps only real events', JSON.stringify(s.eventList) === '["meteor","fog"]', JSON.stringify(s.eventList));
+check('room is listed', (await api(`/api/rooms/${clamped.code}`)).status === 200);
+
+// Public world is untouched
+{
+  const c = connect();
+  const hello = await c.next((m) => m.t === 'hello');
+  check('public hello has no room', hello.room === null);
+  c.close();
+}
+
+// Room world: settings reach the client, exact bot count, critter scaling, world generation agrees
+{
+  const c = connect(clamped.code);
+  const hello = await c.next((m) => m.t === 'hello');
+  check('room hello carries the code and settings', hello.room?.code === clamped.code && hello.room.settings.size === 0.5);
+  check('critters 0 leaves only the 4 crown sentinels', hello.critters.length === 4, `${hello.critters.length} critters`);
+  configureWorld(hello.room.settings);
+  const world = makeWorld(hello.seed);
+  check('client builds the same small planet', R === 27 && hello.nodes.every(([id]) => id < world.nodes.length), `R ${R}, ${world.nodes.length} nodes`);
+  c.send({ t: 'join', name: 'Tester' });
+  const you = await c.next((m) => m.t === 'you');
+  const roster = await c.next((m) => m.t === 'roster' && m.r.some((p) => p.id === you.id));
+  check('room has exactly 20 bots plus the player', roster.r.length === 21, `${roster.r.length} in roster`);
+  const pos = Math.hypot(...you.p);
+  check('player spawns on the unit sphere', Math.abs(pos - 1) < 1e-3);
+  c.close();
+}
+
+// Events: frequency and the chosen list
+{
+  const { body } = await createRoom({ bots: 0, events: 4, eventList: ['fog'], critters: 2, size: 1 });
+  const c = connect(body.code);
+  const hello = await c.next((m) => m.t === 'hello');
+  check('critters 2x doubles every wild critter', hello.critters.length === 70 * 2 + 4, `${hello.critters.length} critters`);
+  c.send({ t: 'join', name: 'Eventful' });
+  const ev = await c.next((m) => m.t === 'ev', 12000).catch(() => null);
+  check('4x events start the first event within 7.5 s and only from the list', ev?.k === 'fog', JSON.stringify(ev));
+  c.close();
+}
+{
+  const { body } = await createRoom({ bots: 0, events: 0 });
+  const c = connect(body.code);
+  await c.next((m) => m.t === 'hello');
+  c.send({ t: 'join', name: 'Quiet' });
+  await sleep(own ? 9000 : 1000);
+  check('events off never starts an event', !c.inbox.some((m) => m.t === 'ev'));
+  c.close();
+}
+
+// Player limit
+{
+  const { body } = await createRoom({ bots: 0, players: 2 });
+  const a = connect(body.code), b = connect(body.code), d = connect(body.code);
+  for (const [c, name] of [[a, 'A'], [b, 'B']]) {
+    await c.next((m) => m.t === 'hello');
+    c.send({ t: 'join', name });
+    await c.next((m) => m.t === 'you');
+  }
+  await d.next((m) => m.t === 'hello');
+  d.send({ t: 'join', name: 'C' });
+  const third = await d.next((m) => m.t === 'you' || m.t === 'full');
+  check('a full room turns the extra player away', third.t === 'full');
+  for (const c of [a, b, d]) c.close();
+}
+
+// Dying and going home
+{
+  const { body } = await createRoom({ bots: 0, critters: 0, events: 0, water: -3 });
+  check('water goes down to 0', body.settings.water === 0, JSON.stringify(body.settings));
+  const { volcano, R: radius } = await volcanoOf(body.code);
+  const c = connect(body.code);
+  await c.next((m) => m.t === 'hello');
+  c.send({ t: 'join', name: 'Diver' });
+  const you = await c.next((m) => m.t === 'you');
+  c.send({ t: 'leave' });
+  check('going home is ignored while alive', (await humansIn(body.code, 1)) === 1 && !c.inbox.some((m) => m.t === 'roster' && !m.r.some((r) => r.id === you.id)));
+  let step = { p: you.p, f: null };
+  const walk = setInterval(() => {
+    step = stepToward(step.p, volcano, 6 / radius, step.f);
+    if (step.f) c.send({ t: 'm', d: [...step.p, ...step.f, 0, 1] });
+  }, 130);
+  const died = await c.next((m) => m.t === 'dead' && m.id === you.id, 20000).catch(() => null);
+  clearInterval(walk);
+  check('walking into the lava knocks the player out', died?.byName === 'the lava', JSON.stringify(died));
+  c.send({ t: 'leave' });
+  const left = await c.next((m) => m.t === 'roster' && !m.r.some((r) => r.id === you.id)).catch(() => null);
+  check('going home after a knockout takes the player out of the world', Boolean(left) && (await humansIn(body.code, 0)) === 0);
+  c.send({ t: 'join', name: 'Diver' });
+  const back = await c.next((m) => m.t === 'you' && m.id !== you.id).catch(() => null);
+  check('the same connection can play again', Boolean(back) && (await humansIn(body.code, 1)) === 1);
+  c.close();
+}
+
+// Unknown room upgrade
+{
+  const c = connect('ZZZZZ');
+  check('joining a missing room fails the upgrade', (await c.opened) === false);
+}
+
+if (own) {
+  const tight = await startServer({ ROOM_IDLE_MS: String(IDLE_MS), MAX_ROOMS: String(MAX_ROOMS) });
+  const made = [];
+  for (let i = 0; i <= MAX_ROOMS; i++) made.push(await createRoom({ bots: 0 }, tight));
+  check(`room cap of ${MAX_ROOMS} refuses another room`, made.map((r) => r.status).join(' ') === '201 201 201 503', made.map((r) => r.status).join(' '));
+  const kept = connect(made[0].body.code, tight);
+  await kept.next((m) => m.t === 'hello');
+  kept.send({ t: 'join', name: 'Stayer' });
+  await kept.next((m) => m.t === 'you');
+  await sleep(IDLE_MS + 2500);
+  check('an empty room shuts down after the idle timeout', (await api(`/api/rooms/${made[1].body.code}`, {}, tight)).status === 404);
+  check('a room with a player stays open', (await api(`/api/rooms/${made[0].body.code}`, {}, tight)).status === 200);
+  const { status: again } = await createRoom({ bots: 0 }, tight);
+  check('closed rooms free their slot', again === 201, `status ${again}`);
+  kept.close();
+  await sleep(IDLE_MS + 2500);
+  check('a room closes once its last player leaves', (await api(`/api/rooms/${made[0].body.code}`, {}, tight)).status === 404);
+}
+
+// Browser
+async function browser() {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'moonlet-chrome-'));
+  const chrome = spawn(CHROME, [
+    '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--window-size=1280,800',
+    '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--hide-scrollbars', '--mute-audio', '--no-first-run', 'about:blank',
+  ], { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
+  const stopGroup = () => {
+    try {
+      process.kill(-chrome.pid);
+    } catch (err) {
+      if (err.code !== 'ESRCH') throw err;
+    }
+  };
+  process.on('exit', stopGroup);
+  const port = await new Promise((resolve, reject) => {
+    let buf = '';
+    chrome.stderr.on('data', (d) => {
+      buf += d;
+      const m = buf.match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//);
+      if (m) resolve(Number(m[1]));
+    });
+    chrome.on('exit', () => reject(new Error('chrome exited before opening its debugging port')));
+  });
+
+  async function page(width = 1280, height = 800, mobile = false) {
+    const target = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json();
+    const ws = new WebSocket(target.webSocketDebuggerUrl);
+    await new Promise((r) => { ws.onopen = r; });
+    let id = 0;
+    const pending = new Map();
+    const errors = [];
+    ws.onmessage = (e) => {
+      const m = JSON.parse(e.data);
+      if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
+      if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') errors.push(m.params.args.map((a) => a.value ?? a.description).join(' '));
+      const p = pending.get(m.id);
+      if (!p) return;
+      pending.delete(m.id);
+      m.error ? p.reject(new Error(m.error.message)) : p.resolve(m.result);
+    };
+    const cdp = (method, params = {}) => new Promise((resolve, reject) => {
+      const call = ++id;
+      pending.set(call, { resolve, reject });
+      ws.send(JSON.stringify({ id: call, method, params }));
+      setTimeout(() => {
+        if (pending.delete(call)) reject(new Error(`${method} got no answer in ${CDP_MS / 1000} s ${JSON.stringify(params).slice(0, 120)}`));
+      }, CDP_MS);
+    });
+    await cdp('Runtime.enable');
+    await cdp('Page.enable');
+    await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile });
+    if (mobile) await cdp('Emulation.setTouchEmulationEnabled', { enabled: true });
+    const run = async (expression) => {
+      const r = await cdp('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+      if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+      return r.result.value;
+    };
+    const until = async (expression, ms = 15000) => {
+      const end = Date.now() + ms;
+      while (Date.now() < end) {
+        if (await run(expression).catch(() => false)) return true;
+        await sleep(150);
+      }
+      return false;
+    };
+    const go = async (url) => {
+      await cdp('Page.navigate', { url });
+      await sleep(400);
+    };
+    const shot = async (name) => {
+      const { data } = await cdp('Page.captureScreenshot', { format: 'png' });
+      const file = path.join(shotsDir, `${String(++shotCount).padStart(2, '0')}-${name}.png`);
+      fs.writeFileSync(file, Buffer.from(data, 'base64'));
+      return file;
+    };
+    return { cdp, run, until, go, shot, errors, close: () => cdp('Page.close').catch(() => {}) };
+  }
+
+  const host = await page();
+  await host.go(`${base}/?lite`);
+  check('home loads the public world', await host.until(`document.querySelectorAll('#private-sliders input').length > 0 && !['', 'Connecting…'].includes(document.querySelector('#status').textContent)`));
+  check('home shows the private game button', await host.run(`getComputedStyle(document.querySelector('#private-open')).display !== 'none'`));
+  await host.shot('home');
+  await host.run(`document.querySelector('#private-open').click()`);
+  check('creator opens and hides the join form', await host.until(`!document.querySelector('#private').hidden && getComputedStyle(document.querySelector('#play-form')).display === 'none'`));
+  await host.run(`(() => {
+    const set = (k, v) => { const i = document.querySelector('[data-setting="' + k + '"]'); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); };
+    set('bots', 3); set('size', 0.6); set('water', 50); set('xp', 2);
+    document.querySelector('[data-event="meteor"]').click();
+  })()`);
+  check('slider labels follow the value', await host.run(`document.querySelector('[data-setting="size"]').previousElementSibling.textContent === '60%'`));
+  check('event chips toggle off', await host.run(`document.querySelector('[data-event="meteor"]').getAttribute('aria-pressed') === 'false'`));
+  await host.shot('creator');
+  await host.run(`document.querySelector('#private-create').click()`);
+  check('create navigates into the room', await host.until(`/[?&]room=[A-Z2-9]{5}/.test(location.search) && document.querySelector('#room-code').textContent.length === 5`));
+  const code = await host.run(`document.querySelector('#room-code').textContent`);
+  check('room bar shows the settings', await host.run(`document.querySelector('#room-summary').textContent.includes('Bots 3') && document.querySelector('#room-summary').textContent.includes('World size 60%')`),
+    await host.run(`location.search + ' ' + document.querySelector('#room-summary').textContent`));
+  check('room hides the make-a-game row', await host.run(`getComputedStyle(document.querySelector('.private-row')).display === 'none'`));
+  const roomInfo = await (await api(`/api/rooms/${code}`)).json();
+  check('server got the browser settings', roomInfo.settings.bots === 3 && roomInfo.settings.size === 0.6 && roomInfo.settings.water === 50 && !roomInfo.settings.eventList.includes('meteor'), JSON.stringify(roomInfo.settings));
+  check('browser planet uses the room radius', await host.run(`import('/shared/world.js').then((m) => m.R)`) === 54 * 0.6);
+  await host.shot('room-start');
+  await host.run(`(() => { const i = document.querySelector('#name'); i.value = 'Host'; document.querySelector('.play').click(); })()`);
+  check('host joins and plays', await host.until(`document.body.classList.contains('is-playing')`));
+  check('leaderboard has the host and 3 bots', await host.until(`document.querySelectorAll('#board li').length === 4`), await host.run(`document.querySelectorAll('#board li').length`));
+  check('leaderboard title shows the code', await host.run(`document.querySelector('.board__title').textContent.includes('${code}')`));
+  await sleep(1500);
+  await host.shot('room-playing');
+
+  const { volcano, R: radius } = await volcanoOf(code);
+  await host.run(`(() => {
+    const stepToward = ${stepToward};
+    const send = WebSocket.prototype.send;
+    let step = null;
+    WebSocket.prototype.send = function (data) {
+      if (JSON.parse(data).t !== 'm') return send.call(this, data);
+      if (step) return;
+      const d = JSON.parse(data).d;
+      step = { p: d.slice(0, 3), f: d.slice(3, 6) };
+      const timer = setInterval(() => {
+        step = stepToward(step.p, ${JSON.stringify(volcano)}, ${6 / radius}, step.f);
+        send.call(this, JSON.stringify({ t: 'm', d: [...step.p, ...step.f, 0, 1] }));
+      }, 130);
+      window.stopWalk = () => { clearInterval(timer); WebSocket.prototype.send = send; };
+    };
+  })()`);
+  check('host is knocked out in the lava', await host.until(`document.querySelector('#death').classList.contains('is-open')`, 25000));
+  await host.run(`window.stopWalk()`);
+  await host.shot('death');
+  await host.run(`document.querySelector('#death-home').click()`);
+  check('Home leaves the death screen for the start screen', await host.until(`document.querySelector('#start').classList.contains('is-open') && !document.body.classList.contains('is-playing') && !document.querySelector('#death').classList.contains('is-open')`));
+  check('Home keeps the nickname', await host.run(`document.querySelector('#name').value`) === 'Host');
+  check('Home stays in the room', await host.run(`location.search.includes('room=${code}') && !document.querySelector('#room-bar').hidden`));
+  check('Home frees the player slot', (await humansIn(code, 0)) === 0);
+  await host.shot('death-home');
+  await host.run(`document.querySelector('.play').click()`);
+  check('host plays again from the start screen', await host.until(`document.body.classList.contains('is-playing')`) && (await humansIn(code, 1)) === 1);
+
+  const guest = await page(844, 390, true);
+  await guest.go(`${base}/?lite`);
+  await guest.until(`document.querySelectorAll('#private-sliders input').length > 0`);
+  await guest.run(`(() => { const i = document.querySelector('#code-input'); i.value = 'zzzzz'; i.dispatchEvent(new Event('input')); document.querySelector('#code-form').requestSubmit(); })()`);
+  check('a wrong code says so', await guest.until(`document.querySelector('#code-status').textContent === 'No game has that code'`),
+    await guest.run(`JSON.stringify([document.querySelector('#code-status').textContent, document.querySelector('#code-input').value, location.href])`));
+  await guest.run(`(() => { const i = document.querySelector('#code-input'); i.value = '${code.toLowerCase()}'; i.dispatchEvent(new Event('input')); document.querySelector('#code-form').requestSubmit(); })()`);
+  check('the code form joins the room', await guest.until(`location.search.includes('room=${code}') && document.querySelector('#room-code').textContent === '${code}'`));
+  await guest.shot('guest-phone-start');
+  await guest.run(`(() => { const i = document.querySelector('#name'); i.value = 'Guest'; document.querySelector('.play').click(); })()`);
+  const humans = await humansIn(code, 2);
+  check('guest joins the same world', humans === 2, `${humans} players in the room`);
+  check('guest plays on a phone', await guest.until(`document.body.classList.contains('is-playing')`));
+  await sleep(1500);
+  await guest.shot('guest-phone-playing');
+  await guest.go(`${base}/?lite`);
+  await guest.run(`document.querySelector('#private-open').click()`);
+  await sleep(300);
+  check('creator fits a phone screen', await guest.run(`(() => { const r = document.querySelector('#private').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })()`),
+    await guest.run(`JSON.stringify(document.querySelector('#private').getBoundingClientRect())`));
+  await guest.shot('creator-phone');
+
+  const lost = await page();
+  await lost.go(`${base}/?room=QQQQQ&lite`);
+  check('a missing room shows the ended notice', await lost.until(`document.querySelector('.start__stack').classList.contains('is-gone')`));
+  await lost.shot('room-gone');
+
+  for (const p of [host, guest, lost]) check(`no page errors`, p.errors.length === 0, p.errors.join(' | '));
+  const closed = new Promise((r) => chrome.once('exit', r));
+  const { webSocketDebuggerUrl } = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
+  const control = new WebSocket(webSocketDebuggerUrl);
+  control.onopen = () => control.send(JSON.stringify({ id: 1, method: 'Browser.close' }));
+  await closed;
+  stopGroup();
+  fs.rmSync(profile, { recursive: true, force: true });
+}
+
+if (!args.includes('--no-browser')) await browser();
+
+console.log(`\n${failures ? `${failures} FAILED` : 'all passed'}; screenshots in ${shotsDir}`);
+process.exit(failures ? 1 : 0);

@@ -142,6 +142,7 @@
       </div>
       <button id="respawn" class="respawn" type="button" tabindex="-1">Jump back in<kbd>Enter</kbd></button>
       <p class="death__note">You come back at <b>level <span id="death-level"></span></b></p>
+      <button id="death-home" class="death__home" type="button" tabindex="-1">Home</button>
     </div>
   </div>
 
@@ -162,6 +163,40 @@
       </form>
 
       <button id="tour" class="tour" type="button"><i class="ship"></i>Take a tour</button>
+      <section id="room-bar" class="room-bar panel" hidden>
+        <div class="room-bar__head">
+          <span class="room-bar__id"><span class="room-bar__label">Private game</span><b id="room-code" class="room-bar__code"></b></span>
+          <button id="room-copy" class="chip" type="button">Copy invite link</button>
+          <a id="room-leave" class="chip chip--quiet" href="/">Leave</a>
+        </div>
+        <p id="room-summary" class="room-bar__summary"></p>
+      </section>
+
+      <div class="private-row">
+        <button id="private-open" class="chip" type="button">Make a private game</button>
+        <form id="code-form" class="code-form" novalidate autocomplete="off">
+          <input id="code-input" class="code-form__input" maxlength="5" placeholder="CODE" spellcheck="false" autocomplete="off" aria-label="Private game code">
+          <button class="chip" type="submit">Join</button>
+          <span id="code-status" class="code-form__status" role="status"></span>
+        </form>
+      </div>
+
+      <section id="private" class="private panel" hidden>
+        <div class="private__head">
+          <h2 class="private__title">Private game</h2>
+          <button id="private-reset" class="chip chip--quiet" type="button">Reset</button>
+        </div>
+        <div class="private__body">
+          <div id="private-sliders" class="private__grid"></div>
+          <p class="private__label">Events</p>
+          <div id="private-events" class="private__events"></div>
+        </div>
+        <p id="private-status" class="private__status" role="status"></p>
+        <div class="private__actions">
+          <button id="private-back" class="chip chip--quiet" type="button">Back</button>
+          <button id="private-create" class="play" type="button">Create<i class="play__arrow"></i></button>
+        </div>
+      </section>
 
       <p class="touch-help panel">Left stick moves. Right stick aims and fires.</p>
       <ul class="keys panel">

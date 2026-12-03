@@ -6,15 +6,22 @@ import {
   R, TICK_MS, JUMP_DODGE, PLAYER_RADIUS, LEVEL_CAP, EVOLVE_LEVELS, POPULATION, PROTECT_MS, RESPAWN_MS,
   DEATH_LEVEL_KEEP, RARITY_WEIGHTS, UNDERDOG, SHOT_CANCEL, REIGN, ASCEND, DEATH_SCORE_KEEP, STOMP_RADIUS, STOMP_FALLOFF, STOMP_HOP, SWIM, SPAWN_CLEARANCE, LUCKY, maxHpAt, xpNeed, xpTotal, bounty, sizeOf, paceOf, sunDirection, isNight, NODE_TYPES,
   CRITTERS, CRITTER_KEYS, ENRAGE, ABILITY, PLACES, EVENTS, SHOT_KIND, CLASSES, CLASS_KEYS, evolutionsOf,
-  classForLevel, CARDS, deriveStats, shotRange, shotPosition, shotAltitude, LAUNCH_FADE, MAX_ELEVATION, PLAYER_HEIGHT, GRAVITY, JUMP_COOLDOWN, AIR_DODGE, mulberry32, makeWorld,
+  classForLevel, CARDS, deriveStats, shotRange, shotPosition, shotAltitude, LAUNCH_FADE, MAX_ELEVATION, PLAYER_HEIGHT, GRAVITY, JUMP_COOLDOWN, AIR_DODGE, mulberry32, makeWorld, configureWorld, BASE_LIFT,
 } from './shared/world.js';
+import { ROOM_CODE } from './shared/rooms.js';
+import { roomApi, enterRoom } from './rooms.js';
+import { N_IN, N_HEADS, N_LOGITS, HEADS, HEAD, HEAD_OFFSET, MOVES, SLOTS, makeNet, readBrain, forward, decide, accumulate } from './brain.js';
+
+const ROOM = process.env.MOONLET_ROOM ? JSON.parse(process.env.MOONLET_ROOM) : null;
+const SETTINGS = ROOM?.settings;
+if (SETTINGS) configureWorld(SETTINGS);
 
 const ROOT = import.meta.dirname;
 const HOST = process.env.HOST || '127.0.0.1';
 const PORT = Number(process.env.PORT || 8787);
 const ARGV = process.argv.slice(2);
 const option = (name) => (ARGV.includes(`--${name}`) ? ARGV[ARGV.indexOf(`--${name}`) + 1] : undefined);
-const CLI = ['duel', 'matrix', 'gap', 'ffa', 'arena'].find((mode) => ARGV.includes(`--${mode}`));
+const CLI = ['duel', 'matrix', 'gap', 'ffa', 'arena', 'worker'].find((mode) => ARGV.includes(`--${mode}`));
 const SEED = Number(option('seed') || process.env.SEED || Math.floor(Math.random() * 1e6));
 if (CLI) Math.random = mulberry32(SEED);
 const TUNE_ROOTS = { classes: CLASSES, ability: ABILITY, critters: CRITTERS };
@@ -31,8 +38,9 @@ const tally = { chosen: {}, kills: {}, deaths: {}, xp: {}, minutes: {} };
 const bump = (table, key, n = 1) => {
   table[key] = (table[key] || 0) + n;
 };
-const XP_SCALE = Number(process.env.XP_SCALE || 1);
+const XP_SCALE = Number(process.env.XP_SCALE || 1) * (SETTINGS ? SETTINGS.xp : 1);
 const TEST_CLASS = process.env.TEST_CLASS;
+const BRAIN_DIR = option('brains') || process.env.BOT_BRAINS || path.join(import.meta.dirname, 'brains');
 
 const MAX_CONNS = 40;
 const MAX_PAYLOAD = 16 * 1024;
@@ -96,6 +104,7 @@ const TOUCH_GAP_S = 0.8;
 const JINK_S = 0.3;
 const BURST_GAP_S = 0.15;
 const SPIT_BAND = [10, 16];
+const CHARGER_GAP = 0.6;
 const MINION_LEASH = 8;
 const WARDEN_LEASH = 12;
 const WARDEN_GAP = 3.5;
@@ -127,7 +136,6 @@ const FIREBALL_NEAR = 10;
 const RUSH_REGROW_MS = 4000;
 const POD_WARN_MS = 1000;
 const HUNT_PACKS = 3;
-const BOT_ERRAND_RANGE = 120;
 const MOON = { id: 0, name: 'the Moon' };
 const METEOR = { id: 0, name: 'a meteor' };
 const LAVA = { id: 0, name: 'the lava' };
@@ -140,45 +148,39 @@ const BOT_NAMES = [
   'Senebot', 'Zenobot', 'Machiabotli', 'Thomas Hobbot', 'Descabot', 'Spinobot', 'Botsseau', 'Voltbot', 'Kantbot',
   'Botpenhauer', 'Botkegaard', 'Nietzbot', 'Botrand', 'Wittgenbot', 'J.P. Botre', 'de Botvoir', 'Albot Camus',
 ];
-const BOT_THREAT_RANGE = 6;
 const BOT_BODY = 0.4;
-const BOT_AIM_ERROR = ((CLI ? 3 : 8) * Math.PI) / 180;
+const DEGREE = Math.PI / 180;
+const BOT_THINK_S = 0.2;
+const BOT_SKILL = { aim: 3, dodge: 0.3, react: BOT_THINK_S };
+const BOT_TIERS = {
+  rookie: { brain: 'basic', aim: 11, dodge: 0.1, react: 0.4, sharp: 1 },
+  regular: { brain: 'basic', aim: 8, dodge: 0.3, react: 0.2, sharp: 2 },
+  veteran: { brain: 'veteran', aim: 6, dodge: 0.45, react: 0.25, sharp: 1 },
+  ace: { brain: 'ace', aim: 3.5, dodge: 0.7, react: 0.2, sharp: 1 },
+};
+const BOT_MIX_NAMES = (process.env.BOT_MIX || 'rookie,regular,veteran,ace,rookie,regular,rookie,veteran,regular').split(',');
+for (const name of BOT_MIX_NAMES) if (!Object.hasOwn(BOT_TIERS, name)) throw new Error(`BOT_MIX names an unknown tier "${name}", expected ${Object.keys(BOT_TIERS).join(', ')}`);
+const BOT_MIX = Array.from({ length: SETTINGS ? SETTINGS.bots : MAX_BOTS }, (_, i) => BOT_MIX_NAMES[i % BOT_MIX_NAMES.length]);
 const BOT_RANGE = 40;
-const BOT_GRUDGE_S = 10;
-const BOT_SCAN_S = 1;
-const BOT_AGGRO_RANGE = 18;
-const BOT_AGGRO_CHANCE = 0.5;
-const BOT_AGGRO_LEVEL = 3;
-const BOT_AGGRO_LEVEL_GAP = 2;
-const BOT_FLEE_HP = 0.35;
-const BOT_RESTED_HP = 0.8;
-const BOT_GOLEM_LEVEL = 6;
-const BOT_SENTINEL_LEVEL = 10;
-const BOT_DASH_RANGE = [5, 12];
-const BOT_DUEL_SHARE = [0.3, 0.5];
-const BOT_FLEE_RANGE = 30;
 const BOT_WATER_RANGE = 28;
-const BOT_DIVE_SCARE_MS = 700;
 const BOT_FIRING_MS = 300;
 const BOT_DODGE_S = 0.6;
 const BOT_DODGE_MARGIN = 0.4;
-const BOT_DODGE_SHARE = 0.3;
 const BOT_CLEARANCE = 0.15;
 const BOT_SHELL_S = 1.2;
-const BOT_WOBBLE = 0.5;
 const BOT_ARC_PAST = 0.6;
-const BOT_CHARGE_CHANCE = 0.3;
-const BOT_GIANT_RANGE = 70;
 const BOT_HOLE_GAP = 3;
 const DUEL_SPREAD = [20, 30];
 const DUEL_LIMIT_S = 90;
 const FFA_BOTS = 10;
 const GAP_PAIRS = [[1, 5], [5, 10], [10, 15], [10, 20], [20, 30], [1, 10], [1, 20]];
-const BOT_RETARGET_S = 8;
-const BOT_STRAFE_S = [0.6, 2];
-const BOT_FARM_BAND = [4, 9];
-const BOT_KITE_BAND = [10, 14];
-const BOT_STOMP_BAND = [0, 2];
+const BOT_SIGHT = 45;
+const BOT_MENACE_SIGHT = 16;
+const BOT_HURT_MS = 2000;
+const BOT_FAIR_LEVEL = 3;
+const BOT_FAIR_GAP = 2;
+const BOT_GRUDGE_MS = 10000;
+const REWARD = { xp: 1, xpCap: 3, dealt: 1, taken: 0.5, ko: 3, bully: 0.5, death: 1.5, deathLevel: 0.25, stall: 5 };
 const DETOUR_S = 1.5;
 const DETOURS = [50, -50, 100, -100].map((deg) => (deg * Math.PI) / 180);
 
@@ -192,7 +194,7 @@ const PLAIN_NODES = new Set(['boom', 'mega', 'obsidian', 'spire']);
 const rollLucky = (node) => !PLAIN_NODES.has(node.type) && Math.random() < LUCKY.chance;
 for (const node of nodes) node.lucky = rollLucky(node);
 const fuses = new Set();
-const CROWN_KEEPOUT = PLACES.crown.sentinelRing + CRITTERS.sentinel.sense + 3;
+const CROWN_KEEPOUT = PLACES.crown.sentinelRing + CRITTERS.sentinel.sense * Math.min(1, R / 54) + 3;
 const LAVA_KEEPOUT = PLACES.volcano.crater + 1.5;
 
 const conns = new Set();
@@ -201,7 +203,12 @@ const shots = new Map();
 const critters = new Map();
 const zones = new Map();
 const critterQueue = [];
-const events = { wait: EVENTS.firstDelay, order: [...EVENTS.cycle], index: 0, active: null };
+const EVENT_CYCLE = SETTINGS ? SETTINGS.eventList : EVENTS.cycle;
+const EVENT_GAP = EVENTS.gap / (SETTINGS ? SETTINGS.events : 1);
+const EVENT_FIRST = EVENTS.firstDelay / (SETTINGS ? SETTINGS.events : 1);
+const CRITTER_SHARE = SETTINGS ? SETTINGS.critters * SETTINGS.size ** 2 : 1;
+const critterCount = (def) => Math.round(def.count * CRITTER_SHARE);
+const events = { wait: EVENT_FIRST, order: [...EVENT_CYCLE], index: 0, active: null };
 const sun = [0, 0, 0];
 let timed = null;
 let meteor = null;
@@ -299,7 +306,7 @@ function findPoints(what, fits) {
 }
 
 const spawnPoints = findPoints('valid spawn point', (h) => h > 0.4 && h < 2.0);
-const highPoints = findPoints('high ground for golems', (h) => h > GOLEM_SPAWN_FLOOR);
+const highPoints = findPoints('high ground for golems', (h) => h > GOLEM_SPAWN_FLOOR + world.lift - BASE_LIFT);
 const CRITTER_HOME = { blob: spawnPoints, hopper: spawnPoints, spitter: spawnPoints, golem: highPoints, popper: spawnPoints, charger: spawnPoints };
 const sentinelPosts = lm.sentinels.map((p) => ({ p, left: 0, critter: null }));
 
@@ -375,6 +382,7 @@ function buildRoutes() {
     add('/' + path.relative(pub, file).split(path.sep).join('/'), file);
   }
   add('/shared/world.js', path.join(ROOT, 'shared', 'world.js'));
+  add('/shared/rooms.js', path.join(ROOT, 'shared', 'rooms.js'));
   return routes;
 }
 
@@ -387,6 +395,7 @@ function notFound(res) {
 
 function onRequest(req, res) {
   const pathname = req.url.split('?')[0];
+  if (pathname === '/api/rooms' || pathname.startsWith('/api/rooms/')) return roomApi(req, res, pathname, sameOrigin(req));
   const route = (req.method === 'GET' || req.method === 'HEAD') && routes.get(pathname === '/' ? '/index.html' : pathname);
   if (!route) return notFound(res);
   fs.stat(route.file, (err, stat) => {
@@ -462,6 +471,8 @@ function onUpgrade(req, socket, head) {
   const reject = (status) => socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
   const key = req.headers['sec-websocket-key'];
   if (req.url.split('?')[0] !== '/ws') return reject('404 Not Found');
+  const code = new URLSearchParams(req.url.split('?')[1]).get('room');
+  if (!ROOM && code !== null) return ROOM_CODE.test(code) && enterRoom(code, req, socket, head) ? undefined : reject('404 Not Found');
   if (req.method !== 'GET' || req.headers.upgrade?.toLowerCase() !== 'websocket'
     || req.headers['sec-websocket-version'] !== '13' || !WS_KEY.test(key ?? '')) return reject('400 Bad Request');
   if (!sameOrigin(req)) return reject('403 Forbidden');
@@ -584,6 +595,7 @@ function onMessage(conn, text) {
     return;
   }
   if (!pl) return;
+  if (msg.t === 'leave') return onLeave(conn, pl);
   switch (msg.t) {
     case 'm': return onMove(pl, msg.d, now);
     case 'fire': return onFire(pl, msg.d, msg.e, msg.c, now);
@@ -631,6 +643,7 @@ function uniqueName(name) {
 }
 
 function join(conn, name, now) {
+  if (SETTINGS && humanCount() >= SETTINGS.players) return send(conn, { t: 'full' });
   const pl = addPlayer(uniqueName(cleanName(name)), conn, now);
   conn.player = pl;
   conn.tour = null;
@@ -688,6 +701,14 @@ function onFire(pl, d, e, c, now) {
   if (aim) fire(pl, aim, Math.min(MAX_ELEVATION, Math.max(0, e)), now, Math.min(1, Math.max(0, c ?? 0)));
 }
 
+function onLeave(conn, pl) {
+  if (!pl.dead) return;
+  conn.player = null;
+  removePlayer(pl);
+  rebalanceBots();
+  broadcastRoster();
+}
+
 function onRespawn(pl, now) {
   if (pl.dead && now >= pl.respawnAt) respawn(pl, now);
 }
@@ -722,6 +743,7 @@ function helloMessage() {
     t: 'hello',
     now,
     seed: SEED,
+    room: ROOM,
     nodes: nodes.filter((n) => n.lucky || n.hp < n.def.hp).map((n) => [n.id, Math.ceil(n.hp), n.lucky ? 1 : 0]),
     roster: roster(),
     shots: [...shots.values()].map(shotView),
@@ -931,6 +953,7 @@ function gainXp(pl, base, kind, name) {
   if (pl.dead || pl.frozen) return;
   const n = Math.round(kind === 'kill' || kind === 'assist' ? base : base * XP_SCALE * pl.stats.xpGain * (eclipsed() ? EVENTS.eclipse.xp : 1));
   if (n <= 0) return;
+  if (pl.bot) pl.bot.rew += REWARD.xp * Math.min(REWARD.xpCap, n / xpNeed(pl.level));
   pl.score += Math.round(n * reignBoost(pl));
   bump(tally.xp, pl.cls, n);
   if (pl.conn) send(pl.conn, { t: 'xp', n, k: kind, name });
@@ -1022,13 +1045,12 @@ function hurtPlayer(pl, damage, source, now, powered) {
   pl.hp -= dealt;
   if (source.stats && source !== pl) source.dealt += dealt;
   pl.lastHurt = now;
+  if (pl.bot) pl.bot.rew -= (REWARD.taken * dealt) / pl.maxHp;
+  const hitter = source.id > 0 && source.id !== pl.id ? players.get(source.id) : null;
+  if (hitter?.bot) hitter.bot.rew += (REWARD.dealt * fairGame(hitter, pl, now) * dealt) / pl.maxHp;
   while (pl.hits.length && now - pl.hits[0].at > ASSIST_MS) pl.hits.shift();
   pl.hits.push({ by: source.id, n: dealt, at: now });
   if (isGiant(pl) && source.id > 0 && source.id !== pl.id) timed.hits.set(source.id, (timed.hits.get(source.id) || 0) + dealt);
-  if (pl.bot && source.id > 0 && source.id !== pl.id) {
-    pl.bot.foe = source.id;
-    pl.bot.foeLeft = BOT_GRUDGE_S;
-  }
   broadcast({ t: 'hurt', id: pl.id, by: source.id, hp: Math.ceil(pl.hp), n: Math.round(dealt), c: powered ? 1 : undefined });
   if (pl.hp <= 0) kill(pl, source, now);
   else pl.hpDirty = true;
@@ -1037,6 +1059,11 @@ function hurtPlayer(pl, damage, source, now, powered) {
 
 function kill(victim, source, now) {
   victim.dead = true;
+  const fell = victim.level, slayer = source.id !== victim.id ? players.get(source.id) : null;
+  if (slayer?.bot) {
+    slayer.bot.rew += REWARD.ko * fairGame(slayer, victim, now);
+    slayer.bot.kos++;
+  }
   bump(tally.deaths, victim.cls);
   if (players.has(source.id)) bump(tally.kills, players.get(source.id).cls);
   if (players.has(source.id) && source.id !== victim.id) players.get(source.id).kos++;
@@ -1076,6 +1103,11 @@ function kill(victim, source, now) {
   setProgress(victim);
   refreshEvo(victim);
   openOffer(victim);
+  if (victim.bot) {
+    victim.bot.rew -= REWARD.death + REWARD.deathLevel * (fell - victim.level);
+    victim.bot.deaths++;
+    botClose(victim, 1);
+  }
   broadcast({ t: 'dead', id: victim.id, by: source.id, byName: source.name });
   broadcastRoster();
 }
@@ -1677,7 +1709,7 @@ function sweepShots(now) {
 const newWalker = () => ({ side: Math.random() < 0.5 ? 1 : -1, detour: 0, detourLeft: 0 });
 const above = (floor) => (pos) => heightAt(pos) >= floor;
 const onLand = above(LAND_MIN);
-const onHighGround = above(GOLEM_FLOOR);
+const onHighGround = above(GOLEM_FLOOR + world.lift - BASE_LIFT);
 const footing = (critter) => (critter.type === 'golem' && critter.owner === 0 ? onHighGround : onLand);
 
 function walk(walker, p, dir, angle, dt, allowed) {
@@ -1732,7 +1764,7 @@ function spawnPack(type, n) {
 
 function populateCritters() {
   for (const [type, def] of Object.entries(CRITTERS)) {
-    for (let left = def.count; left > 0;) {
+    for (let left = critterCount(def); left > 0;) {
       const n = type === 'blob' ? Math.min(left, Math.round(between(PACK))) : 1;
       spawnPack(type, n);
       left -= n;
@@ -1753,7 +1785,7 @@ function removeCritter(critter, by) {
   if (critter.owner !== 0 || critter.temp) return;
   let have = critterQueue.filter((entry) => entry.type === critter.type).length;
   for (const other of critters.values()) if (other.type === critter.type && other.owner === 0 && !other.temp) have++;
-  if (have < critter.def.count) critterQueue.push({ type: critter.type, left: between(CRITTER_RESPAWN_S) });
+  if (have < critterCount(critter.def)) critterQueue.push({ type: critter.type, left: between(CRITTER_RESPAWN_S) });
 }
 
 function hurtCritter(critter, damage, owner) {
@@ -1772,14 +1804,15 @@ function hurtCritter(critter, damage, owner) {
   return dealt;
 }
 
-function nearestPlayer(p, range, now) {
-  let best = null, bestGap = range;
+function nearestPlayer(p, range, now, reach) {
+  let best = null, bestRank = Infinity;
   for (const pl of players.values()) {
     if (pl.dead || untouchable(pl, now)) continue;
     const gap = dist(p, pl.p);
-    if (gap < bestGap) {
+    const rank = reach(pl.p) ? gap : gap + range;
+    if (gap < range && rank < bestRank) {
       best = pl;
-      bestGap = gap;
+      bestRank = rank;
     }
   }
   return best;
@@ -1787,7 +1820,7 @@ function nearestPlayer(p, range, now) {
 
 function preyOf(critter, sense, now) {
   if (critter.owner > 0) return nearestFoe(players.get(critter.owner), critter.p, sense, now);
-  if (critter.prey === 0) return nearestPlayer(critter.p, sense, now);
+  if (critter.prey === 0) return nearestPlayer(critter.p, sense, now, footing(critter));
   const marked = players.get(critter.prey);
   return marked && !marked.dead && !untouchable(marked, now) ? marked : null;
 }
@@ -1853,12 +1886,21 @@ function critterTick(critter, now, dt) {
   let dir = critter.f, speed = def.speed * (mad ? ENRAGE.speed : 1) * slowed(critter, now);
   if (def.fuse && fuse(critter, prey, now)) return;
   if (def.charge && rush(critter, prey, now, dt)) return;
+  if (line && !footing(critter)(prey.p) && !footing(critter)(advance(critter.p, line, (speed * dt) / R))) {
+    critter.f = line;
+    return;
+  }
   if (line && (def.touch > 0 || def.fuse || def.charge)) {
-    if (def.touch > 0 && dist(critter.p, prey.p) < def.radius + radiusOf(prey)) {
+    const gap = dist(critter.p, prey.p) - def.radius - radiusOf(prey);
+    if (def.touch > 0 && gap < 0) {
       critter.f = line;
       return bite(critter, prey, def.touch * (mad ? ENRAGE.touch : 1), now);
     }
-    dir = line;
+    if (def.charge && gap < CHARGER_GAP) {
+      critter.f = line;
+      if (gap >= 0) return;
+    }
+    dir = def.charge && gap < 0 ? flip(line) : line;
   } else if (line && def.shoot) {
     const gap = dist(critter.p, prey.p);
     critter.f = line;
@@ -2301,8 +2343,9 @@ function tickReign(now, dt) {
   }
   if (stage >= 2 && reign.barrageIn <= 0) {
     reign.barrageIn = REIGN.barrage.every;
-    dropRock(top.p, EVENTS.meteor.warn, 'stray', now);
-    for (let i = 0; i < REIGN.barrage.rocks[stage]; i++) dropRock(scatter(top.p, REIGN.barrage.spread), EVENTS.meteor.warn, 'stray', now);
+    const warn = Math.max(EVENTS.meteor.warn, (REIGN.barrage.escape * (EVENTS.meteor.radius + top.radius)) / runSpeed(top, now));
+    dropRock(top.p, warn, 'stray', now);
+    for (let i = 0; i < REIGN.barrage.rocks[stage]; i++) dropRock(scatter(top.p, REIGN.barrage.spread), warn, 'stray', now);
   }
   if (stage >= 3 && reign.podIn <= 0) {
     reign.podIn = REIGN.pods.every;
@@ -2658,9 +2701,9 @@ function shuffled(list) {
 }
 
 function nextEvent() {
-  for (let tries = 0; tries < EVENTS.cycle.length; tries++) {
+  for (let tries = 0; tries < EVENT_CYCLE.length; tries++) {
     if (events.index === events.order.length) {
-      events.order = shuffled(EVENTS.cycle);
+      events.order = shuffled(EVENT_CYCLE);
       events.index = 0;
     }
     const name = events.order[events.index++];
@@ -2676,7 +2719,7 @@ function tickEvents(now, dt) {
   if (events.active) {
     if ((TIMED.has(events.active) ? runTimed : EVENT_RUN[events.active])(now, dt)) return;
     events.active = null;
-    events.wait = EVENTS.gap;
+    events.wait = EVENT_GAP;
     return;
   }
   if (!CLI && !humanCount()) return;
@@ -2684,7 +2727,7 @@ function tickEvents(now, dt) {
   if (events.wait > 0) return;
   const name = nextEvent();
   if (name) EVENT_START[name]();
-  if (!name || Object.hasOwn(SIDE_EVENTS, name)) events.wait = EVENTS.gap;
+  if (!name || Object.hasOwn(SIDE_EVENTS, name)) events.wait = EVENT_GAP;
   else events.active = name;
 }
 
@@ -2695,22 +2738,28 @@ function trackMotion(pl, dt) {
   pl.was = pl.p;
 }
 
-function addBot(now) {
+function addBot(now, brain = HOUSE_BRAIN, skill = BOT_SKILL) {
   const used = new Set([...players.values()].map((pl) => pl.name));
   const free = BOT_NAMES.filter((name) => !used.has(name));
   const bot = addPlayer(uniqueName(pickOne(free.length ? free : BOT_NAMES)), null, now);
   bot.bot = {
-    walker: newWalker(), target: null, retargetIn: 0, foe: 0, foeLeft: 0, rival: 0, resting: false,
-    scanIn: Math.random() * BOT_SCAN_S, strafe: 1, strafeLeft: 0, wobble: 0, vy: 0, jumpAt: 0, evade: null, chargedFor: -1, charge: 0,
+    walker: newWalker(), vy: 0, jumpAt: 0, diving: 0, brain, skill,
+    mind: new Uint8Array(N_HEADS), thinkIn: Math.random() * skill.react, slots: Array(SLOTS).fill(null), focus: null, incoming: null,
+    rew: 0, step: -1, kos: 0, deaths: 0,
   };
   return bot;
 }
 
+// Bots hold the first seats of BOT_MIX, so any lobby size keeps the tier shares. Within a tier the lowest scorer leaves first.
 function rebalanceBots() {
-  const bots = [...players.values()].filter((pl) => pl.bot).sort((a, b) => a.score - b.score);
-  const want = Math.min(MAX_BOTS, Math.max(0, POPULATION - (players.size - bots.length)));
-  for (let i = bots.length; i < want; i++) addBot(clock.now());
-  for (let i = 0; i < bots.length - want; i++) removePlayer(bots[i]);
+  const bots = [...players.values()].filter((pl) => pl.bot).sort((a, b) => b.score - a.score);
+  const seats = BOT_MIX.slice(0, SETTINGS ? SETTINGS.bots : Math.max(0, POPULATION - (players.size - bots.length)));
+  for (const bot of bots) {
+    const at = seats.indexOf(bot.bot.tier);
+    if (at < 0) removePlayer(bot);
+    else seats.splice(at, 1);
+  }
+  for (const tier of seats) addBot(clock.now(), TIER_BRAINS[tier], BOT_TIERS[tier]).bot.tier = tier;
 }
 
 function removePlayer(pl) {
@@ -2725,93 +2774,378 @@ function removePlayer(pl) {
   broadcast({ t: 'potato', id: heir.id, name: heir.name });
 }
 
-function botFoe(bot, now) {
-  const s = bot.bot;
-  const rival = players.get(s.rival);
-  if (rival) return rival.dead || untouchable(rival, now) ? null : rival;
-  const giant = timedIs('giant') ? players.get(timed.target) : null;
-  if (giant && giant !== bot && !giant.dead && !untouchable(giant, now) && dist(bot.p, giant.p) < BOT_GIANT_RANGE) return giant;
-  const foe = players.get(s.foe);
-  if (foe && !foe.dead && s.foeLeft > 0 && !untouchable(foe, now)) return foe;
-  s.foe = 0;
-  if (s.scanIn > 0) return null;
-  s.scanIn = BOT_SCAN_S;
-  let nearest = null, nearestGap = BOT_AGGRO_RANGE;
-  for (const pl of players.values()) {
-    if (pl === bot || pl.dead || pl.level < BOT_AGGRO_LEVEL) continue;
-    if (pl.level < bot.level - BOT_AGGRO_LEVEL_GAP || untouchable(pl, now)) continue;
-    const gap = dist(bot.p, pl.p);
-    if (gap <= nearestGap) {
-      nearest = pl;
-      nearestGap = gap;
-    }
-  }
-  if (!nearest || Math.random() >= BOT_AGGRO_CHANCE) return null;
-  s.foe = nearest.id;
-  s.foeLeft = BOT_GRUDGE_S;
-  return nearest;
+const houseNets = new Map();
+
+// A brain by tier name from the brains folder, or by file path.
+function houseBrain(name, sharp = 1) {
+  const file = name.endsWith('.json') ? name : path.join(BRAIN_DIR, `${name}.json`);
+  if (!houseNets.has(file)) houseNets.set(file, makeNet(readBrain(file)));
+  return { net: houseNets.get(file), record: false, sharp };
 }
 
-function botTarget(bot) {
-  const veteran = bot.level >= BOT_SENTINEL_LEVEL;
-  let best = null, bestWeight = 0;
-  const weigh = (thing) => {
-    if (!veteran && dist(thing.p, lm.crown) < CROWN_KEEPOUT) return;
-    const weight = (thing.def.xp / thing.def.hp / (6 + dist(bot.p, thing.p))) * (0.5 + Math.random());
-    if (weight > bestWeight) {
-      best = thing;
-      bestWeight = weight;
-    }
-  };
-  for (const node of nodes) if (node.hp > 0 && !node.def.blast) weigh(node);
-  for (const critter of critters.values()) {
-    if (critter.owner === bot.id || (critter.type === 'golem' && bot.level < BOT_GOLEM_LEVEL)) continue;
-    if ((critter.type === 'warden' || critter.type === 'sentinel') && !veteran) continue;
-    weigh(critter);
-  }
-  return best;
-}
+const HOUSE_BRAIN = !CLI || CLI === 'worker' ? null : houseBrain(option('brain') || process.env.BOT_BRAIN || 'basic');
+const TIER_BRAINS = CLI ? {} : Object.fromEntries(Object.entries(BOT_TIERS).map(([name, tier]) => [name, houseBrain(tier.brain, tier.sharp)]));
+const SLOT = { player: 1, menace: 4, farm: 6 };
+const PLAYER_IN = 21 + CLASS_KEYS.length, MENACE_IN = 6, FARM_IN = 11;
+const CHARGES = [0, 0, 0.5, 1];
+const sense = new Float32Array(N_IN);
+const mask = new Uint8Array(N_LOGITS);
+const book = { n: 0, cap: 0 };
+const order = { heading: null, allowed: null, target: null, fire: false, charge: 0, jump: false, act: false, dive: false };
+const aimScratch = [0, 0, 0];
 
-function dangerAt(p, bot) {
+const grudge = (bot, pl, now) => bot.hits.some((hit) => hit.by === pl.id && now - hit.at < BOT_GRUDGE_MS);
+// Hurting a much weaker player who has not hurt the bot first earns nothing and is docked instead.
+const fairGame = (bot, pl, now) => (pl.level >= Math.max(BOT_FAIR_LEVEL, bot.level - BOT_FAIR_GAP) || grudge(bot, pl, now) ? 1 : -REWARD.bully);
+const targetable = (pl, now) => !pl.dead && !untouchable(pl, now);
+const botLive = (thing, now) => (thing.def ? thing.hp > 0 : targetable(thing, now));
+const botCanJump = (bot, now) => bot.y === 0 && bot.bot.vy === 0 && !bot.bot.diving && now >= bot.bot.jumpAt;
+const botCanDive = (bot, now) => swimming(bot) && !bot.bot.diving && now - bot.surfacedAt >= SWIM.diveCooldown * 1000;
+const botClears = (bot, threat) => bot.stats.jump * threat.tau - (GRAVITY * threat.tau * threat.tau) / 2 > threat.alt + threat.r + BOT_CLEARANCE;
+const critterPower = (def) => Math.max(def.touch, def.shoot?.damage ?? 0, def.fuse?.damage ?? 0, def.charge?.damage ?? 0);
+const runSpeed = (pl, now) => pl.stats.moveSpeed * paceOf(paceSize(pl)) * slowed(pl, now) * (swimming(pl) ? SWIM.speed : 1);
+const botStride = (bot, now) => runSpeed(bot, now)
+  * (now - bot.firedAt < BOT_FIRING_MS ? 1 - (1 - bot.stats.fireSlow) * (bot.stats.ramp ? bot.heat : 1) : 1);
+
+// The bot's body: what it can sense and how an order turns into movement, jumps and shots. Every choice comes from its brain.
+
+function hazardAt(p) {
   if (dist(p, lm.volcano) < LAVA_KEEPOUT) return lm.volcano;
   if (timedIs('blackhole') && dist(p, timed.p) < EVENTS.blackhole.core + BOT_HOLE_GAP) return timed.p;
-  if (bot.level < BOT_SENTINEL_LEVEL && dist(p, lm.crown) < CROWN_KEEPOUT - 3) return lm.crown;
-  for (const zone of zones.values()) if (zone.kind === 'fire' && dist(p, zone.p) < zone.r + 0.5) return zone.p;
+  for (const zone of zones.values()) if (dist(p, zone.p) < zone.r + 0.5) return zone.p;
   for (const rock of falling) if (dist(p, rock.p) < rock.r + 0.5) return rock.p;
   return null;
 }
 
-const botStride = (bot, now) => bot.stats.moveSpeed * paceOf(paceSize(bot)) * slowed(bot, now) * (swimming(bot) ? SWIM.speed : 1)
-  * (now - bot.firedAt < BOT_FIRING_MS ? 1 - (1 - bot.stats.fireSlow) * (bot.stats.ramp ? bot.heat : 1) : 1);
+const anywhere = () => true;
+const safeGround = (pos) => !hazardAt(pos);
 
-function botMove(bot, dir, dt, now, swim) {
-  const s = bot.bot, afloat = swimming(bot);
-  const danger = dangerAt(bot.p, bot);
-  const escape = danger && tangent(danger, bot.p);
-  const heading = escape ? tangent(bot.p, escape) : s.evade ?? dir;
-  const dry = (pos) => swim || afloat || heightAt(pos) >= SWIM.depth + sea;
-  const stuck = gooAt(bot.p, bot.id) !== null;
-  const allowed = escape ? dry : (pos) => dry(pos) && !dangerAt(pos, bot) && (stuck || gooAt(pos, bot.id) === null);
-  const speed = botStride(bot, now) * (now < bot.dashUntil ? ABILITY.dash.speed : 1);
-  const step = heading && walk(s.walker, bot.p, heading, (speed * dt) / R, dt, allowed);
-  bot.mv = step ? 1 : 0;
-  if (step) {
-    bot.p = pushOutOfNodes(step.pos, BOT_BODY);
-  } else {
-    s.strafe = -s.strafe;
-  }
+function nearestPeril(p) {
+  let best = null, bestGap = Infinity;
+  const weigh = (centre, r) => {
+    const gap = dist(p, centre) - r;
+    if (gap < bestGap) {
+      best = centre;
+      bestGap = gap;
+    }
+  };
+  for (const zone of zones.values()) weigh(zone.p, zone.r);
+  for (const rock of falling) weigh(rock.p, rock.r);
+  return best && [bestGap, best];
 }
 
-const stomper = (bot) => lineage(bot.cls).includes('bruiser');
+function nearestWater(p) {
+  let best = null, bestGap = BOT_WATER_RANGE;
+  for (const spot of waterSpots) {
+    const gap = dist(p, spot);
+    if (gap < bestGap && heightAt(spot) < SWIM.depth + sea) {
+      best = spot;
+      bestGap = gap;
+    }
+  }
+  return best;
+}
 
-function botBand(bot, target) {
-  const { stats } = bot, duel = target.radius !== undefined;
-  if (stats.lob > 0) return [shotRange(stats) * 0.55 + SHOT_LEAD, shotRange(stats) * 0.9 + SHOT_LEAD];
-  if (duel && stomper(bot)) return BOT_STOMP_BAND;
-  const reach = Math.min(BOT_RANGE, shotRange(stats));
-  if (!duel) return [Math.min(BOT_FARM_BAND[0], reach * 0.3), Math.min(BOT_FARM_BAND[1], reach * 0.8)];
-  if (stats.drones > 0) return [Math.min(BOT_KITE_BAND[0], reach * 0.5), Math.min(ABILITY.drone.range - 3, reach * 0.8)];
-  return [reach * BOT_DUEL_SHARE[0], reach * BOT_DUEL_SHARE[1]];
+function botIncoming(bot, now) {
+  let worst = null;
+  for (const shot of shots.values()) {
+    if (shot.owner === bot.id || (shot.id * 7 + bot.id) % 10 >= bot.bot.skill.dodge * 10) continue;
+    if (shot.splash > 0) {
+      const left = (shot.rg - reachOf(shot, now)) / shot.sp;
+      if (left > BOT_SHELL_S) continue;
+      shotPosition(shot.p0, shot.d, shot.rg, aimScratch);
+      if (dist(bot.p, aimScratch) > shot.splash + bot.radius + BOT_DODGE_MARGIN) continue;
+      return { tau: left, shell: true, alt: 0, r: 0, away: [bot.p[0] - aimScratch[0], bot.p[1] - aimScratch[1], bot.p[2] - aimScratch[2]] };
+    }
+    const a = shot.dist / R, c = Math.cos(a), sn = Math.sin(a), { p0, d } = shot;
+    const dx = d[0] * c - p0[0] * sn, dy = d[1] * c - p0[1] * sn, dz = d[2] * c - p0[2] * sn;
+    const wx = bot.p[0] - p0[0] * c - d[0] * sn, wy = bot.p[1] - p0[1] * c - d[1] * sn, wz = bot.p[2] - p0[2] * c - d[2] * sn;
+    const along = (wx * dx + wy * dy + wz * dz) * R;
+    if (along <= 0 || along > shot.sp * BOT_DODGE_S || along > shot.rg - shot.dist) continue;
+    const up = (wx * (p0[0] * c + d[0] * sn) + wy * (p0[1] * c + d[1] * sn) + wz * (p0[2] * c + d[2] * sn)) * R;
+    const reach = shot.r + bot.radius + BOT_DODGE_MARGIN;
+    if ((wx * wx + wy * wy + wz * wz) * R * R - along * along - up * up > reach * reach) continue;
+    const tau = along / shot.sp, k = along / R;
+    if (worst && worst.tau <= tau) continue;
+    worst = { tau, shell: false, alt: altitudeOf(shot, shot.dist + along), r: shot.r, away: [wx - dx * k, wy - dy * k, wz - dz * k] };
+  }
+  return worst;
+}
+
+// The four things most worth harvesting from here: experience per hit point, discounted by distance.
+function botFarms(bot) {
+  const best = [];
+  const weigh = (thing, wild) => {
+    const gap = dist(bot.p, thing.p), worth = thing.def.xp / thing.def.hp / (6 + gap);
+    if (best.length === 4 && worth <= best[3][0]) return;
+    let at = best.length < 4 ? best.length : 3;
+    while (at > 0 && best[at - 1][0] < worth) at--;
+    best.splice(at, 0, [worth, thing, gap, wild]);
+    if (best.length > 4) best.pop();
+  };
+  for (const node of nodes) if (node.hp > 0 && !node.def.blast) weigh(node, false);
+  for (const critter of critters.values()) if (critter.owner !== bot.id && critter.def.xp > 0) weigh(critter, true);
+  return best;
+}
+
+function botAxis(bot, now) {
+  const { focus } = bot.bot;
+  return (focus && botLive(focus, now) && tangent(bot.p, focus.p)) || tangent(bot.p, lm.springs) || bot.f;
+}
+
+function botSense(bot, now) {
+  const s = bot.bot, { stats } = bot, { slots } = s, x = sense;
+  const near = [], menaces = [], farms = botFarms(bot);
+  for (const pl of players.values()) {
+    if (pl === bot || !targetable(pl, now)) continue;
+    const gap = dist(bot.p, pl.p);
+    if (gap < BOT_SIGHT) near.push([gap, pl]);
+  }
+  near.sort((a, b) => a[0] - b[0]);
+  for (const critter of critters.values()) {
+    if (critter.owner === bot.id) continue;
+    const power = critterPower(critter.def);
+    if (power === 0) continue;
+    const gap = dist(bot.p, critter.p) - critter.def.radius;
+    if (gap < BOT_MENACE_SIGHT) menaces.push([gap, critter, power]);
+  }
+  menaces.sort((a, b) => a[0] - b[0]);
+  slots.fill(null);
+  for (let i = 0; i < 3 && i < near.length; i++) slots[SLOT.player + i] = near[i][1];
+  for (let i = 0; i < 2 && i < menaces.length; i++) slots[SLOT.menace + i] = menaces[i][1];
+  for (let i = 0; i < farms.length; i++) slots[SLOT.farm + i] = farms[i][1];
+  s.focus = slots[SLOT.player] ?? slots[SLOT.farm];
+  const ax = botAxis(bot, now), side = cross(bot.p, ax), reach = shotRange(stats), inReach = Math.min(BOT_RANGE, reach) * 0.95;
+  let k = 0;
+  const put = (v) => {
+    x[k++] = v;
+  };
+  const flag = (on) => {
+    x[k++] = on ? 1 : 0;
+  };
+  const aim = (v) => {
+    const t = v && tangent(bot.p, v);
+    x[k++] = t ? dot(t, ax) : 0;
+    x[k++] = t ? dot(t, side) : 0;
+  };
+  const skip = (n) => {
+    x.fill(0, k, k + n);
+    k += n;
+  };
+  const hot = (n, on) => {
+    x.fill(0, k, k + n);
+    x[k + on] = 1;
+    k += n;
+  };
+  const clamp = (v) => Math.max(-1, Math.min(1, v));
+
+  let hurt = 0, ahead = 0;
+  for (const hit of bot.hits) if (now - hit.at < BOT_HURT_MS) hurt += hit.n;
+  for (const pl of players.values()) if (pl.score > bot.score) ahead++;
+  const able = stats.dash > 0 || stats.reflect > 0 || stats.turrets > 0 || stats.grapple > 0 || stats.stasis > 0;
+  put(bot.hp / bot.maxHp);
+  put(bot.level / LEVEL_CAP);
+  put(CLASSES[bot.cls].tier / 2);
+  put(Math.min(1, reach / 60));
+  put(Math.min(2, (stats.damage * stats.barrels) / 100));
+  put(Math.min(2, stats.fireRate / 6));
+  put(Math.min(2, stats.shotSpeed / 60));
+  put(botStride(bot, now) / 15);
+  put(Math.min(2, bot.maxHp / 1000));
+  hot(CLASS_KEYS.length, CLASS_KEYS.indexOf(bot.cls));
+  flag(stats.stomp > 0);
+  flag(stats.dash > 0);
+  flag(stats.reflect > 0);
+  flag(stats.turrets > 0);
+  flag(stats.drones > 0);
+  flag(stats.lob > 0);
+  flag(stats.grapple > 0);
+  flag(stats.charge > 0);
+  put(able ? (now >= bot.actAt ? 1 : -1) : 0);
+  flag(botCanJump(bot, now));
+  flag(bot.y > 0);
+  flag(swimming(bot));
+  flag(s.diving);
+  flag(botCanDive(bot, now));
+  flag(shielded(bot, now));
+  flag(isProtected(bot, now));
+  put(1 - slowed(bot, now));
+  flag(bot.burn);
+  flag(inSprings(bot.p));
+  put(Math.min(1, (now - bot.lastHurt) / 1000 / stats.regenDelay));
+  put(Math.min(1, hurt / bot.maxHp));
+  flag(now < bot.stasisUntil);
+  put(bot.heat);
+  put(Math.max(0, Math.min(1, (bot.fireAt - now) / 500)));
+  flag(now < bot.dashUntil);
+  put(s.skill.aim / 10);
+  put(s.skill.dodge);
+  put(s.skill.react / 0.5);
+  flag(reign.id === bot.id);
+  put(reign.id === bot.id ? reign.stage / REIGN.stages : 0);
+  put(ahead / Math.max(1, players.size - 1));
+  hot(HEADS[HEAD.move], s.mind[HEAD.move]);
+  hot(HEADS[HEAD.target], s.mind[HEAD.target]);
+  flag(s.mind[HEAD.fire] > 0);
+  flag(bot.piloting);
+
+  for (let i = 0; i < 3; i++) {
+    if (i >= near.length) {
+      skip(PLAYER_IN);
+      continue;
+    }
+    const [gap, pl] = near[i], to = tangent(bot.p, pl.p), back = tangent(pl.p, bot.p);
+    const rel = [pl.vel[0] - bot.vel[0], pl.vel[1] - bot.vel[1], pl.vel[2] - bot.vel[2]];
+    flag(true);
+    put(gap / BOT_SIGHT);
+    aim(pl.p);
+    put(pl.hp / pl.maxHp);
+    put(Math.tanh(Math.log(pl.maxHp / bot.maxHp)));
+    put(Math.tanh((pl.level - bot.level) / 5));
+    put(Math.min(1, shotRange(pl.stats) / 60));
+    put(Math.min(2, (pl.stats.damage * pl.stats.barrels) / 100));
+    put(Math.min(2, pl.stats.fireRate / 6));
+    put(botStride(pl, now) / 15);
+    flag(shielded(pl, now));
+    flag(now - pl.firedAt < 500);
+    put(back && pl.f ? dot(pl.f, back) : 0);
+    flag(pl.y > STOMP_HOP);
+    flag(swimming(pl));
+    flag(pl.id === reign.id || isGiant(pl) || (timedIs('bounty') && timed.target === pl.id));
+    put(to ? clamp((-R * dot(rel, to)) / 15) : 0);
+    put(to ? clamp((R * dot(rel, cross(bot.p, to))) / 15) : 0);
+    flag(gap <= inReach);
+    hot(CLASS_KEYS.length, CLASS_KEYS.indexOf(pl.cls));
+    flag(grudge(bot, pl, now));
+  }
+
+  for (let i = 0; i < 2; i++) {
+    if (i >= menaces.length) {
+      skip(MENACE_IN);
+      continue;
+    }
+    const [gap, critter, power] = menaces[i];
+    flag(true);
+    put(gap / BOT_MENACE_SIGHT);
+    aim(critter.p);
+    put(Math.min(2, power / 60));
+    put(Math.min(1, critter.hp / 800));
+  }
+
+  for (let i = 0; i < 4; i++) {
+    if (i >= farms.length) {
+      skip(FARM_IN);
+      continue;
+    }
+    const [, thing, gap, wild] = farms[i], { def } = thing;
+    flag(true);
+    put(Math.min(1.5, gap / 40));
+    aim(thing.p);
+    put(thing.hp / def.hp);
+    put(Math.min(1, def.xp / 400));
+    put(Math.min(2, def.xp / def.hp));
+    flag(wild);
+    put(wild ? Math.min(2, critterPower(def) / 60) : 0);
+    flag(gap <= inReach);
+    flag(wild && thing.id === goldenId);
+  }
+
+  const shot = s.incoming;
+  flag(shot);
+  put(shot ? Math.min(1, shot.tau / BOT_SHELL_S) : 0);
+  aim(shot && shot.away);
+  flag(shot && shot.shell);
+  flag(shot && !shot.shell && botClears(bot, shot));
+
+  const water = nearestWater(bot.p), peril = nearestPeril(bot.p);
+  flag(water);
+  put(water ? dist(bot.p, water) / BOT_WATER_RANGE : 1);
+  aim(water);
+  put(dist(bot.p, lm.springs) / (2 * R));
+  aim(lm.springs);
+  put(Math.min(1, dist(bot.p, lm.crown) / 40));
+  aim(lm.crown);
+  put(Math.min(1, Math.max(0, dist(bot.p, lm.volcano) - LAVA_KEEPOUT) / 20));
+  aim(lm.volcano);
+  flag(peril);
+  put(peril ? Math.max(0, Math.min(1, peril[0] / 10)) : 1);
+  aim(peril && peril[1]);
+  flag(hazardAt(bot.p));
+
+  const hill = timedIs('hill'), hole = timedIs('blackhole'), docked = ship && ship.state === 2, golden = critters.get(goldenId);
+  flag(hill);
+  flag(hill && dist(bot.p, timed.p) <= EVENTS.hill.radius);
+  put(hill ? dist(bot.p, timed.p) / (2 * R) : 0);
+  aim(hill && timed.p);
+  flag(hole);
+  put(hole ? Math.min(1, dist(bot.p, timed.p) / 60) : 0);
+  aim(hole && timed.p);
+  flag(docked);
+  put(docked ? dist(bot.p, ship.p) / (2 * R) : 0);
+  aim(docked && ship.p);
+  flag(golden);
+  put(golden ? dist(bot.p, golden.p) / (2 * R) : 0);
+  aim(golden && golden.p);
+  flag(timedIs('bounty') && timed.target === bot.id);
+  flag(timedIs('potato') && timed.target === bot.id);
+  flag(isGiant(bot));
+  flag(timedIs('giant') && timed.target !== bot.id);
+  flag(timedIs('flood'));
+  flag(eclipsed());
+  skip(1);
+  flag(timedIs('fog'));
+  flag(events.active === 'meteor' || timedIs('erupt') || timedIs('swarm'));
+  flag(boss);
+  if (k !== N_IN) throw new Error(`bot senses fill ${k} inputs, the brain expects ${N_IN}`);
+
+  const armed = slots.some(Boolean) && (bot.piloting || (!inSprings(bot.p) && !swimming(bot)));
+  mask.fill(1);
+  for (let i = 1; i < SLOTS; i++) mask[HEAD_OFFSET[HEAD.target] + i] = slots[i] ? 1 : 0;
+  mask[HEAD_OFFSET[HEAD.fire] + 1] = armed ? 1 : 0;
+  mask[HEAD_OFFSET[HEAD.fire] + 2] = mask[HEAD_OFFSET[HEAD.fire] + 3] = armed && stats.charge > 0 ? 1 : 0;
+  mask[HEAD_OFFSET[HEAD.jump] + 1] = botCanJump(bot, now) ? 1 : 0;
+  mask[HEAD_OFFSET[HEAD.act] + 1] = able && now >= bot.actAt && !inSprings(bot.p) && (!swimming(bot) || stats.grapple > 0) && !s.diving && !bot.piloting ? 1 : 0;
+  mask[HEAD_OFFSET[HEAD.dive] + 1] = botCanDive(bot, now) ? 1 : 0;
+}
+
+function botThink(bot, now) {
+  const s = bot.bot, { brain } = s;
+  botSense(bot, now);
+  if (!brain.record) {
+    decide(brain.net, sense, mask, 0, s.mind, Math.random, brain.sharp);
+    return;
+  }
+  const i = book.n++;
+  book.obs.set(sense, i * N_IN);
+  book.mask.set(mask, i * N_LOGITS);
+  book.logp[i] = decide(brain.net, sense, mask, 0, s.mind, Math.random);
+  book.acts.set(s.mind, i * N_HEADS);
+  book.val[i] = brain.net.value;
+  book.next[i] = -1;
+  book.done[i] = 0;
+  if (s.step >= 0) {
+    book.rew[s.step] = s.rew;
+    book.next[s.step] = i;
+  }
+  s.rew = 0;
+  s.step = i;
+}
+
+function botClose(bot, done, bonus = 0) {
+  const s = bot.bot;
+  if (s.step < 0) return;
+  book.rew[s.step] = s.rew + bonus;
+  book.done[s.step] = done;
+  s.step = -1;
+  s.rew = 0;
+}
+
+function botMove(bot, heading, dt, now, allowed) {
+  const speed = botStride(bot, now) * (now < bot.dashUntil ? ABILITY.dash.speed : 1);
+  const step = heading && walk(bot.bot.walker, bot.p, heading, (speed * dt) / R, dt, allowed);
+  bot.mv = step ? 1 : 0;
+  if (!step) return;
+  bot.p = pushOutOfNodes(step.pos, BOT_BODY);
 }
 
 function leadPoint(bot, target, speed) {
@@ -2844,7 +3178,7 @@ function coverBetween(from, line, gap, r) {
   return false;
 }
 
-function botArc(bot, target, at) {
+function botArc(bot, at) {
   const { stats } = bot, reach = shotRange(stats);
   const line = tangent(bot.p, at), gap = dist(bot.p, at);
   if (!line || !coverBetween(bot.p, line, gap, stats.shotRadius)) return 0;
@@ -2852,104 +3186,21 @@ function botArc(bot, target, at) {
   return flat >= Math.cos(MAX_ELEVATION) && flat < 1 ? Math.acos(flat) : 0;
 }
 
-function botShoot(bot, target, now) {
-  const { stats } = bot;
-  let at = leadPoint(bot, target, stats.shotSpeed * (stats.lob > 0 ? ABILITY.lob.speed : 1));
-  let e = stats.lob > 0 ? 0 : botArc(bot, target, at);
+// The gun sight: the direction and elevation that land a shot on a moving target.
+function botAim(bot, target) {
+  const { stats } = bot, reach = shotRange(stats);
+  if (stats.lob > 0) {
+    const at = leadPoint(bot, target, stats.shotSpeed * ABILITY.lob.speed), line = tangent(bot.p, at);
+    const wanted = (dist(bot.p, at) - SHOT_LEAD) / reach, flat = Math.min(1, Math.max(Math.cos(MAX_ELEVATION), wanted));
+    return line && { line, e: Math.acos(flat) };
+  }
+  let at = leadPoint(bot, target, stats.shotSpeed), e = botArc(bot, at);
   if (e > 0) {
     at = leadPoint(bot, target, stats.shotSpeed * Math.cos(e));
-    e = Math.acos(Math.min(1, Math.max(Math.cos(MAX_ELEVATION), (dist(bot.p, at) - SHOT_LEAD + BOT_ARC_PAST) / shotRange(stats))));
+    e = Math.acos(Math.min(1, Math.max(Math.cos(MAX_ELEVATION), (dist(bot.p, at) - SHOT_LEAD + BOT_ARC_PAST) / reach)));
   }
   const line = tangent(bot.p, at);
-  if (!line) return;
-  const gap = dist(bot.p, at);
-  bot.f = rotate(bot.p, line, (Math.random() * 2 - 1) * BOT_AIM_ERROR);
-  if (stats.lob === 0) {
-    if (gap <= Math.min(BOT_RANGE, shotRange(stats)) * 0.95) fire(bot, bot.f, e, now, botCharge(bot));
-    return;
-  }
-  const reach = shotRange(stats), wanted = (gap - SHOT_LEAD) / reach;
-  const flat = Math.min(1, Math.max(Math.cos(MAX_ELEVATION), wanted));
-  if (Math.abs(flat - wanted) * reach <= stats.splash) fire(bot, bot.f, Math.acos(flat), now, botCharge(bot));
-}
-
-function botCharge(bot) {
-  const s = bot.bot;
-  if (bot.stats.charge === 0) return 0;
-  if (s.chargedFor !== bot.volleys) {
-    s.chargedFor = bot.volleys;
-    s.charge = Math.random() < BOT_CHARGE_CHANCE ? 0.5 + Math.random() * 0.5 : 0;
-  }
-  return s.charge;
-}
-
-const aimScratch = [0, 0, 0];
-
-function botIncoming(bot, now) {
-  let worst = null;
-  for (const shot of shots.values()) {
-    if (shot.owner === bot.id || (shot.slow === 1 && (shot.id * 7 + bot.id) % 10 >= BOT_DODGE_SHARE * 10)) continue;
-    if (shot.splash > 0) {
-      const left = (shot.rg - reachOf(shot, now)) / shot.sp;
-      if (left > BOT_SHELL_S) continue;
-      shotPosition(shot.p0, shot.d, shot.rg, aimScratch);
-      if (dist(bot.p, aimScratch) > shot.splash + bot.radius + BOT_DODGE_MARGIN) continue;
-      return { tau: left, shell: true, alt: 0, r: 0, dir: null, away: [bot.p[0] - aimScratch[0], bot.p[1] - aimScratch[1], bot.p[2] - aimScratch[2]] };
-    }
-    const a = shot.dist / R, c = Math.cos(a), sn = Math.sin(a), { p0, d } = shot;
-    const dx = d[0] * c - p0[0] * sn, dy = d[1] * c - p0[1] * sn, dz = d[2] * c - p0[2] * sn;
-    const wx = bot.p[0] - p0[0] * c - d[0] * sn, wy = bot.p[1] - p0[1] * c - d[1] * sn, wz = bot.p[2] - p0[2] * c - d[2] * sn;
-    const along = (wx * dx + wy * dy + wz * dz) * R;
-    if (along <= 0 || along > shot.sp * BOT_DODGE_S || along > shot.rg - shot.dist) continue;
-    const up = (wx * (p0[0] * c + d[0] * sn) + wy * (p0[1] * c + d[1] * sn) + wz * (p0[2] * c + d[2] * sn)) * R;
-    const reach = shot.r + bot.radius + BOT_DODGE_MARGIN;
-    if ((wx * wx + wy * wy + wz * wz) * R * R - along * along - up * up > reach * reach) continue;
-    const tau = along / shot.sp, k = along / R;
-    if (worst && worst.tau <= tau) continue;
-    worst = { tau, shell: false, alt: altitudeOf(shot, shot.dist + along), r: shot.r, dir: [dx, dy, dz], away: [wx - dx * k, wy - dy * k, wz - dz * k] };
-  }
-  return worst;
-}
-
-function botDodge(bot, now) {
-  const s = bot.bot, threat = botIncoming(bot, now);
-  s.evade = null;
-  if (!threat || shielded(bot, now)) return;
-  if (bot.stats.reflect > 0 && now >= bot.actAt) return act(bot, now);
-  if (bot.stats.stasis > 0 && now >= bot.actAt) return act(bot, now);
-  const rise = bot.stats.jump * threat.tau - (GRAVITY * threat.tau * threat.tau) / 2;
-  if (!threat.shell && bot.y === 0 && s.vy === 0 && now >= s.jumpAt && rise > threat.alt + threat.r + BOT_CLEARANCE) {
-    s.vy = bot.stats.jump;
-    return;
-  }
-  s.evade = tangent(bot.p, threat.away) ?? (threat.dir ? tangent(bot.p, cross(bot.p, threat.dir).map((v) => v * s.strafe)) : null);
-}
-
-function nearestWater(p) {
-  let best = null, bestGap = BOT_WATER_RANGE;
-  for (const spot of waterSpots) {
-    const gap = dist(p, spot);
-    if (gap < bestGap && heightAt(spot) < SWIM.depth + sea) {
-      best = spot;
-      bestGap = gap;
-    }
-  }
-  return best;
-}
-
-function botDive(bot, now) {
-  const s = bot.bot;
-  if (s.diving) {
-    if (now < s.diving && swimming(bot)) return;
-    s.diving = 0;
-    Object.assign(bot, { y: 0, under: false, surfacedAt: now });
-    return;
-  }
-  if (!swimming(bot) || now - bot.surfacedAt < SWIM.diveCooldown * 1000) return;
-  if (bot.hp >= BOT_FLEE_HP * bot.maxHp && now - bot.lastHurt > BOT_DIVE_SCARE_MS) return;
-  s.diving = now + SWIM.diveTime * 1000;
-  s.vy = 0;
-  Object.assign(bot, { y: SWIM.diveDepth, under: true, diveOk: true, diveAt: now });
+  return line && { line, e };
 }
 
 function botAir(bot, now, dt) {
@@ -2964,87 +3215,38 @@ function botAir(bot, now, dt) {
   stomp(bot, now);
 }
 
-function botEngage(bot, target, now, dt) {
-  const s = bot.bot, { stats } = bot;
-  const toward = tangent(bot.p, target.p);
-  if (!toward) return;
-  const gap = dist(bot.p, target.p), duel = target.radius !== undefined;
-  const [near, far] = botBand(bot, target);
-  const stomps = duel && stomper(bot);
-  if (duel && stats.dash > 0 && gap >= BOT_DASH_RANGE[0] && gap <= BOT_DASH_RANGE[1]) act(bot, now);
-  if (duel && stats.turrets > 0) act(bot, now);
-  if (duel && stats.stasis > 0 && gap < stats.stasis + 2) act(bot, now);
-  if (duel && stats.reflect > 0 && stomper(target) && gap < STOMP_RADIUS + 2) act(bot, now);
-  if (stomps && bot.y === 0 && s.vy === 0 && now >= s.jumpAt) {
-    const air = (2 * stats.jump) / GRAVITY;
-    if (gap - stats.moveSpeed * paceOf(paceSize(bot)) * air * 0.8 <= STOMP_RADIUS - 1 && now + air * 1000 - bot.lastStomp >= STOMP_GAP_MS) s.vy = stats.jump;
+function botDive(bot, now, wanted) {
+  const s = bot.bot;
+  if (s.diving) {
+    if (now < s.diving && swimming(bot)) return;
+    s.diving = 0;
+    Object.assign(bot, { y: 0, under: false, surfacedAt: now });
+    return;
   }
-  const rushing = now < bot.dashUntil || (stomps && bot.y > 0);
-  if (rushing) s.evade = null;
-  const lean = rushing ? 0 : gap > far ? (stomps ? 0.25 : 0.5) : gap < near ? 2.5 : Math.PI / 2 + s.wobble;
-  botMove(bot, rotate(bot.p, toward, s.strafe * lean), dt, now, (duel && swimming(target)) || gap > far * 1.3);
-  botShoot(bot, target, now);
+  if (!wanted || !botCanDive(bot, now)) return;
+  s.diving = now + SWIM.diveTime * 1000;
+  s.vy = 0;
+  Object.assign(bot, { y: SWIM.diveDepth, under: true, diveOk: true, diveAt: now });
 }
 
-function botThreat(bot) {
-  let nearest = null, nearestGap = BOT_THREAT_RANGE;
-  for (const critter of critters.values()) {
-    if (critter.def.touch === 0 || critter.owner === bot.id) continue;
-    const gap = dist(bot.p, critter.p) - critter.def.radius;
-    if (gap < nearestGap) {
-      nearest = critter;
-      nearestGap = gap;
-    }
+const GRAPPLE_REACH = [0.95, 0.7, 0.45];
+
+// The farthest safe landing along the bot's heading, or toward its target when it stands still.
+function grappleSpot(bot) {
+  const line = order.heading ?? (order.target && tangent(bot.p, order.target.p));
+  if (!line) return null;
+  for (const share of GRAPPLE_REACH) {
+    const p = advance(bot.p, line, (share * ABILITY.grapple.range) / R);
+    if (heightAt(p) >= SWIM.depth + sea + 0.1 && !hazardAt(p)) return p;
   }
-  return nearest;
-}
-
-function botBackOff(bot, threat, now, dt) {
-  const toward = tangent(bot.p, threat.p);
-  if (!toward) return;
-  botMove(bot, rotate(bot.p, toward, Math.PI + bot.bot.strafe * 0.4), dt, now, true);
-  botShoot(bot, threat, now);
-}
-
-function botErrand(bot) {
-  if (ship && ship.state === 2 && dist(bot.p, ship.p) < BOT_ERRAND_RANGE) return { p: ship.p, hold: 0 };
-  if (timed && timed.k === 'hill' && dist(bot.p, timed.p) < BOT_ERRAND_RANGE) return { p: timed.p, hold: EVENTS.hill.radius * 0.6 };
   return null;
 }
 
-function botGoTo(bot, errand, now, dt) {
-  const toward = tangent(bot.p, errand.p);
-  if (!toward) return;
-  const inside = dist(bot.p, errand.p) <= errand.hold;
-  botMove(bot, rotate(bot.p, toward, inside ? (bot.bot.strafe * Math.PI) / 2 : 0), dt, now, true);
-  bot.f = toward;
-}
-
-function botRest(bot, foe, now, dt) {
-  const s = bot.bot;
-  const chaser = foe && dist(bot.p, foe.p) < BOT_FLEE_RANGE ? tangent(bot.p, foe.p) : null;
-  if (chaser) {
-    const water = !swimming(bot) && nearestWater(bot.p);
-    const away = water ? tangent(bot.p, water) : rotate(bot.p, chaser, Math.PI + s.strafe * BOT_WOBBLE);
-    if (away) botMove(bot, away, dt, now, true);
-    return botShoot(bot, foe, now);
-  }
-  const toward = tangent(bot.p, lm.springs);
-  if (!toward) return;
-  const inside = dist(bot.p, lm.springs) < PLACES.springs.radius - 1.5;
-  botMove(bot, rotate(bot.p, toward, inside ? (s.strafe * Math.PI) / 2 : 0), dt, now);
-  bot.f = toward;
-}
-
-function botFarm(bot, now, dt) {
-  const s = bot.bot, errand = botErrand(bot), golden = critters.get(goldenId);
-  if (errand) return botGoTo(bot, errand, now, dt);
-  if (golden && dist(bot.p, golden.p) < BOT_ERRAND_RANGE) s.target = golden;
-  if (!s.target || s.target.hp <= 0 || s.retargetIn <= 0) {
-    s.target = botTarget(bot);
-    s.retargetIn = BOT_RETARGET_S;
-  }
-  if (s.target) botEngage(bot, s.target, now, dt);
+function botAct(bot, now) {
+  if (bot.stats.grapple === 0) return act(bot, now);
+  const spot = grappleSpot(bot);
+  if (spot) act(bot, now, spot);
+  if (bot.zip) bot.bot.vy = 0;
 }
 
 function botZip(bot, now) {
@@ -3052,89 +3254,69 @@ function botZip(bot, now) {
   bot.p = line ? advance(zip.from, line, (t * dist(zip.from, zip.to)) / R) : zip.to;
   bot.y = 4 * ABILITY.grapple.height * t * (1 - t);
   bot.mv = 1;
-  const foe = botFoe(bot, now);
-  if (foe) botShoot(bot, foe, now);
   if (t < 1) return;
   bot.p = pushOutOfNodes(zip.to, BOT_BODY);
   bot.y = 0;
   bot.zip = null;
 }
 
-function grappleSpot(bot, aims, score) {
-  let best = null, bestScore = -Infinity;
-  for (const p of aims) {
-    if (!p || dist(bot.p, p) > ABILITY.grapple.range || heightAt(p) < SWIM.depth + sea + 0.1 || dangerAt(p, bot)) continue;
-    const value = score(p);
-    if (value > bestScore) {
-      best = p;
-      bestScore = value;
-    }
+function botBody(bot, now, dt) {
+  const s = bot.bot;
+  if (bot.zip) {
+    botZip(bot, now);
+  } else {
+    botDive(bot, now, order.dive);
+    if (order.jump && botCanJump(bot, now)) s.vy = bot.stats.jump;
+    if (order.act) botAct(bot, now);
+    if (!bot.zip) botMove(bot, order.heading, dt, now, order.allowed);
   }
-  return best;
+  const sight = order.target && botAim(bot, order.target);
+  if (sight) {
+    bot.f = rotate(bot.p, sight.line, (Math.random() * 2 - 1) * s.skill.aim * DEGREE);
+    if (order.fire) fire(bot, bot.f, sight.e, now, order.charge);
+  } else if (order.heading) {
+    bot.f = order.heading;
+  }
 }
 
-const ring = (center, radius, n) => Array.from({ length: n }, (_, i) => advance(center, rotate(center, randomTangent(center), (i * 2 * Math.PI) / n), radius / R));
-
-function botGrapple(bot, foe, now) {
-  const s = bot.bot, reach = ABILITY.grapple.range;
-  if (!bot.stats.grapple || now < bot.actAt || inSprings(bot.p)) return false;
-  let spot = null;
-  if (s.resting && foe && dist(bot.p, foe.p) < BOT_FLEE_RANGE) {
-    spot = grappleSpot(bot, ring(bot.p, reach * 0.9, 12), (p) => dist(p, foe.p) + heightAt(p));
-  } else if (foe) {
-    const [near, far] = botBand(bot, foe), gap = dist(bot.p, foe.p), mid = (near + far) / 2;
-    if (gap < near * 0.6 || gap > far * 1.4 || swimming(bot)) spot = grappleSpot(bot, ring(foe.p, mid, 12), (p) => 2 * heightAt(p) - Math.abs(dist(p, foe.p) - mid) - dist(bot.p, p) * 0.1);
-  } else if (swimming(bot) && s.target) {
-    spot = grappleSpot(bot, ring(bot.p, reach * 0.8, 12), (p) => -dist(p, s.target.p));
-  }
-  if (!spot) return false;
-  act(bot, now, spot);
-  return bot.zip !== null;
+function mindOrder(bot, now) {
+  const s = bot.bot, m = s.mind, slot = s.slots[m[HEAD.target]];
+  order.heading = m[HEAD.move] > 0 ? rotate(bot.p, botAxis(bot, now), ((m[HEAD.move] - 1) * 2 * Math.PI) / MOVES) : null;
+  order.allowed = hazardAt(bot.p) ? anywhere : safeGround;
+  order.target = slot && botLive(slot, now) ? slot : null;
+  order.fire = m[HEAD.fire] > 0;
+  order.charge = CHARGES[m[HEAD.fire]];
+  order.jump = m[HEAD.jump] === 1;
+  order.act = m[HEAD.act] === 1;
+  order.dive = m[HEAD.dive] === 1;
 }
 
 function botTick(bot, now, dt) {
   const s = bot.bot;
-  if (bot.dead) {
-    s.target = null;
-    s.foe = 0;
-    s.resting = false;
-    s.vy = 0;
-    return;
-  }
-  if (bot.zip) return botZip(bot, now);
   if (timedIs('blackhole') && !bot.piloting) bot.p = pushOutOfNodes(holePull(bot.p, botStride(bot, now), dt), BOT_BODY);
-  botAir(bot, now, dt);
-  botDive(bot, now);
+  if (!bot.zip) botAir(bot, now, dt);
   if (canAscend(bot)) ascend(bot, now);
   if (bot.piloting === 'moon') act(bot, now);
   if (bot.evo) evolve(bot, pickOne(bot.evo));
   if (bot.offer) takeCard(bot, Math.floor(Math.random() * bot.offer.length));
-  s.foeLeft -= dt;
-  s.scanIn -= dt;
-  s.retargetIn -= dt;
-  s.strafeLeft -= dt;
-  if (s.strafeLeft <= 0) {
-    s.strafe = -s.strafe;
-    s.strafeLeft = between(BOT_STRAFE_S);
-    s.wobble = (Math.random() * 2 - 1) * BOT_WOBBLE;
+  s.incoming = botIncoming(bot, now);
+  if ((s.thinkIn -= dt) <= 0) {
+    s.thinkIn += s.skill.react;
+    botThink(bot, now);
   }
-  if (bot.hp < BOT_FLEE_HP * bot.maxHp) s.resting = true;
-  else if (bot.hp > BOT_RESTED_HP * bot.maxHp) s.resting = false;
-  const foe = botFoe(bot, now);
-  const threat = botThreat(bot);
-  if (botGrapple(bot, foe, now)) return;
-  botDodge(bot, now);
-  if (threat) botBackOff(bot, threat, now, dt);
-  else if (s.resting) botRest(bot, foe, now, dt);
-  else if (foe) botEngage(bot, foe, now, dt);
-  else botFarm(bot, now, dt);
+  mindOrder(bot, now);
+  botBody(bot, now, dt);
 }
 
 function simulate(now, dt) {
   respawnNodes(now);
   burnFuses(now);
   for (const pl of players.values()) {
-    if (pl.dead && pl.bot && now >= pl.respawnAt) respawn(pl, now);
+    if (pl.dead && pl.bot && now >= pl.respawnAt) {
+      respawn(pl, now);
+      Object.assign(pl.bot, { vy: 0, diving: 0, thinkIn: 0 });
+      pl.bot.mind.fill(0);
+    }
     regenerate(pl, now, dt);
     if (pl.burn && !pl.dead) smoulder(pl, dt, (owner, n) => hurtPlayer(pl, n, owner, now));
     if (pl.dead) continue;
@@ -3197,18 +3379,38 @@ function countByType(things) {
   return Object.entries(counts).map(([type, n]) => `${type} ${n}`).join(', ');
 }
 
-function startServer() {
+function startWorld() {
   rebalanceBots();
+  const firstBot = players.values().next().value;
+  if (firstBot) botSense(firstBot, clock.now());
   populateCritters();
+  setInterval(tick, TICK_MS);
+  setInterval(upkeep, 1000);
+}
+
+function startServer() {
   const server = http.createServer(onRequest);
   server.on('upgrade', onUpgrade);
   server.listen(PORT, HOST, () => {
     console.log(`Moonlet on http://${HOST}:${PORT} (seed ${SEED})`);
     console.log(`${nodes.length} nodes: ${countByType(nodes)}`);
+    startWorld();
     console.log(`${critters.size} critters: ${countByType(critters.values())}`);
-    setInterval(tick, TICK_MS);
-    setInterval(upkeep, 1000);
   });
+}
+
+function startRoom() {
+  let reported = 0;
+  process.on('message', (m, socket) => {
+    if (m.t === 'upgrade' && socket) onUpgrade({ method: 'GET', url: m.url, headers: m.headers }, socket, Buffer.from(m.head, 'base64'));
+  });
+  process.on('disconnect', () => process.exit(0));
+  startWorld();
+  setInterval(() => {
+    const n = humanCount();
+    if (n !== reported) process.send({ t: 'humans', n: (reported = n) });
+  }, 1000);
+  process.send({ t: 'ready', seed: SEED });
 }
 
 function resetArena() {
@@ -3231,7 +3433,7 @@ function resetArena() {
   sea = 0;
   falling.length = 0;
   Object.assign(reign, { id: 0, base: 0, stage: 0, pods: [], woke: false });
-  Object.assign(events, { wait: EVENTS.firstDelay, order: [...EVENTS.cycle], index: 0, active: null });
+  Object.assign(events, { wait: EVENT_FIRST, order: [...EVENT_CYCLE], index: 0, active: null });
   for (const table of Object.values(tally)) for (const key of Object.keys(table)) delete table[key];
 }
 
@@ -3240,14 +3442,19 @@ function step() {
   simulate(clock.ms, TICK_MS / 1000);
 }
 
-function duelist({ cls, level, cards = true, ideal = false }, spot) {
-  const bot = addBot(clock.ms);
-  Object.assign(bot, { p: spot.slice(), cls, level, frozen: true, pending: Array(cards ? level - 1 : 0).fill(false) });
-  Object.assign(bot, { was: bot.p, f: tangent(bot.p, Math.abs(bot.p[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]) });
+function outfit(bot, cls, level, cards = true) {
+  Object.assign(bot, { cls, level, pending: Array(cards ? level - 1 : 0).fill(false) });
   refreshStats(bot);
   for (openOffer(bot); bot.offer;) takeCard(bot, Math.floor(Math.random() * bot.offer.length));
   setProgress(bot);
   bot.hp = bot.maxHp;
+}
+
+function duelist({ cls, level, cards = true, ideal = false, brain = HOUSE_BRAIN, skill = BOT_SKILL }, spot) {
+  const bot = addBot(clock.ms, brain, skill);
+  Object.assign(bot, { p: spot.slice(), frozen: true });
+  Object.assign(bot, { was: bot.p, f: tangent(bot.p, Math.abs(bot.p[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]) });
+  outfit(bot, cls, level, cards);
   if (ideal) prepare(bot);
   return bot;
 }
@@ -3287,8 +3494,6 @@ function playDuel(first, second) {
   resetArena();
   const [here, there] = duelSpots();
   const a = duelist(first, here), b = duelist(second, there);
-  a.bot.rival = b.id;
-  b.bot.rival = a.id;
   const start = clock.ms;
   while (!a.dead && !b.dead && clock.ms - start < DUEL_LIMIT_S * 1000) step();
   return { winner: a.dead === b.dead ? null : a.dead ? 1 : 0, seconds: (clock.ms - start) / 1000 };
@@ -3459,19 +3664,7 @@ function arenaGame({ fighters, spot, wild = false, limit = DUEL_LIMIT_S }) {
   if (wild) populateCritters();
   const bots = arenaSpots(spot, fighters.length).map((p, i) => duelist(fighters[i], p));
   const order = [], start = clock.ms;
-  let scanIn = 0;
   while (clock.ms - start < limit * 1000) {
-    if (fighters.length > 2 && (scanIn -= TICK_MS) <= 0) {
-      scanIn = BOT_SCAN_S * 1000;
-      for (const bot of bots) {
-        let best = null;
-        for (const other of bots) if (other !== bot && !other.dead && (!best || dist(bot.p, other.p) < dist(bot.p, best.p))) best = other;
-        bot.bot.rival = best ? best.id : 0;
-      }
-    } else if (fighters.length === 2) {
-      bots[0].bot.rival = bots[1].id;
-      bots[1].bot.rival = bots[0].id;
-    }
     step();
     for (const bot of bots) {
       if (!bot.dead || order.includes(bot)) continue;
@@ -3500,5 +3693,168 @@ function runCli() {
   console.log(`seed ${SEED}: ${Math.round(simulated)} simulated seconds in ${real.toFixed(1)} real seconds, ${Math.round(simulated / real)} simulated seconds per real second`);
 }
 
-if (CLI) runCli();
+const GYM = {
+  ffaRoles: ['learn', 'learn', 'learn', 'learn', 'learn', 'learn', 'past', 'past', 'base', 'base'],
+  ffaSeconds: 360,
+  headStarts: [1, 1, 1, 4, 8, 12, 16, 22],
+  duelLevels: [1, 4, 8, 10, 14, 18, 20, 25, 30],
+  duelGaps: [0, 0, 0, 0, -3, 3, -6, 6],
+  duelFoes: ['base', 'learn', 'learn', 'past'],
+  evalLevels: [6, 14, 24],
+};
+const gym = { kind: null, endAt: 0, pair: null, gamma: 0.995, brains: null };
+const randomSkill = () => ({ aim: 2 + Math.random() * 7, dodge: 0.1 + Math.random() * 0.8, react: BOT_THINK_S + Math.random() * 0.2 });
+const classesAt = (level) => CLASS_KEYS.filter((id) => CLASSES[id].tier === EVOLVE_LEVELS.filter((gate) => level >= gate).length);
+
+function gymTruncate() {
+  for (const bot of players.values()) {
+    if (!bot.bot || bot.bot.step < 0) continue;
+    const { slots, focus } = bot.bot, held = slots.slice();
+    botSense(bot, clock.ms);
+    held.forEach((thing, i) => {
+      slots[i] = thing;
+    });
+    bot.bot.focus = focus;
+    botClose(bot, 1, gym.gamma * forward(bot.bot.brain.net, sense));
+  }
+}
+
+function gymFfa() {
+  arena.world = true;
+  resetArena();
+  populateCritters();
+  for (const role of shuffled(GYM.ffaRoles)) {
+    const bot = addBot(clock.ms, gym.brains[role], randomSkill()), level = pickOne(GYM.headStarts);
+    if (level === 1) continue;
+    outfit(bot, pickOne(classesAt(level)), level);
+    bot.score = xpTotal(level);
+  }
+  gym.endAt = clock.ms + GYM.ffaSeconds * 1000;
+}
+
+function gymDuel() {
+  arena.world = false;
+  resetArena();
+  const level = pickOne(GYM.duelLevels), other = Math.max(1, Math.min(LEVEL_CAP, level + pickOne(GYM.duelGaps)));
+  const [here, there] = duelSpots();
+  const a = duelist({ cls: pickOne(classesAt(level)), level, brain: gym.brains.learn, skill: randomSkill() }, here);
+  const b = duelist({ cls: pickOne(classesAt(other)), level: other, brain: gym.brains[pickOne(GYM.duelFoes)], skill: randomSkill() }, there);
+  gym.pair = [a, b];
+  gym.endAt = clock.ms + DUEL_LIMIT_S * 1000;
+}
+
+function bookRoom(cap) {
+  book.n = 0;
+  if (book.cap >= cap) return;
+  Object.assign(book, {
+    cap, obs: new Float32Array(cap * N_IN), mask: new Uint8Array(cap * N_LOGITS), acts: new Uint8Array(cap * N_HEADS),
+    logp: new Float32Array(cap), val: new Float32Array(cap), rew: new Float32Array(cap), done: new Uint8Array(cap), next: new Int32Array(cap),
+    adv: new Float32Array(cap), ret: new Float32Array(cap),
+  });
+}
+
+function gymRollout({ w, past, base, samples, gamma, lambda }, kind) {
+  gym.brains ??= { learn: { net: makeNet(w), record: true, sharp: 1 }, past: { net: makeNet(past), record: false, sharp: 1 }, base: { net: makeNet(base), record: false, sharp: 1 } };
+  gym.brains.learn.net.w.set(w);
+  gym.brains.past.net.w.set(past);
+  gym.gamma = gamma;
+  bookRoom(samples + 2 * POPULATION);
+  const began = clock.ms;
+  if (gym.kind !== kind) {
+    gym.kind = kind;
+    if (kind === 'ffa') gymFfa();
+    else gymDuel();
+  }
+  for (const bot of players.values()) Object.assign(bot.bot, { rew: 0, step: -1 });
+  while (book.n < samples) {
+    if (kind === 'ffa' && clock.ms >= gym.endAt) {
+      gymTruncate();
+      gymFfa();
+    } else if (kind === 'duel' && (gym.pair[0].dead || gym.pair[1].dead || clock.ms >= gym.endAt)) {
+      const stalled = !gym.pair[0].dead && !gym.pair[1].dead;
+      for (const bot of gym.pair) botClose(bot, 1, stalled ? -REWARD.stall : 0);
+      gymDuel();
+    }
+    step();
+  }
+  gymTruncate();
+  const { n, rew, val, done, next, adv, ret, acts } = book;
+  let reward = 0, ends = 0, mean = 0, spread = 0;
+  for (let i = n - 1; i >= 0; i--) {
+    const j = done[i] ? -1 : next[i];
+    adv[i] = rew[i] + (j < 0 ? 0 : gamma * val[j]) - val[i] + (j < 0 ? 0 : gamma * lambda * adv[j]);
+    ret[i] = adv[i] + val[i];
+    reward += rew[i];
+    ends += done[i];
+    mean += adv[i] / n;
+  }
+  for (let i = 0; i < n; i++) spread += (adv[i] - mean) ** 2 / n;
+  const scale = 1 / (Math.sqrt(spread) + 1e-8);
+  for (let i = 0; i < n; i++) adv[i] = (adv[i] - mean) * scale;
+  const picks = new Float64Array(N_LOGITS);
+  for (let i = 0; i < n; i++) for (let h = 0; h < N_HEADS; h++) picks[HEAD_OFFSET[h] + acts[i * N_HEADS + h]]++;
+  let returns = 0;
+  for (let i = 0; i < n; i++) returns += ret[i] * ret[i];
+  return { kind, n, reward, ends, returns, picks, seconds: (clock.ms - began) / 1000 };
+}
+
+function gymGrad({ w, epoch, mb, mbs, cfg }) {
+  const { net } = gym.brains.learn, g = new Float64Array(net.w.length);
+  const stats = { n: 0, policy: 0, value: 0, entropy: 0, kl: 0, clipped: 0 };
+  net.w.set(w);
+  for (let i = 0; i < book.n; i++) {
+    if ((Math.imul(i + epoch * 7919, 2654435761) >>> 16) % mbs !== mb) continue;
+    accumulate(net, g, book.obs.subarray(i * N_IN, (i + 1) * N_IN), book.mask, i * N_LOGITS, book.acts, i * N_HEADS, book.logp[i], book.adv[i], book.ret[i], cfg, stats);
+  }
+  return { g: Float32Array.from(g), stats };
+}
+
+// `brains` lists weight sets; a side or seat names one by index.
+function gymEval({ brains, kind, games, minutes, sides = [0, 1], sharps = [1, 1], skills = [BOT_SKILL, BOT_SKILL], seats }) {
+  const nets = brains.map((w) => makeNet(w));
+  const brain = (at, sharp) => ({ net: nets[at], record: false, sharp });
+  gym.kind = null;
+  if (kind === 'duel') {
+    const rows = GYM.evalLevels.map((level) => ({ level, wins: 0, losses: 0, draws: 0, seconds: 0 })), classes = {};
+    arena.world = false;
+    for (let game = 0; game < games; game++) {
+      const row = rows[game % rows.length], cls = pickOne(classesAt(row.level)), swap = game % 2;
+      const spec = (k) => ({ cls, level: row.level, brain: brain(sides[k], sharps[k]), skill: skills[k] });
+      const { winner, seconds } = playDuel(spec(swap), spec(1 - swap)), tally = (classes[cls] ??= { wins: 0, losses: 0, draws: 0 });
+      const key = winner === null ? 'draws' : winner === swap ? 'wins' : 'losses';
+      row.seconds += seconds;
+      row[key]++;
+      tally[key]++;
+    }
+    return { kind, rows, classes };
+  }
+  arena.world = true;
+  resetArena();
+  populateCritters();
+  const mixed = kind === 'mix';
+  const chairs = shuffled(mixed ? seats : Array.from({ length: FFA_BOTS }, (_, i) => i % 2));
+  const bots = chairs.map((seat) => (mixed ? addBot(clock.ms, brain(seat.brain, seat.sharp), seat) : addBot(clock.ms, brain(sides[seat], sharps[seat]), skills[seat])));
+  bots.forEach((bot) => Object.assign(bot.bot, { kos: 0, deaths: 0 }));
+  for (const start = clock.ms; clock.ms - start < minutes * 60000;) step();
+  const top = bots.reduce((best, bot) => (bot.score > best.score ? bot : best));
+  const tally = (bot) => ({ n: 1, score: bot.score, level: bot.level, kos: bot.bot.kos, deaths: bot.bot.deaths, top: bot === top ? 1 : 0 });
+  if (mixed) return { kind, rows: bots.map((bot, i) => ({ name: chairs[i].name, ...tally(bot) })) };
+  const total = (seat, key) => bots.reduce((sum, bot, i) => sum + (chairs[i] === seat ? tally(bot)[key] : 0), 0) / (FFA_BOTS / 2);
+  return { kind, top: chairs[bots.indexOf(top)], sides: [0, 1].map((seat) => ({ score: total(seat, 'score'), level: total(seat, 'level'), kos: total(seat, 'kos'), deaths: total(seat, 'deaths') })) };
+}
+
+function runWorker() {
+  const kind = option('kind');
+  process.on('message', (msg) => {
+    if (msg.t === 'rollout') process.send(gymRollout(msg, kind));
+    else if (msg.t === 'grad') process.send(gymGrad(msg));
+    else if (msg.t === 'eval') process.send(gymEval(msg));
+    else if (msg.t === 'quit') process.exit(0);
+  });
+  process.send({ ready: true });
+}
+
+if (CLI === 'worker') runWorker();
+else if (CLI) runCli();
+else if (ROOM) startRoom();
 else startServer();

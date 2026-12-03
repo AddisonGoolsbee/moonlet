@@ -111,7 +111,7 @@ for (const kind of ['crown', 'boss', 'swarm', 'ship']) {
   pointers[kind] = { node, icon: node.firstElementChild };
 }
 
-const listeners = { play() {}, tour() {}, leaveTour() {}, pick() {}, evolve() {}, respawn() {} };
+const listeners = { play() {}, tour() {}, leaveTour() {}, pick() {}, evolve() {}, respawn() {}, home() {} };
 const owned = new Map();
 
 let lastHp = 0;
@@ -188,6 +188,7 @@ function respawn() {
 
 respawnButton.addEventListener('mousedown', (e) => e.preventDefault());
 respawnButton.addEventListener('click', respawn);
+$('death-home').addEventListener('click', () => listeners.home());
 
 window.addEventListener('keydown', (e) => {
   if (!death.classList.contains('is-ready') || e.repeat) return;
@@ -246,6 +247,10 @@ export const hud = {
 
   onRespawn(cb) {
     listeners.respawn = cb;
+  },
+
+  onHome(cb) {
+    listeners.home = cb;
   },
 
   showStart() {
