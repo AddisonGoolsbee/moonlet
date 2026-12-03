@@ -101,7 +101,7 @@ export const ABILITY = {
   turret: { cooldown: 6, life: 40 },
   ramp: { time: 3 },
   minion: { life: 60 },
-  drone: { every: 0.8, range: 18, damage: 0.25 },
+  drone: { every: 3.6, range: 20, speed: 10, radius: 0.75, damage: 34, perLevel: 0.025, burn: 0.5 },
   split: { count: 3, damage: 0.3, range: 12, angle: 0.5 },
   blast: { damage: 0.4 },
   barrels: { gap: 0.5 },
@@ -150,7 +150,7 @@ export const EVENTS = {
   ship: { wait: 360, board: 3, fuel: 35, strikeRate: 2.5, strikeRange: 16, strikeDelay: 1.1, strikeSplash: 3.5, strikeDamage: 70, crashRadius: 9, crashDamage: 220, altitude: 16, speed: 1.8 },
 };
 
-export const SHOT_KIND = { normal: 0, shell: 1, boss: 2, critter: 3, boulder: 4 };
+export const SHOT_KIND = { normal: 0, shell: 1, boss: 2, critter: 3, boulder: 4, ember: 5 };
 
 export const BASE_STATS = {
   damage: 22, fireRate: 2.4, shotSpeed: 28, range: 23, shotRadius: 0.5, pierce: 0, barrels: 1, rear: 0, split: 0, blast: 0,
@@ -172,7 +172,7 @@ export const CLASSES = {
   bruiser: { name: 'Bruiser', tier: 1, from: 'sprout', desc: 'Tough and fast, with a short gun. Jump on things: your landing hits everything nearby.', mods: { maxHp: 1.15, moveSpeed: 1.05, damage: 0.6, range: 0.6, jump: 1.3, stomp: 58 } },
   comet: { name: 'Comet', tier: 2, from: 'bruiser', desc: 'Right mouse or Shift: a blazing dash that ends in a shockwave.', mods: { maxHp: 1.35, moveSpeed: 1.1, damage: 0.5, range: 0.5, jump: 1.3, stomp: 80, dash: 1 } },
   pogo: { name: 'Pogo', tier: 2, from: 'bruiser', desc: 'Leap sky-high. Shots pass under you and your landing shakes the ground.', mods: { maxHp: 1.35, moveSpeed: 1.05, damage: 0.6, range: 0.6, jump: 2.2, stomp: 80 } },
-  keeper: { name: 'Keeper', tier: 1, from: 'sprout', desc: 'Three fireflies circle you and shoot the nearest enemy on their own.', mods: { damage: 0.92, drones: 3 } },
+  keeper: { name: 'Keeper', tier: 1, from: 'sprout', desc: 'Three fireflies circle you and lob slow fireballs at the nearest enemy. They rest while you swim.', mods: { damage: 0.92, drones: 3 } },
   shepherd: { name: 'Shepherd', tier: 2, from: 'keeper', desc: 'Critters you knock out get back up and fight for you, up to 6.', mods: { damage: 1, drones: 3, raise: 6 } },
   gardener: { name: 'Gardener', tier: 2, from: 'keeper', desc: 'Right mouse or Shift: plant a turret sprout, up to 3.', mods: { damage: 0.95, drones: 4, turrets: 3 } },
   mirror: { name: 'Mirror', tier: 1, from: 'sprout', desc: 'Right mouse or Shift: a shield that bounces shots straight back for 1.5 seconds.', mods: { damage: 0.95, reflect: 2, maxHp: 1.15 } },

@@ -867,10 +867,12 @@ shotOutline.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
 shotOutline.count = 0;
 scene.add(shotOutline);
 const SHOT_RIM = 0.14;
+const EMBER_SPARKS = ['#ffd34a', '#ff7a2e', '#ff3b2f'];
 
 function shotColor(owner, kind, flags, out) {
   if (kind === SHOT_KIND.boss) return out.set('#ff3b2f');
   if (kind === SHOT_KIND.critter) return out.set('#b6ff5a');
+  if (kind === SHOT_KIND.ember) return out.set('#ff7a2e');
   const info = roster.get(owner);
   return out.setHSL((info ? info.hue : 50) / 360, 0.9, flags & 1 ? 0.85 : 0.62);
 }
@@ -965,7 +967,7 @@ function updateShots() {
   let n = 0;
   for (const s of shots.values()) {
     const age = (now - s.t0) / 1000;
-    const shell = s.kind === SHOT_KIND.shell, round = shell || s.kind === SHOT_KIND.boulder;
+    const shell = s.kind === SHOT_KIND.shell, round = shell || s.kind === SHOT_KIND.boulder || s.kind === SHOT_KIND.ember;
     const dist = s.sp * age;
     if (dist >= Math.min(s.rg, s.end)) {
       if (s.hit || shell) shotImpact(s, Math.min(s.rg, s.end), true);
@@ -986,6 +988,7 @@ function updateShots() {
     tmpS.set(fat, fat, fat * (round ? 1 : 2.6));
     shotMesh.setMatrixAt(n, tmpM.compose(tmpC, tmpQ, tmpS));
     shotMesh.setColorAt(n, s.color);
+    if (s.kind === SHOT_KIND.ember && Math.random() < 0.4) burst(tmpC, tmpA, EMBER_SPARKS[Math.floor(Math.random() * 3)], 1, 1.4, 0.7);
     const rim = SHOT_RIM + fat * 0.18;
     tmpS.set(fat + rim, fat + rim, fat * (round ? 1 : 2.6) + rim);
     shotOutline.setMatrixAt(n, tmpM.compose(tmpC, tmpQ, tmpS));
