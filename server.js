@@ -1773,14 +1773,15 @@ function hurtCritter(critter, damage, owner) {
   return dealt;
 }
 
-function nearestPlayer(p, range, now) {
-  let best = null, bestGap = range;
+function nearestPlayer(p, range, now, reach) {
+  let best = null, bestRank = Infinity;
   for (const pl of players.values()) {
     if (pl.dead || untouchable(pl, now)) continue;
     const gap = dist(p, pl.p);
-    if (gap < bestGap) {
+    const rank = reach(pl.p) ? gap : gap + range;
+    if (gap < range && rank < bestRank) {
       best = pl;
-      bestGap = gap;
+      bestRank = rank;
     }
   }
   return best;
@@ -1788,7 +1789,7 @@ function nearestPlayer(p, range, now) {
 
 function preyOf(critter, sense, now) {
   if (critter.owner > 0) return nearestFoe(players.get(critter.owner), critter.p, sense, now);
-  if (critter.prey === 0) return nearestPlayer(critter.p, sense, now);
+  if (critter.prey === 0) return nearestPlayer(critter.p, sense, now, footing(critter));
   const marked = players.get(critter.prey);
   return marked && !marked.dead && !untouchable(marked, now) ? marked : null;
 }
@@ -1854,6 +1855,10 @@ function critterTick(critter, now, dt) {
   let dir = critter.f, speed = def.speed * (mad ? ENRAGE.speed : 1) * slowed(critter, now);
   if (def.fuse && fuse(critter, prey, now)) return;
   if (def.charge && rush(critter, prey, now, dt)) return;
+  if (line && !footing(critter)(prey.p) && !footing(critter)(advance(critter.p, line, (speed * dt) / R))) {
+    critter.f = line;
+    return;
+  }
   if (line && (def.touch > 0 || def.fuse || def.charge)) {
     const gap = dist(critter.p, prey.p) - def.radius - radiusOf(prey);
     if (def.touch > 0 && gap < 0) {
