@@ -1386,6 +1386,43 @@ body:not(.is-playing) .pointer {
   color: var(--berry);
 }
 
+.b-blackhole {
+  --band: #12051f;
+  --line: #ff9a3d;
+}
+
+.b-blackhole .banner__band {
+  background: #12051f radial-gradient(rgba(162, 107, 255, .55) 1.4px, transparent 1.9px) 0 0 / 18px 18px;
+  box-shadow: 0 7px 0 #7a3cff, 0 -7px 0 #ff9a3d;
+}
+
+.b-blackhole .banner__title {
+  color: #ffc27a;
+  -webkit-text-stroke-color: #12051f;
+}
+
+.b-blackhole .banner__word span {
+  animation: slam .42s var(--spring) calc(.1s + var(--i) * 26ms) both, letter-bob 1.4s calc(var(--i) * -160ms) ease-in-out infinite;
+}
+
+.b-giant {
+  --band: var(--berry);
+  --line: var(--gold);
+}
+
+.b-giant .banner__band {
+  background: repeating-linear-gradient(-55deg, var(--berry) 0 30px, #e8304f 30px 60px);
+}
+
+.b-giant .banner__title {
+  color: var(--gold);
+  font-size: clamp(40px, 5vw, 76px);
+}
+
+.b-giant .banner__text {
+  animation: rumble .5s .15s linear 2;
+}
+
 .floaters,
 .hurt {
   position: fixed;
