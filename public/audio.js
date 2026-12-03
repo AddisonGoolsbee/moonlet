@@ -1,9 +1,11 @@
 // Tone's package entry creates an AudioContext on import, before the autoplay unlock, so its modules are imported directly.
 import * as Tone from 'tone/build/esm/classes.js';
 import { getContext, setContext } from 'tone/build/esm/core/Global.js';
+import { mulberry32 } from '../shared/world.js';
 
 const MAX_VOICES = 24;
 const MUSIC_GAIN = 0.2;
+const SFX_GAIN = 0.55;
 const FADE = 1.5;
 
 const hz = (midi) => 440 * 2 ** ((midi - 69) / 12);
@@ -13,83 +15,519 @@ const rnd = (n) => Math.floor(Math.random() * n);
 const pick = (list) => list[rnd(list.length)];
 const fold = (midi, floor) => floor + mod(midi - floor, 12);
 const bounce = (i, n) => (mod(i, 2 * n - 2) < n ? mod(i, 2 * n - 2) : 2 * n - 2 - mod(i, 2 * n - 2));
-const arp = (notes, gap, p, at = 0) => notes.map((m, i) => [at + i * gap, Object.assign([...p], { 2: hz(m) })]);
 
-const THUD = [1,,130,,,.16,,,-1.04,2.36,,,,1];
-const BOOM = [1,,500,,,.28,,,-3.61,4.74,,,,2.5];
-const RUBBLE = [1,,1300,,,.3,,,,,,,.06,1.5,,,,,,.8];
+function noiseBuffer(ctx, rand) {
+  const buf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), data = buf.getChannelData(0);
+  for (let i = 0; i < data.length; i++) data[i] = rand() * 2 - 1;
+  return buf;
+}
+
+function echoSend(ctx, dest) {
+  const input = ctx.createGain(), delay = ctx.createDelay(1), feedback = ctx.createGain(), damp = ctx.createBiquadFilter();
+  input.gain.value = 0.4 * MUSIC_GAIN;
+  feedback.gain.value = 0.42;
+  damp.type = 'lowpass';
+  damp.frequency.value = 2400;
+  input.connect(delay).connect(damp).connect(feedback).connect(delay);
+  damp.connect(dest);
+  return { input, delay };
+}
+
+function voice(kit, out, t, p) {
+  return { ctx: kit.ctx, buf: kit.buf, rand: kit.rand, echo: kit.echo, out, t, p, end: t, srcs: [] };
+}
+
+function sweep(param, f, mul, t, dur) {
+  if (typeof f === 'number') {
+    param.setValueAtTime(f * mul, t);
+    return;
+  }
+  param.setValueAtTime(f[0] * mul, t);
+  for (let i = 1; i < f.length; i++) param.exponentialRampToValueAtTime(f[i] * mul, t + (dur * i) / (f.length - 1));
+}
+
+function envelope(ctx, t, dur, vol, atk, hold) {
+  const amp = ctx.createGain(), g = amp.gain;
+  g.setValueAtTime(0, t);
+  g.linearRampToValueAtTime(vol, t + atk);
+  g.setValueAtTime(vol, t + atk + hold);
+  g.exponentialRampToValueAtTime(0.0001, t + dur);
+  return amp;
+}
+
+function track(v, src, end) {
+  src.stop(end + 0.02);
+  v.srcs.push(src);
+  v.end = Math.max(v.end, end);
+}
+
+function wobble(v, param, [rate, depth], base, t, dur) {
+  const lfo = v.ctx.createOscillator(), amount = v.ctx.createGain();
+  lfo.frequency.value = rate;
+  amount.gain.value = depth * base * v.p;
+  lfo.connect(amount).connect(param);
+  lfo.start(t);
+  track(v, lfo, t + dur);
+}
+
+function lowpass(ctx, f, t, dur) {
+  const filter = ctx.createBiquadFilter();
+  sweep(filter.frequency, f, 1, t, dur);
+  return filter;
+}
+
+function tone(v, type, f, dur, vol, { at = 0, atk = 0.004, hold = 0, det = 0, vib, lp, echo = false } = {}) {
+  const t = v.t + at, osc = v.ctx.createOscillator(), amp = envelope(v.ctx, t, dur, vol, atk, hold);
+  osc.type = type;
+  osc.detune.value = det;
+  sweep(osc.frequency, f, v.p, t, dur);
+  if (vib) wobble(v, osc.frequency, vib, typeof f === 'number' ? f : f[0], t, dur);
+  if (lp) osc.connect(lowpass(v.ctx, lp, t, dur)).connect(amp);
+  else osc.connect(amp);
+  amp.connect(v.out);
+  if (echo) amp.connect(v.echo);
+  osc.start(t);
+  track(v, osc, t + dur);
+}
+
+function noise(v, kind, f, dur, vol, { at = 0, atk = 0.004, hold = 0, q = 0.8 } = {}) {
+  const t = v.t + at, src = v.ctx.createBufferSource(), filter = v.ctx.createBiquadFilter();
+  src.buffer = v.buf;
+  src.loop = true;
+  src.playbackRate.value = v.p;
+  filter.type = kind;
+  filter.Q.value = q;
+  sweep(filter.frequency, f, v.p, t, dur);
+  src.connect(filter).connect(envelope(v.ctx, t, dur, vol, atk, hold)).connect(v.out);
+  src.start(t, v.rand() * 1.9);
+  track(v, src, t + dur);
+}
+
+function choose(v, list) {
+  return list[Math.floor(v.rand() * list.length)];
+}
+
+function seq(v, type, midis, gap, dur, vol, at = 0) {
+  midis.forEach((m, i) => tone(v, type, hz(m), dur, vol, { at: at + i * gap }));
+}
+
+function brass(v, midis, at, dur, vol = 0.09) {
+  for (const m of midis) tone(v, 'sawtooth', hz(m), dur, vol, { at, atk: 0.015, hold: dur * 0.5, lp: [900, 3200, 1400] });
+}
+
+const SPARKLE_NOTES = [96, 98, 100, 103, 105, 108];
+
+function sparkles(v, count, at, span, vol = 0.07) {
+  for (let i = 0; i < count; i++) tone(v, 'sine', hz(choose(v, SPARKLE_NOTES)), 0.25, vol, { at: at + v.rand() * span });
+}
+
+function bubbles(v, count, at, vol = 0.1) {
+  for (let i = 0; i < count; i++) {
+    const f = 420 + v.rand() * 500;
+    tone(v, 'sine', [f, f * 1.8], 0.045, vol, { at: at + i * 0.055 + v.rand() * 0.02 });
+  }
+}
+
+function rubble(v, count, at, gap, f, vol) {
+  for (let i = 0; i < count; i++) {
+    noise(v, 'bandpass', f * (0.6 + v.rand() * 0.9), 0.08, vol * (1 - (i / count) * 0.6), { at: at + i * gap + v.rand() * gap * 0.5, q: 3 });
+  }
+}
+
+function thump(v, at, vol, f = 130, dur = 0.3) {
+  tone(v, 'sine', [f, f * 0.28], dur, vol, { at });
+  noise(v, 'lowpass', [f * 9, f], dur * 0.8, vol * 0.7, { at });
+}
 
 const FX = {
-  shoot: [.11,,980,,,.055,1,,-23.6,158,,,,.15],
-  shootHeavy: [.15,,420,,,.12,2,,-5.8,19.6,,,,.3,,,,,,,-1000],
-  shootSpray: [.1,,4800,,,.048,,,-105,766,,,,1.5],
-  shootLob: [.11,,240,.01,,.08,,,2.77,27.2],
-  boulder: [.14,,120,.02,,.144,,,-.634,1.06,,,,.8],
-  splat: [.088,,900,,,.07,,,-16.5,85,,,,2],
-  splash: [.068,,1100,.012,,.154,,,8.52,65.4,,,,4.5],
-  hitTree: [.16,,330,,,.045,1,,-4.86,26.2,,,,.4],
-  hitRock: [.18,,1500,,,.03,1,,-31.4,244,,,,.6],
-  hitCrystal: [.082,,2090,,,.13,1],
-  hitFlesh: [.13,,250,,,.045,,,-5.09,33.9,,,,1],
-  breakTree: [[0, [.11,,150,.02,,.16,2,,,,,,.03,.2,,,,,,.6,-700]], [.3, [.044,,,.06,,.12,4,,,,,,,,,,,,,,1600]], [.36, THUD, .21]],
-  breakRock: [[0, THUD, .11], [.03, RUBBLE, .075]],
-  breakCrystal: [.081,,4400,,.05,.135,,,,,,,.045,.2,,,,,,.6],
-  breakBush: [.12,,3500,,,.18,,,,,,,.07,3,,,,,,.8],
-  luckyBreak: [...arp([84, 88, 91, 96], .07, [.085,,,,,.11,1]), ...arp([103, 108], .12, [.03,,,,,.125], .35)],
-  boomPod: [[0, BOOM, .15], [0, [.11,,165,,,.24,,,-.902,1.21]]],
-  hitmarker: [.038,,2400,,.05,.015,,,-20,,700,.035],
-  crit: [.076,,1600,,.05,.065,,.7,,,1600,.045],
-  hurt: [.12,,310,,,.1,2,,-2.46,6.76,,,,.2,,,,,,,-500],
-  lowHealth: [[0, [.24,,72,,,.07,,,-.554,1.65]], [.2, [.18,,64,,,.08,,,-.376,.881]]],
-  knockedOut: [[0, [.14,,540,,,.275,1,,-3.12,4.52]], [.5, THUD, .16]],
-  respawn: [[0, [.11,,220,.03,.1,.115,,,1.69,14.1]], ...arp([72, 76, 79, 84], .06, [.074,,,,,.14], .1)],
-  xp: [.086,,1320,,,.04,,,16.5],
-  levelUp: [...arp([72, 76, 79, 84, 88], .075, [.11,,,,,.1,1]), ...arp([84, 88, 91], 0, [.06,,,,.12,.165,1], .4)],
-  cardOffer: [[0, [.091,,800,.03,,.045,,,20.1,585,,,,2]], ...arp([79, 84], .09, [.091,,,,,.12,1], .08)],
-  cardPick: [.095,,1320,,.07,.075,1,,,,441,.07],
-  evolveOffer: arp([67, 72, 76, 79], .09, [.073,,,.06,,.245]),
-  evolve: [[0, [.096,,300,.28,,.03,,,5.03,242,,,,2]], ...arp([72, 76, 79], 0, [.035,,440,.015,.07,.0275,2,,,,,,,,,,,,,,-900], .3), ...arp([72, 76, 79], 0, [.035,,440,.015,.07,.0275,2,,,,,,,,,,,,,,-900], .44), ...arp([60, 72, 76, 79, 84], 0, [.035,,,.015,.3,.142,2,,,,,,,,,,,,,,-900], .6), [.6, [.15,,131,,,.25,,,-.367,.37]]],
-  jump: [.085,,270,.008,,.066,,,3.33,32.6],
-  land: [.13,,165,,,.045,,,-3.14,20.1,,,,.8],
-  stomp: [[0, THUD, .2], [0, [.034,,207,,,.25,1,.7]]],
-  swimEnter: [[0, [.056,,900,.02,,.1,,,8.68,74.5,,,,1.5]], [.1, [.013,,500,,,.136,,,17.8,,,,.055]]],
-  dive: [[0, [.084,,540,,,.14,,,-5.49,14.9,,,,1]], [.14, [.015,,500,,,.136,,,17.8,,,,.055]]],
-  surface: [.063,,600,.03,,.115,,,8.98,207,,,,4.5],
-  geyser: [.17,,250,.5,,.175,,,1.5,20.8,,,,3],
-  warpIn: [.083,,1700,,,.3,,,-13.4,20.2,,,,.3],
-  warpOut: [[0, [.12,,180,.02,.2,.03,,,3.03,103]], [.27, [.14,,900,,,.03,,,30.6,908,,,,.5]]],
-  blobSquish: [.099,,310,,,.096,,,-2.81,9.07,150,.07,,.5],
-  spitterSpit: [.094,,720,,,.05,,,-15.2,99.4,,,,1.2],
-  golemStep: [.18,,88,,,.14,,,-.791,2.02,,,,1],
-  sentinelZap: [.095,,1800,,,.08,2,,-49.4,275,,,,,90],
-  critterDie: [[0, [.048,,1350,,,.065,,,-20.6,99.9]], [.1, [.048,,1500,.02,,.06,,,21,250,,,,1.5]]],
-  goldenChime: arp([88, 93, 96, 100], .08, [.055,,,,,.25,,.8]),
-  meteorWarn: [.062,,622,,.6,.01,5,,2.52,6.27,,,.26,,,,,,,.5,-1100],
-  meteorImpact: [[0, BOOM, .17], [0, THUD, .15], [.14, RUBBLE, .06]],
-  meteorFinale: [[0, BOOM, .24], [.16, BOOM, .17], [.36, BOOM, .21], [.4, [.18,,60,,.4,.7,,,-.0611,.0204,,,,.5]], [.5, RUBBLE, .11]],
-  eclipseStart: [[0, [.095,,311,.4,.4,.35,,,-.286,.0951]], [0, [.095,,313,.4,.4,.35,,,-.288,.0957]], [0, [.076,,55,.5,.5,.25]], [0, [.03,,440,.6,.3,.3,1,,-.407,.136]]],
-  swarmStart: [.17,,60,.3,.4,.15,2,,.125,.229,,,,.3,27,,,,,,-700],
-  gravityStart: [[0, [.13,,180,.15,.3,.25,,,.546,1.85]], ...arp([72, 76, 79, 84, 88, 91], .11, [.047,,,,,.15], .25)],
-  bountyStart: [...arp([62, 69], 0, [.038,,440,.015,.07,.0275,2,,,,,,,,,,,,,,-900]), ...arp([62, 69], 0, [.038,,440,.015,.07,.0275,2,,,,,,,,,,,,,,-900], .16), ...arp([66, 74, 78], 0, [.038,,,.015,.22,.107,2,,,,,,,,,,,,,,-900], .3), ...arp([100, 105], .07, [.05,,,,,.15], .5)],
-  moonWake: [.43,,48,.35,.8,.3,2,,.152,-.168,,,,.8,23,,,,,,-700],
-  moonHit: [.2,,195,,,.15,2,,-1.53,3.54,,,,1,,,,,,,-600],
-  moonDown: [[0, [.11,,150,.05,.8,.725,2,,-.229,.0822,,,,,8,,,,,,-400]], [.1, RUBBLE, .087], [.7, THUD, .13], [1.4, THUD, .15], [2.1, BOOM, .25], ...arp([84, 88, 91, 96], .09, [.031,,,,,.2], 2.45)],
-  shipLand: [[0, [.077,,420,.05,.3,.175,2,,-1.61,1.7,,,,1,,,,,,,-1500]], [.7, THUD, .16]],
-  shipBoard: [[0, [.1,,500,.04,,.055,,,11,308,,,,2]], ...arp([74, 78, 81, 86], .07, [.052,,,,,.08,2,,,,,,,,,,,,,,-900], .1), [.08, [.1,,110,.1,.15,.125,,,.305,.61]]],
-  strike: [[0, [.074,,2600,.3,,.1,,,-21.2,36.8]], [.5, THUD, .21], [.5, [.12,,2200,,,.02,,,,,,,,1]]],
-  shipCrash: [[0, [.16,,2400,,,.25,,,-11.8,16.8,,,,1.5]], [0, [.026,,311,,,.2,5,,,,,,,,156,,,,,,-1500]], [.02, THUD, .18], [.3, RUBBLE, .092]],
-  dash: [.071,,700,.03,,.065,,,15.7,490,,,,2],
-  grapple: [[0, [.056,,2600,,,.015,,,,,,,,.5]], [.06, [.063,,500,.12,,.165,,,3.66,34.2,,,,1.5]]],
-  stasis: [.16,,520,.02,,.44,,,-1.6,1.33,,,,.15,,,.12],
-  plantTurret: [[0, [.19,,185,,,.04,,,-3.33,21.4,,,,.8]], [.09, [.035,,300,.02,.06,.02,5,,3.79,35.8,,,,,,,,,,,-1000]], [.22, [.087,,880,,,.03,1,,,,,,,.1]]],
-  uiHover: [.074,,1400,,,.02,,,15.6,97.6],
-  uiClick: [.11,,700,,,.025,,,16.2,255],
-  uiDeny: [.053,,220,,.16,.045,5,,,,-55,.1,,,,,,,,,-600],
-  potatoTick: [.13,,1900,,,.0175,,,-25.7,154,,,,.1],
-  potatoToss: [.052,,600,.08,,.13,,,25,-150,,,,1.5],
-  potatoBlast: [[0, [.14,,2000,,.1,.66,,,-12.3,9.99,,,,3]], [0, [.14,,140,,,.36,,,-.479,.418]], [.15, RUBBLE, .061]],
-  countdownTick: [.085,,880,,,.05,,.8],
-  joinGame: [[0, [.07,,320,,,.025,,,8.87,177]], ...arp([72, 79, 84], .09, [.079,,,,,.14,1], .03), ...arp([84, 91, 96], .09, [.026,,,,,.15], .03)],
+  shoot(v) {
+    tone(v, 'triangle', [980, 260], 0.11, 0.3);
+    tone(v, 'square', [1960, 700], 0.05, 0.05);
+    noise(v, 'highpass', 2600, 0.04, 0.16);
+  },
+  shootHeavy(v) {
+    tone(v, 'sawtooth', [420, 80], 0.22, 0.26, { lp: [2600, 300] });
+    tone(v, 'sine', [190, 48], 0.24, 0.42);
+    noise(v, 'lowpass', [3200, 400], 0.13, 0.3);
+  },
+  shootSpray(v) {
+    noise(v, 'bandpass', [5400, 2400], 0.07, 0.75, { q: 2 });
+    noise(v, 'bandpass', [4200, 1800], 0.08, 0.55, { at: 0.035, q: 2 });
+    tone(v, 'triangle', [1400, 800], 0.05, 0.16);
+  },
+  shootLob(v) {
+    tone(v, 'sine', [240, 640], 0.17, 0.34, { atk: 0.01 });
+    tone(v, 'triangle', [480, 1280], 0.12, 0.07);
+    noise(v, 'lowpass', 900, 0.04, 0.14);
+  },
+  boulder(v) {
+    tone(v, 'sine', [120, 44], 0.36, 0.5);
+    tone(v, 'triangle', [75, 50], 0.32, 0.22, { vib: [24, 0.3] });
+    noise(v, 'lowpass', [600, 120], 0.38, 0.6, { atk: 0.02 });
+  },
+  splat(v) {
+    noise(v, 'lowpass', [2400, 300], 0.14, 0.38);
+    noise(v, 'bandpass', [1000, 450], 0.11, 0.4, { at: 0.03, q: 2.5 });
+    tone(v, 'sine', [340, 90], 0.1, 0.28);
+  },
+  splash(v) {
+    noise(v, 'bandpass', [1100, 3800], 0.32, 0.7, { atk: 0.012, q: 1.2 });
+    noise(v, 'highpass', 5200, 0.26, 0.16, { at: 0.04, atk: 0.02 });
+    tone(v, 'sine', [520, 170], 0.12, 0.26);
+  },
+  hitTree(v) {
+    tone(v, 'triangle', [330, 170], 0.09, 0.42);
+    tone(v, 'sine', [660, 500], 0.04, 0.12);
+    noise(v, 'bandpass', 900, 0.05, 0.5, { q: 3 });
+  },
+  hitRock(v) {
+    noise(v, 'bandpass', 2400, 0.05, 0.6, { q: 4 });
+    tone(v, 'triangle', [1250, 760], 0.04, 0.2);
+    tone(v, 'sine', [210, 140], 0.07, 0.28);
+  },
+  hitCrystal(v) {
+    tone(v, 'sine', 2093, 0.26, 0.2);
+    tone(v, 'sine', 3136, 0.18, 0.1);
+    tone(v, 'sine', 5274, 0.09, 0.06);
+    noise(v, 'highpass', 6500, 0.02, 0.14);
+  },
+  hitFlesh(v) {
+    noise(v, 'lowpass', [1700, 250], 0.08, 0.42);
+    tone(v, 'sine', [250, 100], 0.09, 0.32);
+    tone(v, 'square', [420, 200], 0.04, 0.06, { lp: 1500 });
+  },
+  breakTree(v) {
+    tone(v, 'sawtooth', [210, 120, 90], 0.34, 0.24, { atk: 0.02, vib: [34, 0.3], lp: [1400, 600] });
+    noise(v, 'bandpass', [1800, 900], 0.3, 0.3, { atk: 0.05, q: 6 });
+    noise(v, 'highpass', 3200, 0.3, 0.1, { at: 0.3, atk: 0.06 });
+    thump(v, 0.36, 0.6);
+  },
+  breakRock(v) {
+    thump(v, 0, 0.5, 150, 0.26);
+    noise(v, 'lowpass', [1800, 200], 0.34, 0.3);
+    rubble(v, 6, 0.03, 0.055, 1300, 0.7);
+  },
+  breakCrystal(v) {
+    noise(v, 'bandpass', 3200, 0.03, 0.7, { q: 4 });
+    noise(v, 'highpass', 4800, 0.32, 0.22);
+    for (let i = 0; i < 7; i++) tone(v, 'sine', 2200 + v.rand() * 4600, 0.16 + v.rand() * 0.22, 0.07, { at: v.rand() * 0.14 });
+  },
+  breakBush(v) {
+    for (let i = 0; i < 4; i++) {
+      noise(v, 'bandpass', [3000 + v.rand() * 1500, 5200], 0.1, 0.55 - i * 0.1, { at: i * 0.07, atk: 0.025, q: 1.2 });
+    }
+    noise(v, 'lowpass', 500, 0.08, 0.25);
+  },
+  luckyBreak(v) {
+    seq(v, 'triangle', [84, 88, 91, 96], 0.07, 0.22, 0.2);
+    seq(v, 'square', [72, 76, 79, 84], 0.07, 0.12, 0.04);
+    sparkles(v, 6, 0.3, 0.4);
+  },
+  boomPod(v) {
+    tone(v, 'triangle', [900, 100], 0.06, 0.3);
+    tone(v, 'sine', [165, 32], 0.6, 0.7);
+    tone(v, 'sawtooth', [90, 30], 0.5, 0.3, { lp: [800, 80] });
+    tone(v, 'sine', [230, 110], 0.42, 0.12, { at: 0.08, vib: [14, 0.2] });
+    noise(v, 'lowpass', [4200, 120], 0.55, 0.6);
+  },
+  hitmarker(v) {
+    tone(v, 'sine', [2400, 2000], 0.03, 0.2);
+    tone(v, 'sine', [3100, 2700], 0.045, 0.18, { at: 0.035 });
+    tone(v, 'square', 1800, 0.02, 0.05);
+  },
+  crit(v) {
+    tone(v, 'square', [1600, 2500], 0.05, 0.08);
+    tone(v, 'sine', 3200, 0.16, 0.2, { at: 0.045 });
+    tone(v, 'sine', 4800, 0.1, 0.09, { at: 0.045 });
+    noise(v, 'highpass', 7000, 0.035, 0.16);
+  },
+  hurt(v) {
+    tone(v, 'sawtooth', [310, 140], 0.2, 0.26, { lp: [1300, 300] });
+    tone(v, 'sine', [205, 90], 0.18, 0.32);
+    noise(v, 'lowpass', 900, 0.07, 0.3);
+  },
+  lowHealth(v) {
+    tone(v, 'sine', [72, 42], 0.14, 0.6);
+    tone(v, 'sine', [64, 40], 0.16, 0.45, { at: 0.2 });
+    noise(v, 'lowpass', 180, 0.08, 0.3);
+    noise(v, 'lowpass', 160, 0.08, 0.22, { at: 0.2 });
+  },
+  knockedOut(v) {
+    tone(v, 'triangle', [540, 110], 0.55, 0.3, { vib: [9, 0.06] });
+    tone(v, 'square', [270, 55], 0.55, 0.08, { lp: 900 });
+    thump(v, 0.5, 0.45, 95, 0.22);
+  },
+  respawn(v) {
+    tone(v, 'sine', [220, 880], 0.36, 0.2, { atk: 0.03, hold: 0.1 });
+    seq(v, 'sine', [72, 76, 79, 84], 0.06, 0.28, 0.14, 0.1);
+    noise(v, 'highpass', [2000, 8000], 0.3, 0.07, { atk: 0.12 });
+  },
+  xp(v) {
+    const f = hz(choose(v, [84, 86, 88, 91, 93]));
+    tone(v, 'sine', [f, f * 1.5], 0.08, 0.22);
+    tone(v, 'triangle', f * 2, 0.05, 0.06);
+  },
+  levelUp(v) {
+    seq(v, 'triangle', [72, 76, 79, 84, 88], 0.075, 0.2, 0.2);
+    seq(v, 'square', [60, 64, 67, 72, 76], 0.075, 0.12, 0.04);
+    for (const m of [84, 88, 91]) tone(v, 'triangle', hz(m), 0.45, 0.11, { at: 0.4, hold: 0.12 });
+    noise(v, 'highpass', 6000, 0.3, 0.06, { at: 0.4, atk: 0.02 });
+  },
+  cardOffer(v) {
+    noise(v, 'bandpass', [800, 3600], 0.12, 0.35, { atk: 0.03, q: 1.5 });
+    seq(v, 'triangle', [79, 84], 0.09, 0.24, 0.2, 0.08);
+    seq(v, 'sine', [91, 96], 0.09, 0.2, 0.06, 0.08);
+  },
+  cardPick(v) {
+    tone(v, 'sine', [300, 620], 0.05, 0.2);
+    seq(v, 'triangle', [88, 93], 0.07, 0.22, 0.22);
+    tone(v, 'sine', hz(105), 0.18, 0.06, { at: 0.07 });
+  },
+  evolveOffer(v) {
+    for (const [i, m] of [67, 72, 76, 79].entries()) tone(v, 'sine', hz(m), 0.55, 0.14, { at: i * 0.09, atk: 0.06 });
+    tone(v, 'triangle', [196, 392], 0.6, 0.1, { atk: 0.25 });
+    noise(v, 'highpass', [3000, 9000], 0.6, 0.06, { atk: 0.3 });
+  },
+  evolve(v) {
+    noise(v, 'bandpass', [300, 5200], 0.34, 0.5, { atk: 0.28, q: 1.5 });
+    tone(v, 'sawtooth', [98, 392], 0.32, 0.16, { atk: 0.2, lp: [600, 3000] });
+    brass(v, [72, 76, 79], 0.3, 0.13);
+    brass(v, [72, 76, 79], 0.44, 0.13);
+    brass(v, [60, 72, 76, 79, 84], 0.6, 0.6);
+    tone(v, 'sine', [131, 65], 0.5, 0.4, { at: 0.6 });
+    sparkles(v, 8, 0.62, 0.34);
+  },
+  jump(v) {
+    tone(v, 'sine', [270, 640], 0.14, 0.26, { atk: 0.008 });
+    tone(v, 'triangle', [540, 1280], 0.1, 0.06);
+  },
+  land(v) {
+    tone(v, 'sine', [165, 70], 0.09, 0.36);
+    noise(v, 'lowpass', 650, 0.05, 0.3);
+  },
+  stomp(v) {
+    thump(v, 0, 0.7, 135, 0.36);
+    tone(v, 'sine', 415, 0.5, 0.08);
+    tone(v, 'sine', 622, 0.4, 0.05);
+    tone(v, 'triangle', 207, 0.45, 0.07);
+  },
+  swimEnter(v) {
+    tone(v, 'sine', [430, 140], 0.1, 0.3);
+    noise(v, 'bandpass', [900, 2600], 0.22, 0.55, { atk: 0.02, q: 1.2 });
+    bubbles(v, 3, 0.1);
+  },
+  dive(v) {
+    tone(v, 'sine', [540, 130], 0.28, 0.26);
+    noise(v, 'lowpass', [2600, 300], 0.3, 0.3);
+    bubbles(v, 3, 0.14, 0.08);
+  },
+  surface(v) {
+    noise(v, 'bandpass', [600, 4200], 0.26, 0.7, { atk: 0.03, q: 1.2 });
+    noise(v, 'highpass', 5500, 0.2, 0.14, { at: 0.08, atk: 0.02 });
+    tone(v, 'sine', [200, 660], 0.15, 0.24, { atk: 0.01 });
+  },
+  geyser(v) {
+    noise(v, 'bandpass', [250, 3200], 0.85, 0.6, { atk: 0.5, q: 1.3 });
+    noise(v, 'highpass', 4000, 0.45, 0.16, { at: 0.45, atk: 0.05 });
+    tone(v, 'sine', [50, 115], 0.75, 0.3, { atk: 0.2, hold: 0.3, vib: [18, 0.25] });
+  },
+  warpIn(v) {
+    tone(v, 'sine', [1700, 160], 0.6, 0.24, { vib: [16, 0.12] });
+    tone(v, 'triangle', [2550, 240], 0.6, 0.08, { vib: [16, 0.12] });
+    noise(v, 'bandpass', [5000, 400], 0.55, 0.25, { q: 2 });
+  },
+  warpOut(v) {
+    tone(v, 'sine', [180, 1900], 0.28, 0.2, { atk: 0.02, hold: 0.2, vib: [20, 0.1] });
+    tone(v, 'sine', [900, 2500], 0.06, 0.3, { at: 0.27 });
+    noise(v, 'highpass', 3000, 0.05, 0.25, { at: 0.27 });
+  },
+  blobSquish(v) {
+    tone(v, 'sine', [310, 150], 0.16, 0.3, { vib: [28, 0.35] });
+    tone(v, 'sine', [190, 340], 0.08, 0.16, { at: 0.07 });
+    noise(v, 'lowpass', [1400, 350], 0.12, 0.26);
+  },
+  spitterSpit(v) {
+    noise(v, 'bandpass', [2800, 900], 0.07, 0.6, { q: 3 });
+    tone(v, 'sine', [720, 250], 0.1, 0.24);
+    tone(v, 'square', [360, 180], 0.05, 0.05, { lp: 1200 });
+  },
+  golemStep(v) {
+    thump(v, 0, 0.65, 88, 0.28);
+    noise(v, 'bandpass', 1500, 0.03, 0.35, { q: 2 });
+  },
+  sentinelZap(v) {
+    tone(v, 'sawtooth', [1800, 200], 0.16, 0.24, { vib: [90, 0.4], lp: 4000 });
+    tone(v, 'square', [2400, 300], 0.12, 0.08);
+    noise(v, 'highpass', 5000, 0.15, 0.22);
+    noise(v, 'bandpass', 3000, 0.04, 0.45, { at: 0.11, q: 5 });
+  },
+  critterDie(v) {
+    tone(v, 'sine', [1350, 500], 0.13, 0.3, { vib: [30, 0.1] });
+    noise(v, 'bandpass', [1500, 4000], 0.14, 0.42, { at: 0.1, atk: 0.02, q: 1.5 });
+    tone(v, 'sine', 2637, 0.12, 0.07, { at: 0.1 });
+  },
+  goldenChime(v) {
+    for (const [i, m] of [88, 93, 96, 100].entries()) {
+      tone(v, 'sine', hz(m), 0.5, 0.14, { at: i * 0.08 });
+      tone(v, 'sine', hz(m) * 2.76, 0.2, 0.03, { at: i * 0.08 });
+    }
+    noise(v, 'highpass', 8000, 0.3, 0.04, { at: 0.24, atk: 0.05 });
+  },
+  meteorWarn(v) {
+    for (let i = 0; i < 3; i++) {
+      tone(v, 'square', [622, 932], 0.2, 0.1, { at: i * 0.26, atk: 0.02, hold: 0.1, lp: [1800, 2600] });
+      tone(v, 'sine', [311, 466], 0.2, 0.14, { at: i * 0.26, hold: 0.1 });
+    }
+  },
+  meteorImpact(v) {
+    thump(v, 0, 0.8, 145, 0.7);
+    noise(v, 'bandpass', 2500, 0.04, 0.6, { q: 2 });
+    noise(v, 'lowpass', [5000, 100], 0.6, 0.4);
+    rubble(v, 4, 0.14, 0.08, 1100, 0.4);
+  },
+  meteorFinale(v) {
+    for (const [at, size] of [[0, 1], [0.16, 0.7], [0.36, 0.85]]) {
+      thump(v, at, 0.8 * size, 150, 0.9);
+      noise(v, 'bandpass', 2400, 0.05, 0.6 * size, { at, q: 2 });
+    }
+    tone(v, 'sine', [60, 24], 1.8, 0.6, { at: 0.4, hold: 0.4, vib: [13, 0.2] });
+    noise(v, 'lowpass', [900, 60], 1.7, 0.5, { at: 0.5, hold: 0.3 });
+    tone(v, 'sawtooth', [1400, 90], 0.9, 0.1, { lp: [5000, 400] });
+    rubble(v, 8, 0.5, 0.13, 1800, 0.5);
+  },
+  eclipseStart(v) {
+    tone(v, 'sine', [311, 156], 1.5, 0.22, { atk: 0.4, hold: 0.4, det: -20 });
+    tone(v, 'sine', [311, 156], 1.5, 0.22, { atk: 0.4, hold: 0.4, det: 25 });
+    tone(v, 'triangle', [440, 220], 1.5, 0.08, { atk: 0.6, hold: 0.3, vib: [4, 0.02] });
+    tone(v, 'sine', 55, 1.5, 0.3, { atk: 0.5, hold: 0.5 });
+    noise(v, 'lowpass', [4000, 200], 1.4, 0.15, { atk: 0.3 });
+  },
+  swarmStart(v) {
+    tone(v, 'sawtooth', [60, 170], 1, 0.3, { atk: 0.3, hold: 0.4, vib: [27, 0.25], lp: [300, 1400] });
+    noise(v, 'bandpass', [400, 2400], 0.95, 0.4, { atk: 0.5, q: 3 });
+    for (let i = 0; i < 9; i++) {
+      tone(v, 'square', [700 + v.rand() * 900, 500 + v.rand() * 600], 0.05, 0.07, { at: 0.15 + i * 0.09 + v.rand() * 0.04, lp: 3000 });
+    }
+  },
+  gravityStart(v) {
+    tone(v, 'sine', [180, 760], 0.95, 0.24, { atk: 0.15, hold: 0.3, vib: [5, 0.04] });
+    tone(v, 'triangle', [271, 1140], 0.95, 0.07, { atk: 0.2, hold: 0.3, vib: [5, 0.04] });
+    seq(v, 'sine', [72, 76, 79, 84, 88, 91], 0.11, 0.3, 0.09, 0.25);
+    noise(v, 'highpass', [1500, 7000], 0.9, 0.05, { atk: 0.5 });
+  },
+  bountyStart(v) {
+    brass(v, [62, 69], 0, 0.14);
+    brass(v, [62, 69], 0.16, 0.1);
+    brass(v, [66, 74, 78], 0.3, 0.45);
+    seq(v, 'sine', [100, 105], 0.07, 0.3, 0.12, 0.5);
+    noise(v, 'highpass', 7000, 0.03, 0.14, { at: 0.5 });
+  },
+  moonWake(v) {
+    tone(v, 'sawtooth', [48, 82, 40], 1.9, 0.5, { atk: 0.35, hold: 0.8, vib: [23, 0.18], lp: [180, 950, 160] });
+    tone(v, 'sawtooth', [72, 123, 60], 1.9, 0.2, { atk: 0.4, hold: 0.8, vib: [17, 0.2], lp: [250, 1300, 200] });
+    tone(v, 'sine', [42, 58, 30], 1.9, 0.6, { atk: 0.3, hold: 0.9 });
+    noise(v, 'bandpass', [250, 800, 200], 1.8, 0.9, { atk: 0.45, hold: 0.6, q: 1.5 });
+  },
+  moonHit(v) {
+    thump(v, 0, 0.6, 195, 0.3);
+    noise(v, 'bandpass', 800, 0.1, 0.6, { q: 2 });
+    tone(v, 'sawtooth', [115, 70], 0.3, 0.25, { vib: [30, 0.2], lp: 600 });
+    tone(v, 'triangle', 330, 0.26, 0.08);
+  },
+  moonDown(v) {
+    tone(v, 'sawtooth', [150, 60, 26], 2.3, 0.3, { atk: 0.05, hold: 0.8, vib: [8, 0.12], lp: [900, 300, 120] });
+    tone(v, 'sine', [90, 30], 2.2, 0.4, { hold: 0.6 });
+    for (let i = 0; i < 12; i++) {
+      noise(v, 'bandpass', 1800 - i * 110 + v.rand() * 300, 0.12, 0.6, { at: 0.1 + i * 0.16 + v.rand() * 0.08, q: 2 });
+    }
+    thump(v, 0.7, 0.5, 110, 0.4);
+    thump(v, 1.4, 0.55, 105, 0.4);
+    thump(v, 2.1, 0.9, 105, 0.8);
+    noise(v, 'lowpass', [5000, 90], 0.75, 0.4, { at: 2.1 });
+    seq(v, 'sine', [84, 88, 91, 96], 0.09, 0.4, 0.1, 2.45);
+  },
+  shipLand(v) {
+    tone(v, 'sawtooth', [420, 110], 0.7, 0.18, { atk: 0.05, hold: 0.3, vib: [40, 0.05], lp: [2000, 500] });
+    noise(v, 'bandpass', [3000, 500], 0.7, 0.35, { atk: 0.05, hold: 0.3, q: 1.5 });
+    thump(v, 0.7, 0.5, 120, 0.2);
+    noise(v, 'highpass', 4500, 0.3, 0.12, { at: 0.72, atk: 0.02 });
+  },
+  shipBoard(v) {
+    noise(v, 'bandpass', [500, 2600], 0.15, 0.4, { atk: 0.04, q: 1.5 });
+    for (const [i, m] of [74, 78, 81, 86].entries()) tone(v, 'sawtooth', hz(m), 0.16, 0.1, { at: 0.1 + i * 0.07, lp: [2800, 900] });
+    tone(v, 'sine', [110, 220], 0.5, 0.2, { at: 0.08, atk: 0.1, hold: 0.15 });
+  },
+  strike(v) {
+    tone(v, 'sine', [2600, 340], 0.5, 0.2, { atk: 0.3 });
+    tone(v, 'triangle', [2620, 345], 0.5, 0.06, { atk: 0.3 });
+    thump(v, 0.5, 0.8, 150, 0.36);
+    noise(v, 'bandpass', 2200, 0.04, 0.5, { at: 0.5, q: 2 });
+  },
+  shipCrash(v) {
+    noise(v, 'bandpass', [2400, 700], 0.5, 0.8, { q: 0.8 });
+    for (const f of [311, 467, 733, 1090]) tone(v, 'square', f, 0.4, 0.05, { lp: 3000 });
+    tone(v, 'sawtooth', [900, 80], 0.5, 0.12, { lp: [3000, 300] });
+    thump(v, 0.02, 0.7, 125, 0.6);
+    rubble(v, 6, 0.3, 0.11, 2200, 0.5);
+  },
+  dash(v) {
+    noise(v, 'bandpass', [700, 4200], 0.16, 0.9, { atk: 0.03, q: 1.5 });
+    tone(v, 'sine', [300, 900], 0.1, 0.12, { atk: 0.02 });
+  },
+  grapple(v) {
+    noise(v, 'bandpass', 2600, 0.03, 0.5, { q: 3 });
+    tone(v, 'square', [900, 1400], 0.05, 0.08, { lp: 3000 });
+    noise(v, 'bandpass', [500, 2600], 0.45, 0.7, { at: 0.06, atk: 0.12, q: 1.2 });
+  },
+  stasis(v) {
+    tone(v, 'sine', [520, 130], 0.9, 0.22, { atk: 0.02, vib: [6, 0.04] });
+    tone(v, 'triangle', [1040, 260], 0.7, 0.08, { atk: 0.05, echo: true });
+    noise(v, 'lowpass', [1800, 300], 0.6, 0.25, { atk: 0.05 });
+  },
+  plantTurret(v) {
+    noise(v, 'bandpass', 1200, 0.03, 0.6, { q: 2 });
+    tone(v, 'sine', [185, 90], 0.08, 0.36);
+    tone(v, 'square', [300, 640], 0.12, 0.08, { at: 0.09, atk: 0.02, hold: 0.06, lp: 2000 });
+    noise(v, 'bandpass', 3000, 0.02, 0.5, { at: 0.22, q: 3 });
+    tone(v, 'triangle', 880, 0.06, 0.14, { at: 0.22 });
+  },
+  uiHover(v) {
+    tone(v, 'sine', [1400, 1750], 0.04, 0.14);
+  },
+  uiClick(v) {
+    tone(v, 'sine', [700, 1250], 0.05, 0.22);
+    tone(v, 'triangle', 2400, 0.02, 0.06);
+  },
+  uiDeny(v) {
+    tone(v, 'square', 220, 0.09, 0.12, { hold: 0.04, lp: 1200 });
+    tone(v, 'square', 165, 0.15, 0.12, { at: 0.1, hold: 0.06, lp: 1000 });
+  },
+  potatoTick(v) {
+    noise(v, 'bandpass', 3400, 0.025, 0.5, { q: 6 });
+    tone(v, 'sine', [1900, 1500], 0.035, 0.2);
+    tone(v, 'square', 950, 0.02, 0.05, { lp: 2500 });
+  },
+  potatoToss(v) {
+    noise(v, 'bandpass', [600, 2600, 900], 0.34, 0.45, { atk: 0.08, q: 1.4 });
+    tone(v, 'sine', [520, 1150, 640], 0.32, 0.12, { atk: 0.04 });
+  },
+  potatoBlast(v) {
+    tone(v, 'triangle', [1200, 90], 0.08, 0.3);
+    thump(v, 0, 1, 140, 0.9);
+    tone(v, 'sawtooth', [160, 30], 0.9, 0.3, { lp: [1500, 90] });
+    noise(v, 'lowpass', [6000, 80], 1.2, 0.8, { hold: 0.1 });
+    noise(v, 'bandpass', 2600, 0.06, 0.7, { q: 2 });
+    rubble(v, 10, 0.15, 0.07, 1600, 0.5);
+  },
+  countdownTick(v) {
+    tone(v, 'sine', 880, 0.1, 0.24);
+    tone(v, 'triangle', 1760, 0.04, 0.07);
+  },
+  joinGame(v) {
+    tone(v, 'sine', [320, 640], 0.05, 0.16);
+    seq(v, 'triangle', [72, 79, 84], 0.09, 0.28, 0.18, 0.03);
+    seq(v, 'sine', [84, 91, 96], 0.09, 0.3, 0.06, 0.03);
+  },
 };
 
 const BIG = new Set([
@@ -370,7 +808,7 @@ function deck(m, dest) {
   return { play, stop };
 }
 
-let ctx = null, sfx = null, music = null, bufs = null, current = null, mood = 'menu', volume = 1, paused = false, voices = [];
+let ctx = null, kit = null, sfx = null, music = null, current = null, mood = 'menu', volume = 1, paused = false, voices = [];
 
 function startMusic() {
   const transport = getContext().transport, m = MOODS[mood];
@@ -378,39 +816,34 @@ function startMusic() {
   current = deck(m, music);
   transport.bpm.value = m.bpm;
   transport.swing = m.swing;
+  kit.echoDelay.delayTime.setTargetAtTime(45 / m.bpm, ctx.currentTime, 0.2);
 }
 
-function render(ZZFX, spec) {
-  const layers = Array.isArray(spec[0]) ? spec : [[0, spec]];
-  // Pitch randomness is applied per play through playbackRate, so the render uses none.
-  const parts = layers.map(([at, [vol, , ...rest], gain = 1]) => [Math.round(at * ctx.sampleRate), ZZFX.buildSamples(vol * gain, 0, ...rest)]);
-  const buf = ctx.createBuffer(1, Math.max(...parts.map(([at, s]) => at + s.length)), ctx.sampleRate), data = buf.getChannelData(0);
-  for (const [at, s] of parts) s.forEach((x, i) => (data[at + i] += x));
-  return buf;
+function loudness(v, t) {
+  return (v.level * (v.end - t)) / (v.end - v.t);
 }
 
-function admit(level, now) {
-  voices = voices.filter((v) => v.end > now);
+function admit(level, t) {
+  voices = voices.filter((v) => v.end > t);
   if (voices.length < MAX_VOICES) return true;
-  const loudness = (v) => (v.level * (v.end - now)) / (v.end - v.start);
-  const quietest = voices.reduce((a, v) => (loudness(v) < loudness(a) ? v : a));
-  if (level < loudness(quietest)) return false;
-  quietest.gain.gain.setTargetAtTime(0, now, 0.006);
-  quietest.src.stop(now + 0.04);
+  const quietest = voices.reduce((a, v) => (loudness(v, t) < loudness(a, t) ? v : a));
+  if (level < loudness(quietest, t)) return false;
+  quietest.out.gain.setTargetAtTime(0, t, 0.006);
+  for (const src of quietest.srcs) src.stop(t + 0.04);
   voices.splice(voices.indexOf(quietest), 1);
   return true;
 }
 
 function play(name, { volume = 1, pitch = 1 }) {
-  const now = ctx.currentTime, level = volume * (BIG.has(name) ? 4 : 1);
-  if (volume < 0.002 || !admit(level, now)) return;
-  const src = ctx.createBufferSource(), gain = ctx.createGain();
-  src.buffer = bufs[name];
-  src.playbackRate.value = pitch * (1 + (Math.random() * 2 - 1) * (TUNED.has(name) ? 0.006 : 0.05));
-  gain.gain.value = volume;
-  src.connect(gain).connect(sfx);
-  src.start(now);
-  voices.push({ src, gain, level, start: now, end: now + src.buffer.duration / src.playbackRate.value });
+  const t = ctx.currentTime, level = volume * (BIG.has(name) ? 4 : 1);
+  if (volume < 0.002 || !admit(level, t)) return;
+  const bus = ctx.createGain(), spread = TUNED.has(name) ? 0.006 : 0.05;
+  bus.gain.value = volume;
+  bus.connect(sfx);
+  const v = voice(kit, bus, t, pitch * (1 + (kit.rand() * 2 - 1) * spread));
+  v.level = level;
+  FX[name](v);
+  voices.push(v);
 }
 
 function applyPaused() {
@@ -431,17 +864,14 @@ export const audio = {
       );
       dest.volume.value = Tone.gainToDb(volume);
       sfx = ctx.createGain();
+      sfx.gain.value = SFX_GAIN;
       Tone.connect(sfx, dest);
+      const rand = mulberry32(Date.now()), echo = echoSend(ctx, sfx);
+      kit = { ctx, rand, buf: noiseBuffer(ctx, rand), echo: echo.input, echoDelay: echo.delay };
       music = new Tone.Gain(MUSIC_GAIN).connect(dest);
       startMusic();
       getContext().transport.scheduleRepeat((time) => current.play(time), '16n');
       getContext().transport.start();
-      // ZzFX opens its own AudioContext when its module loads, so it is imported only now and that context closed.
-      import('zzfx').then(({ ZZFX }) => {
-        ZZFX.audioContext.close();
-        ZZFX.sampleRate = ctx.sampleRate;
-        bufs = Object.fromEntries(Object.entries(FX).map(([name, spec]) => [name, render(ZZFX, spec)]));
-      });
     }
     applyPaused();
   },
@@ -453,7 +883,7 @@ export const audio = {
   },
   play(name, opts = {}) {
     if (!FX[name]) throw new Error(`audio: unknown effect "${name}"`);
-    if (bufs && !paused) play(name, opts);
+    if (ctx && !paused) play(name, opts);
   },
   setVolume(level) {
     volume = level;
