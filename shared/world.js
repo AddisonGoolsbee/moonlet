@@ -131,7 +131,7 @@ export const EVENTS = {
   cycle: ['meteor', 'hill', 'swarm', 'rush', 'ship', 'flood', 'gold', 'gravity', 'erupt', 'moon', 'eclipse', 'bounty', 'tiny', 'shuffle', 'fog', 'potato', 'blackhole', 'giant'],
   tiny: { duration: 35, scale: 0.45, camera: 0.5, damage: 3, shield: 3 },
   shuffle: { duration: 4, delay: 3 },
-  fog: { duration: 35, clear: 110, dark: 300 },
+  fog: { duration: 35 },
   potato: { duration: 30, near: 6, blast: 140, pass: 1.2 },
   blackhole: { duration: 30, grow: 2.5, near: 14, pull: 0.5, core: 3, dps: 90, shake: 25 },
   giant: { duration: 40, scale: 2.5, damage: 2, hp: 3, xp: 700, survive: 900, camera: 1.6 },
