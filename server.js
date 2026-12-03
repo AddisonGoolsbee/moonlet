@@ -107,7 +107,7 @@ const SWARM_SPREAD = 5;
 const BOSS_BLOBS = 3;
 const BOSS_BLOB_GAP = 1.5;
 const BOSS_XP_FLOOR = 50;
-const TIMED = new Set(['swarm', 'gravity', 'eclipse', 'bounty', 'hill', 'flood', 'rush', 'erupt', 'tiny', 'blood', 'ice', 'shuffle']);
+const TIMED = new Set(['swarm', 'gravity', 'eclipse', 'bounty', 'hill', 'flood', 'rush', 'erupt', 'tiny', 'shuffle', 'fog', 'potato']);
 const FIREBALL = { id: 0, name: 'a fireball' };
 const FIREBALL_BURN_S = 3;
 const FIREBALL_NEAR = 10;
@@ -141,6 +141,8 @@ const BOT_STOMP_MIN = CLASSES.bruiser.mods.stomp;
 const BOT_DASH_RANGE = [5, 12];
 const BOT_DUEL_SHARE = [0.3, 0.5];
 const BOT_FLEE_RANGE = 30;
+const BOT_WATER_RANGE = 28;
+const BOT_DIVE_SCARE_MS = 700;
 const BOT_FIRING_MS = 300;
 const BOT_DODGE_S = 0.6;
 const BOT_DODGE_MARGIN = 0.4;
@@ -172,7 +174,6 @@ const PLAIN_NODES = new Set(['boom', 'mega', 'obsidian', 'spire']);
 const rollLucky = (node) => !PLAIN_NODES.has(node.type) && Math.random() < LUCKY.chance;
 for (const node of nodes) node.lucky = rollLucky(node);
 const fuses = new Set();
-const bushes = nodes.filter((n) => n.type === 'bush');
 const CROWN_KEEPOUT = PLACES.crown.sentinelRing + CRITTERS.sentinel.sense + 3;
 const LAVA_KEEPOUT = PLACES.volcano.crater + 1.5;
 
@@ -251,6 +252,7 @@ function randomTangent(p) {
 }
 
 const heightAt = (p) => world.height(p[0], p[1], p[2]);
+const waterSpots = Array.from({ length: 1500 }, randomUnit).filter((p) => heightAt(p) < SWIM.depth - 0.3);
 const scatter = (p, radius) => advance(p, randomTangent(p), (radius * Math.sqrt(Math.random())) / R);
 
 function randomLand() {
@@ -926,7 +928,9 @@ function underdog(source, victim) {
 
 function hurtPlayer(pl, damage, source, now, powered) {
   if (pl.dead || untouchable(pl, now)) return 0;
-  if (source.id === -1 && timed !== null && timed.k === 'blood') damage *= EVENTS.blood.damage;
+  if (source.id === -1 && timedIs('tiny')) damage *= EVENTS.tiny.damage;
+  if (source.stats?.execute && pl.hp < ABILITY.execute.below * pl.maxHp) damage *= 1 + source.stats.execute;
+  if (source.stats) passPotato(source, pl, now);
   const dealt = Math.min(pl.hp, damage * underdog(source, pl) * (1 - Math.min(pl.stats.resist, 0.5)));
   pl.hp -= dealt;
   pl.lastHurt = now;
@@ -993,7 +997,7 @@ function respawn(pl, now) {
 }
 
 function stomp(pl, now) {
-  const power = pl.stats.stomp;
+  const power = pl.stats.stomp * pl.stats.stompBoost;
   if (power <= 0 || now - pl.lastStomp < STOMP_GAP_MS) return;
   pl.lastStomp = now;
   broadcast({ t: 'stomp', id: pl.id, p: pl.p.map(r4), r: STOMP_RADIUS });
@@ -1194,7 +1198,7 @@ function fire(pl, aim, e, now, c) {
     if (idle > RAMP_RESET_MS) pl.heat = 0;
     else if (idle < RAMP_HOLD_MS) pl.heat = Math.min(1, pl.heat + idle / 1000 / ABILITY.ramp.time);
   }
-  const rate = stats.fireRate * (stats.ramp > 0 ? 1 + (stats.ramp - 1) * pl.heat : 1);
+  const rate = stats.fireRate * (stats.ramp > 0 ? 1 + (stats.ramp - 1) * pl.heat : 1) * (stats.adrenaline && pl.hp < ABILITY.adrenaline.below * pl.maxHp ? ABILITY.adrenaline.fire : 1);
   pl.fireAt = Math.max(pl.fireAt, now - FIRE_SLACK_MS) + 1000 / rate;
   pl.firedAt = now;
   pl.stillSince = now;
@@ -1204,7 +1208,7 @@ function fire(pl, aim, e, now, c) {
   const count = stats.ring > 0 ? stats.ring : 1;
   const spec = {
     h0: r2(Math.max(0, pl.y)), split: stats.split > 0 && stats.lob === 0, blast: stats.lob > 0 ? 0 : stats.blast,
-    owner: pl.id, sp: r2(stats.shotSpeed * (stats.lob > 0 ? ABILITY.lob.speed : flat)), rg: r2(shotRange(stats) * flat),
+    owner: pl.id, sp: r2(stats.shotSpeed * (stats.lob > 0 ? ABILITY.lob.speed : flat) * (1 + ABILITY.charge.speed * held)), rg: r2(shotRange(stats) * flat),
     lift: stats.lob > 0 ? 0 : r4(Math.tan(e)),
     r: r3(stats.shotRadius * (1 + ABILITY.charge.size * held)), t0: now, pierce: stats.pierce, splash: stats.lob > 0 ? stats.splash : 0,
     kind: stats.lob > 0 ? SHOT_KIND.shell : stats.boulder > 0 ? SHOT_KIND.boulder : SHOT_KIND.normal,
@@ -1315,7 +1319,10 @@ function strike(shot, target, pos, travelled, owner, now) {
     shot.split = false;
     burst(shot, target, impact, travelled);
   }
-  if (shot.blast > 0) blast(impact, shot.blast, shot.damage * ABILITY.blast.damage, owner, now, 0, target);
+  if (shot.blast > 0) {
+    broadcast({ t: 'boom', p: impact.map(r4), r: shot.blast });
+    blast(impact, shot.blast, shot.damage * ABILITY.blast.damage, owner, now, 0, target);
+  }
   if (shot.pierce === 0) {
     endShot(shot, travelled, 1);
     return true;
@@ -1563,6 +1570,7 @@ function removeCritter(critter, by) {
 }
 
 function hurtCritter(critter, damage, owner) {
+  if (owner?.stats?.execute && critter.hp < ABILITY.execute.below * critter.def.hp) damage *= 1 + owner.stats.execute;
   const dealt = Math.min(critter.hp, damage);
   critter.hp -= dealt;
   if (critter.hp > 0) return dealt;
@@ -1972,7 +1980,8 @@ function endSwarm() {
 }
 
 const TIMED_TICK = { hill: tickHill, flood: tickFlood, erupt: tickErupt, shuffle: tickShuffle };
-const TIMED_END = { swarm: endSwarm, flood: () => { sea = 0; }, tiny: () => resize(1) };
+const timedIs = (k) => timed !== null && timed.k === k;
+const TIMED_END = { swarm: endSwarm, flood: () => { sea = 0; }, tiny: () => resize(1), potato: endPotato };
 
 function runTimed(now, dt) {
   timed.left -= dt;
@@ -2341,11 +2350,41 @@ const EVENT_START = {
   tiny: () => {
     startTimed('tiny', null);
     resize(EVENTS.tiny.scale);
+    const until = clock.now() + EVENTS.tiny.shield * 1000;
+    for (const pl of players.values()) if (!pl.dead) pl.protectedUntil = Math.max(pl.protectedUntil, until);
   },
-  blood: () => startTimed('blood', null),
-  ice: () => startTimed('ice', null),
-  shuffle: () => startTimed('shuffle', null, { tickIn: EVENTS.shuffle.every }),
+  shuffle: () => startTimed('shuffle', null, { tickIn: EVENTS.shuffle.delay }),
+  fog: () => startTimed('fog', null),
+  potato: startPotato,
 };
+
+function startPotato() {
+  const alive = [...players.values()].filter((pl) => !pl.dead && !pl.piloting);
+  if (!alive.length) return startTimed('potato', null);
+  const holder = pickOne(alive);
+  startTimed('potato', holder, { passAt: 0 });
+  broadcast({ t: 'potato', id: holder.id, name: holder.name });
+}
+
+function passPotato(from, to, now) {
+  if (!timedIs('potato') || timed.target !== from.id || to.dead || to.piloting || now < timed.passAt) return;
+  Object.assign(timed, { target: to.id, name: to.name, passAt: now + EVENTS.potato.pass * 1000 });
+  broadcast({ t: 'potato', id: to.id, name: to.name, from: from.id });
+}
+
+function endPotato() {
+  const holder = players.get(timed.target), now = clock.now();
+  broadcast({ t: 'potato', id: 0 });
+  if (!holder || holder.dead) return;
+  const cfg = EVENTS.potato, potato = { id: -2, name: 'the hot potato' };
+  broadcast({ t: 'pop', p: holder.p.map(r4), r: cfg.near, big: 1 });
+  for (const pl of players.values()) {
+    if (pl === holder || pl.dead || dist(pl.p, holder.p) > cfg.near) continue;
+    hurtPlayer(pl, cfg.blast, potato, now);
+  }
+  holder.protectedUntil = 0;
+  hurtPlayer(holder, holder.maxHp * 10, potato, now);
+}
 
 function resize(scale) {
   shrink = scale;
@@ -2354,9 +2393,9 @@ function resize(scale) {
 }
 
 function tickShuffle(now, dt) {
+  if (timed.tickIn <= 0) return;
   timed.tickIn -= dt;
   if (timed.tickIn > 0) return;
-  timed.tickIn += EVENTS.shuffle.every;
   const movers = [...players.values()].filter((pl) => !pl.dead && !pl.piloting);
   if (movers.length < 2) return;
   const spots = movers.map((pl) => pl.p);
@@ -2479,18 +2518,6 @@ function botTarget(bot) {
     if (critter.owner === bot.id || (critter.type === 'golem' && bot.level < BOT_GOLEM_LEVEL)) continue;
     if ((critter.type === 'warden' || critter.type === 'sentinel') && !veteran) continue;
     weigh(critter);
-  }
-  return best;
-}
-
-function botRefuge(bot) {
-  let best = lm.springs, bestGap = dist(bot.p, lm.springs);
-  for (const bush of bushes) {
-    const gap = dist(bot.p, bush.p);
-    if (bush.hp > 0 && gap < bestGap) {
-      best = bush;
-      bestGap = gap;
-    }
   }
   return best;
 }
@@ -2634,9 +2661,36 @@ function botDodge(bot, now) {
   s.evade = tangent(bot.p, threat.away) ?? (threat.dir ? tangent(bot.p, cross(bot.p, threat.dir).map((v) => v * s.strafe)) : null);
 }
 
+function nearestWater(p) {
+  let best = null, bestGap = BOT_WATER_RANGE;
+  for (const spot of waterSpots) {
+    const gap = dist(p, spot);
+    if (gap < bestGap && heightAt(spot) < SWIM.depth + sea) {
+      best = spot;
+      bestGap = gap;
+    }
+  }
+  return best;
+}
+
+function botDive(bot, now) {
+  const s = bot.bot;
+  if (s.diving) {
+    if (now < s.diving && swimming(bot)) return;
+    s.diving = 0;
+    Object.assign(bot, { y: 0, under: false, surfacedAt: now });
+    return;
+  }
+  if (!swimming(bot) || now - bot.surfacedAt < SWIM.diveCooldown * 1000) return;
+  if (bot.hp >= BOT_FLEE_HP * bot.maxHp && now - bot.lastHurt > BOT_DIVE_SCARE_MS) return;
+  s.diving = now + SWIM.diveTime * 1000;
+  s.vy = 0;
+  Object.assign(bot, { y: SWIM.diveDepth, under: true, diveOk: true, diveAt: now });
+}
+
 function botAir(bot, now, dt) {
   const s = bot.bot;
-  if (s.vy === 0 && bot.y === 0) return;
+  if (s.diving || (s.vy === 0 && bot.y === 0)) return;
   bot.y += s.vy * dt;
   s.vy -= GRAVITY * dt;
   if (bot.y > 0) return;
@@ -2708,11 +2762,11 @@ function botRest(bot, foe, now, dt) {
   }
   const chaser = foe && dist(bot.p, foe.p) < BOT_FLEE_RANGE ? tangent(bot.p, foe.p) : null;
   if (chaser) {
-    botMove(bot, rotate(bot.p, chaser, Math.PI + s.strafe * BOT_WOBBLE), dt, now, true);
+    const water = !swimming(bot) && nearestWater(bot.p);
+    const away = water ? tangent(bot.p, water) : rotate(bot.p, chaser, Math.PI + s.strafe * BOT_WOBBLE);
+    if (away) botMove(bot, away, dt, now, true);
     return botShoot(bot, foe, now);
   }
-  const refuge = botRefuge(bot);
-  if (refuge !== lm.springs) return botEngage(bot, refuge, now, dt);
   const toward = tangent(bot.p, lm.springs);
   if (!toward) return;
   const inside = dist(bot.p, lm.springs) < PLACES.springs.radius - 1.5;
@@ -2741,6 +2795,7 @@ function botTick(bot, now, dt) {
     return;
   }
   botAir(bot, now, dt);
+  botDive(bot, now);
   if (canAscend(bot)) ascend(bot, now);
   if (bot.piloting === 'moon') act(bot, now);
   if (bot.evo) evolve(bot, pickOne(bot.evo));
