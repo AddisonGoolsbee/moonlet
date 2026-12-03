@@ -1666,7 +1666,7 @@ function markAttacker(by) {
 }
 
 function updateHitMarker(now) {
-  if (now > hitFrom.until || !me.playing) {
+  if (now > hitFrom.until || !me.playing || me.dead) {
     hud.setPointer('swarm', 0, 0, 0, false);
     return;
   }
