@@ -9,7 +9,7 @@ export const EVOLVE_LEVELS = [10, 20];
 export const POPULATION = 10;
 export const PROTECT_MS = 3000;
 export const UNDERDOG = { perLevel: 0.015, max: 1.5, min: 0.8 };
-export const SHOT_CANCEL = { survive: 0.25 };
+export const SHOT_CANCEL = { ratio: 1.5, survive: 0.25 };
 export const REIGN = {
   step: 400,
   stages: 4,
@@ -30,6 +30,8 @@ export const DAY_SECONDS = 360;
 export const GRAVITY = 22;
 export const JUMP_COOLDOWN = 0.45;
 export const STOMP_RADIUS = 4.5;
+export const STOMP_FALLOFF = 0.6;
+export const STOMP_HOP = 0.6;
 export const MAX_ELEVATION = 1.45;
 export const PLAYER_HEIGHT = 1.9;
 export const LAUNCH_FADE = 8;

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import {
   R, TICK_MS, JUMP_DODGE, PLAYER_RADIUS, LEVEL_CAP, EVOLVE_LEVELS, POPULATION, PROTECT_MS, RESPAWN_MS,
-  DEATH_LEVEL_KEEP, RARITY_WEIGHTS, UNDERDOG, SHOT_CANCEL, STOMP_RADIUS, SWIM, SPAWN_CLEARANCE, LUCKY, maxHpAt, xpNeed, xpTotal, bounty, sizeOf, sunDirection, isNight, NODE_TYPES,
+  DEATH_LEVEL_KEEP, RARITY_WEIGHTS, UNDERDOG, SHOT_CANCEL, STOMP_RADIUS, STOMP_FALLOFF, STOMP_HOP, SWIM, SPAWN_CLEARANCE, LUCKY, maxHpAt, xpNeed, xpTotal, bounty, sizeOf, sunDirection, isNight, NODE_TYPES,
   CRITTERS, CRITTER_KEYS, ENRAGE, ABILITY, PLACES, EVENTS, SHOT_KIND, CLASSES, CLASS_KEYS, evolutionsOf,
   classForLevel, CARDS, deriveStats, shotRange, shotPosition, shotAltitude, LAUNCH_FADE, MAX_ELEVATION, PLAYER_HEIGHT, GRAVITY, JUMP_COOLDOWN, mulberry32, makeWorld,
 } from './shared/world.js';
@@ -938,13 +938,17 @@ function stomp(pl, now) {
   if (power <= 0 || now - pl.lastStomp < STOMP_GAP_MS) return;
   pl.lastStomp = now;
   broadcast({ t: 'stomp', id: pl.id, p: pl.p.map(r4), r: STOMP_RADIUS });
+  const at = (gap) => power * (1 - STOMP_FALLOFF * Math.min(1, gap / STOMP_RADIUS));
   for (const critter of critters.values()) {
-    if (critter.owner !== pl.id && dist(pl.p, critter.p) <= STOMP_RADIUS) hurtCritter(critter, power, pl);
+    const gap = dist(pl.p, critter.p);
+    if (critter.owner !== pl.id && gap <= STOMP_RADIUS) hurtCritter(critter, at(gap), pl);
   }
   for (const other of players.values()) {
-    if (other === pl || other.dead || dist(pl.p, other.p) > STOMP_RADIUS) continue;
-    hurtPlayer(other, power, pl, now);
-  }  for (const node of nodes) {
+    const gap = dist(pl.p, other.p);
+    if (other === pl || other.dead || gap > STOMP_RADIUS || other.y > STOMP_HOP) continue;
+    hurtPlayer(other, at(gap), pl, now);
+  }
+  for (const node of nodes) {
     if (node.hp > 0 && dist(pl.p, node.p) <= STOMP_RADIUS + node.def.radius) hurtNode(node, power, pl, now);
   }
 }
@@ -1284,6 +1288,7 @@ function clash(a, b) {
   if (rockA && rockB) return;
   if (rockA || rockB) return endShot(rockA ? b : a, rockA ? db : da, 1);
   const [weak, dw, strong, ds] = a.damage <= b.damage ? [a, da, b, db] : [b, db, a, da];
+  if (strong.damage < SHOT_CANCEL.ratio * weak.damage) return;
   strong.damage -= weak.damage;
   endShot(weak, dw, 1);
   if (strong.damage <= 0 || strong.damage < SHOT_CANCEL.survive * strong.damage0) endShot(strong, ds, 1);
