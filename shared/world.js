@@ -37,7 +37,7 @@ export const MAX_ELEVATION = 1.45;
 export const PLAYER_HEIGHT = 1.9;
 export const LAUNCH_FADE = 8;
 export const SWIM = { depth: -0.02, speed: 0.6, diveSpeed: 0.35, diveTime: 2, diveCooldown: 3, diveDepth: -1 };
-export const LUCKY = { chance: 0.06, xp: 5, heal: 35 };
+export const LUCKY = { chance: 0.06, xp: 5 };
 
 export const xpNeed = (level) => Math.round(36 * Math.pow(1.13, level - 1));
 export const xpTotal = (level) => {
@@ -49,7 +49,7 @@ export const BOUNTY_SHARE = 0.4;
 export const bounty = (score, multiplier) => Math.round(20 + score * Math.min(1, BOUNTY_SHARE * multiplier));
 export const maxHpAt = (stats, level) => Math.round(stats.maxHp * (1 + 0.025 * (level - 1)));
 export const sizeOf = (level) => 1 + 0.03 * (level - 1);
-export const paceOf = (size) => 1 / Math.sqrt(size);
+export const paceOf = (size) => 1.45 / size;
 
 export function sunDirection(ms, out) {
   const a = (ms / 1000) * ((Math.PI * 2) / DAY_SECONDS), len = Math.sqrt(1.09);
@@ -64,7 +64,7 @@ export const NODE_TYPES = {
   pine: { hp: 42, xp: 6, respawn: 25, radius: 0.5, height: 3.5 },
   oak: { hp: 42, xp: 6, respawn: 25, radius: 0.55, height: 3.0 },
   palm: { hp: 34, xp: 6, respawn: 25, radius: 0.4, height: 2.8 },
-  bush: { hp: 20, xp: 4, respawn: 20, radius: 0.6, height: 0.9, heal: 50 },
+  bush: { hp: 20, xp: 4, respawn: 20, radius: 0.6, height: 0.9 },
   rock: { hp: 64, xp: 8, respawn: 30, radius: 0.85, height: 0.9 },
   iron: { hp: 100, xp: 14, respawn: 45, radius: 0.85, height: 1.0 },
   gold: { hp: 155, xp: 24, respawn: 60, radius: 0.85, height: 0.9 },

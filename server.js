@@ -804,10 +804,16 @@ function refreshEvo(pl) {
   pl.meDirty = true;
 }
 
+function lineage(cls) {
+  const line = [cls];
+  while (CLASSES[line[0]].from) line.unshift(CLASSES[line[0]].from);
+  return line;
+}
+
 function refreshMaxHp(pl) {
   const before = pl.maxHp;
   pl.maxHp = Math.round(maxHpAt(pl.stats, pl.level) * (1 + ASCEND.starHp * pl.stars));
-  if (!pl.dead) pl.hp = Math.min(pl.maxHp, pl.hp + Math.max(0, pl.maxHp - before));
+  if (!pl.dead) pl.hp = pl.hp >= before ? pl.maxHp : Math.min(pl.maxHp, pl.hp);
 }
 
 function refreshStats(pl) {
@@ -956,9 +962,15 @@ function kill(victim, source, now) {
   victim.mv = 0;
   victim.y = 0;
   victim.hits = [];
+  const evolved = CLASSES[victim.cls].tier > 0 ? lineage(victim.cls)[1] : null;
   victim.level = Math.min(victim.level, Math.max(1, Math.floor(victim.level * DEATH_LEVEL_KEEP) + victim.stats.keep));
   victim.xp = 0;
   victim.cls = classForLevel(victim.cls, victim.level);
+  if (evolved && CLASSES[victim.cls].tier < 2) {
+    victim.level = Math.max(victim.level, EVOLVE_LEVELS[0]);
+    victim.cls = CLASSES[evolved].from;
+    victim.evo = [evolved, ...evolutionsOf(victim.cls).filter((id) => id !== evolved).sort(() => Math.random() - 0.5).slice(0, 2)];
+  }
   victim.cards = [];
   victim.offer = null;
   victim.pending = Array(victim.level - 1).fill(false);
@@ -1097,8 +1109,6 @@ function hurtNode(node, damage, owner, now) {
   if (node.hp > 0) return;
   node.respawnAt = regrowAt(node, now);
   gainXp(owner, node.def.xp * (node.lucky ? LUCKY.xp : 1), 'node');
-  if (node.def.heal) heal(owner, node.def.heal);
-  if (node.lucky) heal(owner, LUCKY.heal);
   node.lucky = false;
   if (node.def.blast) detonate(node, owner, now);
 }
