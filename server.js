@@ -1,7 +1,8 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createHash } from 'node:crypto';
+import sirv from 'sirv';
+import { WebSocketServer } from 'ws';
 import {
   R, TICK_MS, JUMP_DODGE, PLAYER_RADIUS, LEVEL_CAP, EVOLVE_LEVELS, POPULATION, PROTECT_MS, RESPAWN_MS,
   DEATH_LEVEL_KEEP, RARITY_WEIGHTS, UNDERDOG, SHOT_CANCEL, REIGN, ASCEND, DEATH_SCORE_KEEP, STOMP_RADIUS, STOMP_FALLOFF, STOMP_HOP, SWIM, SPAWN_CLEARANCE, LUCKY, maxHpAt, xpNeed, xpTotal, bounty, sizeOf, paceOf, sunDirection, isNight, NODE_TYPES,
@@ -338,34 +339,14 @@ function gridCritters() {
   crittersMoved = false;
 }
 
-const CONTENT_TYPES = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.woff2': 'font/woff2',
-};
-
-function buildRoutes() {
-  const routes = new Map();
-  const add = (url, file) => {
-    const type = CONTENT_TYPES[path.extname(file).toLowerCase()];
-    if (type) routes.set(url, { file, type });
-    else console.log(`not serving ${url}: unknown content type`);
-  };
-  const pub = path.join(ROOT, 'public');
-  for (const entry of fs.readdirSync(pub, { recursive: true, withFileTypes: true })) {
-    if (!entry.isFile()) continue;
-    const file = path.join(entry.parentPath, entry.name);
-    add('/' + path.relative(pub, file).split(path.sep).join('/'), file);
-  }
-  add('/shared/world.js', path.join(ROOT, 'shared', 'world.js'));
-  return routes;
-}
-
-const routes = buildRoutes();
+const STATIC_OPTIONS = { dev: true, etag: true, setHeaders: (res) => res.setHeader('X-Content-Type-Options', 'nosniff') };
+const STATIC = [
+  ['/vendor/three/', 'node_modules/three/build'],
+  ['/vendor/fonts/', 'node_modules/@fontsource-variable/dynapuff/files'],
+  ['/vendor/fonts/', 'node_modules/@fontsource-variable/nunito/files'],
+  ['/shared/', 'shared'],
+  ['/', 'public'],
+].map(([prefix, dir]) => [prefix, sirv(path.join(ROOT, dir), STATIC_OPTIONS)]);
 
 function notFound(res) {
   res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
@@ -373,63 +354,18 @@ function notFound(res) {
 }
 
 function onRequest(req, res) {
-  const pathname = req.url.split('?')[0];
-  const route = (req.method === 'GET' || req.method === 'HEAD') && routes.get(pathname === '/' ? '/index.html' : pathname);
-  if (!route) return notFound(res);
-  fs.readFile(route.file, (err, data) => {
-    if (err) return notFound(res);
-    res.writeHead(200, {
-      'Content-Type': route.type,
-      'Content-Length': data.length,
-      'Cache-Control': 'no-cache',
-      'X-Content-Type-Options': 'nosniff',
-    });
-    res.end(req.method === 'HEAD' ? undefined : data);
-  });
+  if (req.method !== 'GET' && req.method !== 'HEAD') return notFound(res);
+  const url = req.url;
+  const serve = (from) => {
+    const i = STATIC.findIndex(([prefix], j) => j >= from && url.startsWith(prefix));
+    if (i < 0) return notFound(res);
+    req.url = url.slice(STATIC[i][0].length - 1);
+    STATIC[i][1](req, res, () => serve(i + 1));
+  };
+  serve(0);
 }
 
-const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
-const WS_KEY = /^[A-Za-z0-9+/]{22}==$/;
-const OP_CONTINUATION = 0, OP_TEXT = 1, OP_BINARY = 2, OP_CLOSE = 8, OP_PING = 9, OP_PONG = 10;
-const EMPTY = Buffer.alloc(0);
-
-function encodeFrame(opcode, payload) {
-  const len = payload.length;
-  let head;
-  if (len < 126) {
-    head = Buffer.from([0x80 | opcode, len]);
-  } else if (len < 65536) {
-    head = Buffer.from([0x80 | opcode, 126, len >> 8, len & 255]);
-  } else {
-    head = Buffer.alloc(10);
-    head[0] = 0x80 | opcode;
-    head[1] = 127;
-    head.writeBigUInt64BE(BigInt(len), 2);
-  }
-  return Buffer.concat([head, payload]);
-}
-
-const textFrame = (msg) => encodeFrame(OP_TEXT, Buffer.from(JSON.stringify(msg)));
-const PING_FRAME = encodeFrame(OP_PING, EMPTY);
-
-function decodeFrame(buf, off) {
-  if (buf.length - off < 2) return null;
-  const b0 = buf[off], b1 = buf[off + 1];
-  if (b0 & 0x70 || !(b1 & 0x80)) return { fail: 1002 };
-  let len = b1 & 0x7f, head = 2;
-  if (len === 127) return { fail: 1009 };
-  if (len === 126) {
-    if (buf.length - off < 4) return null;
-    len = buf.readUInt16BE(off + 2);
-    head = 4;
-  }
-  if (len > MAX_PAYLOAD) return { fail: 1009 };
-  const mask = off + head, start = mask + 4;
-  if (buf.length < start + len) return null;
-  const payload = Buffer.allocUnsafe(len);
-  for (let i = 0; i < len; i++) payload[i] = buf[start + i] ^ buf[mask + (i & 3)];
-  return { fin: (b0 & 0x80) !== 0, opcode: b0 & 0x0f, payload, end: start + len };
-}
+const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD });
 
 function sameOrigin(req) {
   const { origin, host } = req.headers;
@@ -439,41 +375,36 @@ function sameOrigin(req) {
 function onUpgrade(req, socket, head) {
   socket.on('error', () => {});
   const reject = (status) => socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
-  const key = req.headers['sec-websocket-key'];
   if (req.url.split('?')[0] !== '/ws') return reject('404 Not Found');
-  if (req.method !== 'GET' || req.headers.upgrade?.toLowerCase() !== 'websocket'
-    || req.headers['sec-websocket-version'] !== '13' || !WS_KEY.test(key ?? '')) return reject('400 Bad Request');
   if (!sameOrigin(req)) return reject('403 Forbidden');
   if (conns.size >= MAX_CONNS) return reject('503 Service Unavailable');
-
-  const accept = createHash('sha1').update(key + WS_GUID).digest('base64');
-  socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
-  socket.setNoDelay(true);
-  const now = performance.now();
-  const conn = {
-    socket, buf: EMPTY, parts: null, partsSize: 0, player: null, visitor: nextVisitorId++, tour: null,
-    lastSeen: now, lastPing: now, windowStart: now, windowCount: 0,
-  };
-  conns.add(conn);
-  socket.on('data', (chunk) => onData(conn, chunk));
-  socket.on('close', () => forget(conn));
-  send(conn, { ...helloMessage(), visitor: conn.visitor });
-  if (head.length) onData(conn, head);
+  wss.handleUpgrade(req, socket, head, (ws) => {
+    const now = performance.now();
+    const conn = { ws, player: null, visitor: nextVisitorId++, tour: null, lastSeen: now, lastPing: now, windowStart: now, windowCount: 0 };
+    conns.add(conn);
+    ws.on('error', () => {});
+    ws.on('close', () => forget(conn));
+    ws.on('pong', () => {
+      conn.lastSeen = performance.now();
+    });
+    ws.on('message', (data, binary) => onFrame(conn, data, binary));
+    send(conn, { ...helloMessage(), visitor: conn.visitor });
+  });
 }
 
-function write(conn, frame) {
-  conn.socket.write(frame);
-  if (conn.socket.writableLength > MAX_BACKLOG) drop(conn);
+function write(conn, text) {
+  conn.ws.send(text);
+  if (conn.ws.bufferedAmount > MAX_BACKLOG) drop(conn);
 }
 
 function send(conn, msg) {
-  write(conn, textFrame(msg));
+  write(conn, JSON.stringify(msg));
 }
 
 function broadcast(msg) {
   if (!conns.size) return;
-  const frame = textFrame(msg);
-  for (const conn of conns) write(conn, frame);
+  const text = JSON.stringify(msg);
+  for (const conn of conns) write(conn, text);
 }
 
 function forget(conn) {
@@ -485,16 +416,7 @@ function forget(conn) {
 
 function drop(conn) {
   forget(conn);
-  conn.socket.destroy();
-}
-
-function closeConn(conn, code) {
-  forget(conn);
-  const body = Buffer.alloc(2);
-  body.writeUInt16BE(code);
-  conn.socket.write(encodeFrame(OP_CLOSE, body));
-  conn.socket.destroySoon();
-  setTimeout(() => conn.socket.destroy(), 2000);
+  conn.ws.terminate();
 }
 
 function overRate(conn, now) {
@@ -505,45 +427,16 @@ function overRate(conn, now) {
   return ++conn.windowCount > MAX_MESSAGES_PER_S;
 }
 
-function onData(conn, chunk) {
+function onFrame(conn, data, binary) {
   if (!conns.has(conn)) return;
   const now = performance.now();
   conn.lastSeen = now;
-  const buf = conn.buf.length ? Buffer.concat([conn.buf, chunk]) : chunk;
-  let off = 0;
-  while (conns.has(conn)) {
-    const frame = decodeFrame(buf, off);
-    if (!frame) break;
-    if (frame.fail) return closeConn(conn, frame.fail);
-    if (overRate(conn, now)) return drop(conn);
-    off = frame.end;
-    onFrame(conn, frame);
+  if (overRate(conn, now)) return drop(conn);
+  if (binary) {
+    forget(conn);
+    return conn.ws.close(1003);
   }
-  conn.buf = buf.subarray(off);
-}
-
-function onFrame(conn, { fin, opcode, payload }) {
-  if (opcode >= OP_CLOSE) {
-    if (!fin || payload.length > 125) return closeConn(conn, 1002);
-    if (opcode === OP_CLOSE) return closeConn(conn, 1000);
-    if (opcode === OP_PING) return write(conn, encodeFrame(OP_PONG, payload));
-    if (opcode === OP_PONG) return;
-    return closeConn(conn, 1002);
-  }
-  if (opcode === OP_BINARY) return closeConn(conn, 1003);
-  if (opcode === OP_TEXT && !conn.parts) {
-    conn.parts = [];
-    conn.partsSize = 0;
-  } else if (opcode !== OP_CONTINUATION || !conn.parts) {
-    return closeConn(conn, 1002);
-  }
-  conn.parts.push(payload);
-  conn.partsSize += payload.length;
-  if (conn.partsSize > MAX_PAYLOAD) return closeConn(conn, 1009);
-  if (!fin) return;
-  const text = Buffer.concat(conn.parts).toString('utf8');
-  conn.parts = null;
-  onMessage(conn, text);
+  onMessage(conn, data.toString('utf8'));
 }
 
 function onMessage(conn, text) {
@@ -3082,7 +2975,8 @@ function tick() {
   const now = clock.now();
   const dt = Math.min(0.25, (now - lastTick) / 1000);
   lastTick = now;
-  const sockets = [...conns].map((conn) => conn.socket);
+  // ws has no public cork, so batch each tick's sends into one write per socket through its underlying socket.
+  const sockets = [...conns].map((conn) => conn.ws._socket);
   for (const socket of sockets) socket.cork();
   simulate(now, dt);
   for (const socket of sockets) socket.uncork();
@@ -3095,7 +2989,7 @@ function upkeep() {
       drop(conn);
     } else if (now - conn.lastPing >= PING_MS) {
       conn.lastPing = now;
-      write(conn, PING_FRAME);
+      conn.ws.ping();
     }
   }
   if (rosterDirty) broadcastRoster();
