@@ -28,7 +28,7 @@
   --body: 'Nunito', ui-rounded, sans-serif;
   --spring: cubic-bezier(.34, 1.56, .64, 1);
   --edge: clamp(12px, 1.3vw, 20px);
-  --side-w: clamp(272px, 24vw, 300px);
+  --side-w: clamp(278px, 24.5vw, 304px);
   --pick-w: clamp(196px, 18.5vw, 236px);
   --pick-gap: 14px;
   --drop: 3px 4px 0 var(--ink);
@@ -230,6 +230,45 @@ body {
   box-shadow: 0 0 0 1.5px var(--ink);
 }
 
+.charge {
+  --charge: 0;
+  position: absolute;
+  inset: -14px;
+  display: none;
+}
+
+.charge.is-on {
+  display: block;
+}
+
+.charge::before,
+.charge::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+}
+
+.charge::before {
+  background: var(--ink);
+  -webkit-mask: radial-gradient(circle, transparent 14.5px, #000 15px 23px, transparent 23.5px);
+  mask: radial-gradient(circle, transparent 14.5px, #000 15px 23px, transparent 23.5px);
+}
+
+.charge::after {
+  background: conic-gradient(var(--gold) calc(var(--charge) * 1turn), #59607a 0);
+  -webkit-mask: radial-gradient(circle, transparent 16.5px, #000 17px 21px, transparent 21.5px);
+  mask: radial-gradient(circle, transparent 16.5px, #000 17px 21px, transparent 21.5px);
+}
+
+.charge.is-full {
+  animation: beat .3s ease-in-out infinite;
+}
+
+.charge.is-full::after {
+  animation: charge-flash .16s steps(2, jump-none) infinite;
+}
+
 .top {
   top: var(--edge);
   left: 50%;
@@ -254,8 +293,15 @@ body {
   animation: drop-in .45s var(--spring) both;
 }
 
+.events {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px 6px;
+}
+
 .event {
-  display: none;
+  display: inline-flex;
   align-items: center;
   gap: 8px;
   margin: 0;
@@ -265,10 +311,6 @@ body {
   color: var(--paper);
   font-size: 12.5px;
   white-space: nowrap;
-}
-
-.event.is-open {
-  display: inline-flex;
   animation: drop-in .45s var(--spring) both;
 }
 
@@ -364,7 +406,7 @@ body {
   top: var(--edge);
   right: calc(var(--edge) + 3px);
   display: grid;
-  gap: 10px;
+  gap: 8px;
   width: var(--side-w);
   transform: translate(28px, -28px);
 }
@@ -409,7 +451,7 @@ body {
 .row__who {
   display: flex;
   align-items: baseline;
-  gap: 5px;
+  gap: 4px;
   min-width: 0;
 }
 
@@ -431,6 +473,14 @@ body {
   text-transform: uppercase;
   white-space: nowrap;
   opacity: .55;
+}
+
+.row__stars {
+  flex: none;
+  width: calc(var(--n) * 7.5px);
+  height: 9px;
+  align-self: center;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M10 1.6l2.6 5.5 6 .7-4.5 4.1 1.2 6L10 14.9l-5.3 3 1.2-6L1.4 7.8l6-.7z' fill='%23ffcf3f' stroke='%231a2138' stroke-width='2.2' stroke-linejoin='round'/%3E%3C/svg%3E") 0 50% / 7.5px 7.5px repeat-x;
 }
 
 .row__name {
@@ -485,10 +535,137 @@ body {
   font-size: 14px;
 }
 
+.reign {
+  position: relative;
+  display: none;
+  gap: 4px;
+  padding: 5px 9px 7px 8px;
+}
+
+.reign.is-open {
+  display: grid;
+}
+
+.reign__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.reign__track {
+  position: relative;
+  height: 16px;
+  overflow: hidden;
+  background: #d9c796;
+  border: 2.5px solid var(--ink);
+  border-radius: 999px;
+}
+
+.reign__fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: linear-gradient(#ffe38a 0 40%, var(--gold) 40%);
+  box-shadow: 2.5px 0 0 var(--ink);
+  transition: width .28s var(--spring);
+}
+
+.reign__text {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font: 700 10.5px/1 var(--display);
+  letter-spacing: .02em;
+  -webkit-text-stroke: 3px var(--paper);
+  paint-order: stroke fill;
+}
+
+.reign.is-mine .reign__fill {
+  background: linear-gradient(#ff8fa4 0 40%, var(--berry) 40%);
+}
+
+.is-evolving .feed {
+  visibility: hidden;
+}
+
+.reign__lead {
+  position: relative;
+  display: flex;
+  flex: none;
+}
+
+.reign .crown {
+  font-size: 16px;
+}
+
+.reign__mult {
+  display: none;
+}
+
+.reign__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font: 600 13px/1.25 var(--display);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reign__stars {
+  display: flex;
+  flex: none;
+  gap: 2px;
+}
+
+.reign__stars .star {
+  font-size: 13px;
+}
+
+.reign__stars .star::before {
+  background: var(--white);
+}
+
+.reign__stars .star.is-on::before {
+  background: var(--gold);
+}
+
+.reign.is-mine {
+  background-color: #ffe9a0;
+  box-shadow: 0 0 0 3px var(--gold), 0 0 0 6px var(--ink), 3px 4px 0 6px var(--ink);
+  animation: reign-pulse .9s steps(2, jump-none) infinite;
+}
+
+.reign.is-mine .reign__mult {
+  display: block;
+  margin: -6px 5px -6px 0;
+  padding: 1px 8px 3px;
+  background: var(--berry);
+  border: 3px solid var(--ink);
+  border-radius: 11px;
+  box-shadow: 2px 3px 0 var(--ink);
+  color: var(--white);
+  font: 700 19px/1.15 var(--display);
+  rotate: -5deg;
+  animation: beat .9s ease-in-out infinite;
+}
+
+.reign.is-mine .crown {
+  position: absolute;
+  left: -9px;
+  top: -15px;
+  z-index: 1;
+  rotate: -18deg;
+}
+
+.reign.is-mine .reign__stars .star.is-on::before {
+  background: var(--berry);
+}
+
 .feed {
   display: grid;
   justify-items: end;
-  gap: 5px;
+  gap: 4px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -1024,6 +1201,128 @@ body:not(.is-playing) .pointer {
   animation: icon-rise .6s var(--spring) .2s both, bob 1.2s ease-in-out infinite;
 }
 
+.b-hill {
+  --band: #58c97a;
+}
+
+.b-hill .banner__band {
+  background: repeating-linear-gradient(135deg, #58c97a 0 18px, #6bd98b 18px 36px);
+}
+
+.b-flood {
+  --band: #3d9bff;
+}
+
+.b-flood .banner__band {
+  background: radial-gradient(circle at 50% 135%, #8ecbff 0 62%, transparent 63%) 0 0 / 46px 100% repeat-x, #3d9bff;
+  animation: band 3.5s cubic-bezier(.2, .8, .2, 1) both, drift 1.2s linear infinite;
+}
+
+.b-flood .banner__title {
+  color: var(--white);
+}
+
+.b-rush {
+  --band: var(--gold);
+}
+
+.b-rush .banner__band {
+  background: repeating-linear-gradient(-55deg, var(--gold) 0 16px, #ffe68a 16px 32px);
+  animation: band 3.5s cubic-bezier(.2, .8, .2, 1) both, stripes .35s linear infinite;
+}
+
+.b-rush .banner__title {
+  color: var(--berry);
+}
+
+.b-erupt {
+  --band: #2b1830;
+}
+
+.b-erupt .banner__band {
+  background: linear-gradient(#2b1830 0 60%, var(--ember) 60% 82%, var(--gold) 82%);
+}
+
+.b-erupt .banner__title {
+  color: #ff9a4a;
+  -webkit-text-stroke-color: #14091a;
+}
+
+.b-erupt .banner__text {
+  animation: rumble .4s linear infinite;
+}
+
+.b-reign {
+  --band: #c81e3f;
+  --line: var(--gold);
+}
+
+.b-reign .banner__band {
+  background: #c81e3f radial-gradient(rgba(255, 207, 63, .4) 1.6px, transparent 2.1px) 0 0 / 14px 14px;
+}
+
+.b-reign .banner__title {
+  color: var(--gold);
+}
+
+.b-ascend {
+  --band: #0c1022;
+  --line: var(--moon);
+  padding: 24px 0 6px;
+  animation-duration: 5s;
+}
+
+.b-ascend::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: -1;
+  width: 1400px;
+  height: 1400px;
+  margin: -700px 0 0 -700px;
+  background: repeating-conic-gradient(rgba(255, 241, 201, .34) 0 9deg, transparent 9deg 18deg);
+  -webkit-mask: radial-gradient(circle, #000 0 22%, transparent 66%);
+  mask: radial-gradient(circle, #000 0 22%, transparent 66%);
+  animation: burst-in .9s var(--spring) both, spin 24s linear infinite;
+}
+
+.b-ascend::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  animation: ascend-sky 5s linear both;
+}
+
+.b-ascend .banner__band {
+  background: #0c1022 radial-gradient(rgba(255, 241, 201, .6) 1.3px, transparent 1.8px) 0 0 / 20px 16px;
+  box-shadow: 0 7px 0 var(--gold), 0 -7px 0 var(--gold);
+  animation-duration: 5s;
+}
+
+.b-ascend .banner__title {
+  color: var(--moon);
+  font-size: clamp(40px, 5vw, 76px);
+  -webkit-text-stroke-color: #0c1022;
+}
+
+.b-ascend .banner__word span {
+  animation: slam .6s var(--spring) calc(.45s + var(--i) * 45ms) both, letter-bob 1.6s calc(var(--i) * -170ms) ease-in-out infinite;
+}
+
+.b-ascend .banner__text {
+  animation: rumble .5s .3s linear 2;
+}
+
+.b-ascend .banner__icon {
+  top: -.6em;
+  border-radius: 50%;
+  box-shadow: 0 0 0 9px rgba(255, 241, 201, .4), 0 0 0 20px rgba(255, 241, 201, .2);
+  font-size: clamp(96px, 11vw, 150px);
+  animation: icon-rise 1.2s var(--spring) .1s both, bob 2s ease-in-out 1.3s infinite;
+}
+
 .b-bounty {
   --band: var(--paper-dim);
 }
@@ -1069,6 +1368,45 @@ body:not(.is-playing) .pointer {
   font-size: 36px;
   -webkit-text-stroke-width: 7px;
   animation-name: rise-crit;
+}
+
+.knockouts {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+}
+
+#banner:not(:empty) + .knockouts {
+  margin-top: 32px;
+}
+
+.knockout {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 5px 0 7px 18px;
+  background: var(--ink);
+  border: 3px solid var(--ink);
+  border-radius: 14px;
+  box-shadow: 0 0 0 3px var(--gold), 3px 5px 0 3px var(--ink);
+  color: var(--paper);
+  font: 600 19px/1.15 var(--display);
+  white-space: nowrap;
+  rotate: -1.5deg;
+  animation: knockout 2s both;
+}
+
+.knockout__points {
+  margin: -9px -14px -9px 0;
+  padding: 2px 11px 4px;
+  background: var(--gold);
+  border: 3px solid var(--ink);
+  border-radius: 12px;
+  box-shadow: 2px 3px 0 var(--ink);
+  color: var(--ink);
+  font: 700 25px/1.1 var(--display);
+  rotate: 5deg;
 }
 
 .hurt {
@@ -1145,7 +1483,7 @@ body:not(.is-playing) .pointer {
   align-items: center;
   margin: 0 0 2px;
   color: var(--gold);
-  font: 700 clamp(30px, 5vh, 46px)/1 var(--display);
+  font: 700 clamp(28px, 4.6vh, 44px)/1 var(--display);
   letter-spacing: .04em;
   text-transform: uppercase;
   -webkit-text-stroke: .13em var(--ink);
@@ -1178,8 +1516,8 @@ body:not(.is-playing) .pointer {
 .classes {
   display: flex;
   align-items: stretch;
-  gap: 12px;
-  padding-top: 24px;
+  gap: 10px;
+  padding-top: 22px;
 }
 
 .class {
@@ -1188,9 +1526,9 @@ body:not(.is-playing) .pointer {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
-  width: min(250px, calc((100vw - 2 * var(--edge) - 60px - (var(--n) - 1) * 12px) / var(--n)));
-  padding: 35px 12px 8px;
+  gap: 3px;
+  width: min(250px, calc((100vw - 2 * var(--edge) - 24px - (var(--n) - 1) * 10px) / var(--n)));
+  padding: 32px 10px 8px;
   background: var(--paper);
   border: 3px solid var(--ink);
   border-radius: 18px;
@@ -1209,6 +1547,7 @@ body:not(.is-playing) .pointer {
 .class:nth-child(3) { --tone: var(--go); }
 .class:nth-child(4) { --tone: var(--crystal); }
 .class:nth-child(5) { --tone: var(--ember); }
+.class:nth-child(6) { --tone: #ff9ecb; }
 
 .class::before {
   content: '';
@@ -1246,13 +1585,13 @@ body:not(.is-playing) .pointer {
 }
 
 .class__name {
-  font: 700 22px/1.1 var(--display);
+  font: 700 20px/1.1 var(--display);
 }
 
 .class__desc {
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 700;
-  line-height: 1.3;
+  line-height: 1.22;
   opacity: .85;
 }
 
@@ -2057,6 +2396,37 @@ body:not(.is-playing) .pointer {
   background: var(--berry);
 }
 
+@keyframes charge-flash {
+  from { background: var(--white); }
+  to { background: var(--gold); }
+}
+
+@keyframes reign-pulse {
+  from { box-shadow: 0 0 0 3px var(--gold), 0 0 0 6px var(--ink), 3px 4px 0 6px var(--ink); }
+  to { box-shadow: 0 0 0 3px var(--berry), 0 0 0 6px var(--ink), 3px 4px 0 6px var(--ink); }
+}
+
+@keyframes knockout {
+  0% { opacity: 0; transform: scale(2.2); }
+  9% { opacity: 1; transform: scale(.93); }
+  14%, 82% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: translateY(-18px) scale(.9); }
+}
+
+@keyframes drift {
+  to { background-position: 46px 0, 0 0; }
+}
+
+@keyframes burst-in {
+  from { opacity: 0; transform: scale(.2); }
+}
+
+@keyframes ascend-sky {
+  0% { background: rgba(255, 241, 201, .92); }
+  12%, 86% { background: rgba(12, 16, 34, .5); }
+  100% { background: rgba(12, 16, 34, 0); }
+}
+
 @keyframes plus-rise {
   0% { opacity: 0; transform: translateY(8px) scale(.5); }
   25% { opacity: 1; transform: translateY(-4px) scale(1.15); }
@@ -2217,6 +2587,11 @@ body:not(.is-playing) .pointer {
   .pick__star,
   .death.is-ready .respawn,
   .prompt kbd,
+  .reign.is-mine,
+  .reign.is-mine .reign__mult,
+  .charge.is-full,
+  .b-ascend::before,
+  .b-erupt .banner__text,
   .vitals.is-healing .regen__plus,
   .vitals.is-healing .regen__ring,
   .vitals.is-healing .health__track,

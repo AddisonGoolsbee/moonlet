@@ -13,10 +13,13 @@
 <body>
   <canvas id="game"></canvas>
 
-  <div id="banner" class="banner"></div>
+  <div class="banner">
+    <div id="banner"></div>
+    <div id="knockouts" class="knockouts"></div>
+  </div>
 
   <div id="hud" class="hud">
-    <i class="aim"></i>
+    <i class="aim"><b id="charge" class="charge"></b></i>
 
     <div class="top">
       <section id="boss" class="boss">
@@ -28,13 +31,24 @@
           <span id="boss-text" class="boss__text"></span>
         </div>
       </section>
-      <p id="event" class="event"><span id="event-label"></span><b id="event-time"></b></p>
+      <div id="events" class="events"></div>
     </div>
 
     <aside class="side">
       <section class="board panel" aria-label="Leaderboard">
         <h2 class="board__title">Top explorers</h2>
         <ol id="board" class="board__rows"></ol>
+      </section>
+      <section id="reign" class="reign panel">
+        <div class="reign__row">
+          <span class="reign__lead"><i class="crown"></i><b id="reign-mult" class="reign__mult"></b></span>
+          <b id="reign-name" class="reign__name"></b>
+          <span id="reign-stars" class="reign__stars"><i class="star"></i><i class="star"></i><i class="star"></i><i class="star"></i></span>
+        </div>
+        <div class="reign__track">
+          <div id="reign-fill" class="reign__fill"></div>
+          <span id="reign-text" class="reign__text"></span>
+        </div>
       </section>
       <ul id="feed" class="feed"></ul>
     </aside>

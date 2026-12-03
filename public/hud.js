@@ -2,10 +2,14 @@ import { LEVEL_CAP, RARITY_NAMES } from '/shared/world.js';
 
 const NAME_KEY = 'moonlet.name';
 const SPRING = 'cubic-bezier(.34, 1.56, .64, 1)';
-const BANNER_ICON = { gold: 'star', moon: 'moonface', bounty: 'crown', eclipse: 'eclipse', ship: 'ship' };
+const BANNER_ICON = {
+  gold: 'star', moon: 'moonface', bounty: 'crown', eclipse: 'eclipse', ship: 'ship',
+  hill: 'crown', rush: 'star', reign: 'crown', ascend: 'moonface',
+};
 
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => n.toLocaleString('en-US');
+const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 const percent = (value, max) => `${Math.max(0, Math.min(100, (value / max) * 100))}%`;
 
 function setText(node, text) {
@@ -60,9 +64,15 @@ const regenText = $('regen-text');
 const ability = $('ability');
 const abilityDial = $('ability-dial');
 const abilityLabel = $('ability-label');
-const eventChip = $('event');
-const eventLabel = $('event-label');
-const eventTime = $('event-time');
+const events = $('events');
+const charge = $('charge');
+const reign = $('reign');
+const reignName = $('reign-name');
+const reignStars = $('reign-stars');
+const reignFill = $('reign-fill');
+const reignText = $('reign-text');
+const reignMult = $('reign-mult');
+const knockouts = $('knockouts');
 const classes = $('classes');
 const evolveHint = $('evolve-hint');
 const offer = $('offer');
@@ -101,6 +111,9 @@ let lastLevel = Infinity;
 let lastRank = Infinity;
 let lastBossHp = 0;
 let boardKey = '';
+let reignStage = 0;
+let chargeOn = false;
+let chargeFull = false;
 let offerKey = '';
 let buildKey = '';
 let evolveKey = '';
@@ -268,7 +281,13 @@ export const hud = {
       if (i === 0) rank.append(el('i', 'crown'));
       else rank.textContent = i + 1;
       const who = el('span', 'row__who');
-      who.append(el('span', 'row__name', row.name), el('small', 'row__cls', row.cls));
+      who.append(el('span', 'row__name', row.name));
+      if (row.stars > 0) {
+        const stars = el('i', 'row__stars');
+        stars.style.setProperty('--n', row.stars);
+        who.append(stars);
+      }
+      who.append(el('small', 'row__cls', row.cls));
       li.append(
         rank,
         who,
@@ -389,16 +408,68 @@ export const hud = {
     abilityReady = isReady;
   },
 
+  setEvents(list) {
+    while (events.children.length > list.length) events.lastChild.remove();
+    list.forEach((item, i) => {
+      if (i === events.children.length) {
+        const chip = el('p', 'event');
+        chip.append(el('span', ''), el('b', ''));
+        events.append(chip);
+      }
+      const chip = events.children[i];
+      const left = Math.max(0, Math.ceil(item.seconds));
+      setText(chip.firstChild, item.label);
+      setText(chip.lastChild, clock(left));
+      chip.classList.toggle('is-ending', left <= 5);
+    });
+  },
+
   setEvent(label, secondsLeft) {
-    const left = Math.max(0, Math.ceil(secondsLeft));
-    setText(eventLabel, label);
-    setText(eventTime, `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`);
-    eventChip.classList.toggle('is-ending', left <= 5);
-    eventChip.classList.add('is-open');
+    hud.setEvents([{ label, seconds: secondsLeft }]);
   },
 
   clearEvent() {
-    eventChip.classList.remove('is-open');
+    hud.setEvents([]);
+  },
+
+  setReign(info) {
+    reign.classList.toggle('is-open', info !== null);
+    if (info === null) return;
+    reign.classList.toggle('is-mine', info.mine);
+    setText(reignName, info.mine ? 'Your reign' : info.name);
+    const atTop = info.stage >= 4;
+    reignFill.style.width = atTop ? '100%' : percent(info.into, info.step);
+    setText(reignText, atTop ? (info.mine ? 'Ascend!' : 'Max') : `${fmt(info.into)} / ${fmt(info.step)}`);
+    setText(reignMult, `x${info.multiplier}`);
+    if (info.stage === reignStage) return;
+    [...reignStars.children].forEach((star, i) => star.classList.toggle('is-on', i < info.stage));
+    if (info.stage > reignStage) pop(reignStars.children[info.stage - 1], 1.7);
+    reignStage = info.stage;
+  },
+
+  setCharge(frac) {
+    const on = frac !== null;
+    if (on !== chargeOn) {
+      chargeOn = on;
+      charge.classList.toggle('is-on', on);
+    }
+    if (!on) return;
+    const full = frac >= 1;
+    if (full !== chargeFull) {
+      chargeFull = full;
+      charge.classList.toggle('is-full', full);
+    }
+    charge.style.setProperty('--charge', frac);
+  },
+
+  knockout(text, points) {
+    while (knockouts.children.length > 2) knockouts.firstChild.remove();
+    const node = el('div', 'knockout');
+    node.append(el('span', 'knockout__text', text), el('b', 'knockout__points', points));
+    node.addEventListener('animationend', (e) => {
+      if (e.target === node) node.remove();
+    });
+    knockouts.append(node);
   },
 
   setTag(text) {
@@ -516,7 +587,7 @@ export const hud = {
     if (BANNER_ICON[kind]) node.append(el('i', `${BANNER_ICON[kind]} banner__icon`));
     node.append(el('div', 'banner__band'), text);
     node.addEventListener('animationend', (e) => {
-      if (e.target === node) node.remove();
+      if (e.animationName === 'banner-life') node.remove();
     });
     bannerRoot.replaceChildren(node);
   },
