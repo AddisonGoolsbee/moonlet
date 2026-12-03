@@ -1085,6 +1085,7 @@ function kill(victim, source, now) {
     const hitter = players.get(id);
     if (hitter) gainXp(hitter, (pot * n) / total, id === source.id ? 'kill' : 'assist', victim.name);
   }
+  if (marked) Object.assign(timed, { target: 0, left: 0 });
   victim.score = Math.floor(victim.score * DEATH_SCORE_KEEP);
   if (victim.id === reign.id) endReign();
   if (isGiant(victim)) fellGiant(victim, source);
