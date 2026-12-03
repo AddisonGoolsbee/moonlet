@@ -1517,11 +1517,29 @@ body:not(.is-playing) .pointer {
   rotate: 5deg;
 }
 
-.fog {
+.potato-count {
+  position: fixed;
+  z-index: 21;
+  translate: -50% -50%;
+  font: 700 64px/1 var(--display);
+  color: var(--gold);
+  -webkit-text-stroke: 8px var(--ink);
+  paint-order: stroke fill;
+  text-shadow: 0 0 24px rgba(255, 74, 46, .9);
+  pointer-events: none;
+}
+
+.potato-count[data-n="2"] { color: var(--ember); font-size: 74px; }
+.potato-count[data-n="1"] { color: #ff3b3b; font-size: 88px; }
+
+.potato-heat {
   position: fixed;
   inset: 0;
-  z-index: 1;
+  z-index: 24;
+  opacity: 0;
   pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 42%, rgba(255, 74, 30, .35) 72%, rgba(200, 20, 10, .85) 100%);
+  box-shadow: inset 0 0 60px 12px rgba(255, 40, 20, .8);
 }
 
 .hurt {

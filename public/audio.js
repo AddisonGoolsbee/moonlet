@@ -521,6 +521,23 @@ const FX = {
     tone(v, 'square', 220, 0.09, 0.12, { hold: 0.04, lp: 1200 });
     tone(v, 'square', 165, 0.15, 0.12, { at: 0.1, hold: 0.06, lp: 1000 });
   },
+  potatoTick(v) {
+    noise(v, 'bandpass', 3400, 0.025, 0.5, { q: 6 });
+    tone(v, 'sine', [1900, 1500], 0.035, 0.2);
+    tone(v, 'square', 950, 0.02, 0.05, { lp: 2500 });
+  },
+  potatoToss(v) {
+    noise(v, 'bandpass', [600, 2600, 900], 0.34, 0.45, { atk: 0.08, q: 1.4 });
+    tone(v, 'sine', [520, 1150, 640], 0.32, 0.12, { atk: 0.04 });
+  },
+  potatoBlast(v) {
+    tone(v, 'triangle', [1200, 90], 0.08, 0.3);
+    thump(v, 0, 1, 140, 0.9);
+    tone(v, 'sawtooth', [160, 30], 0.9, 0.3, { lp: [1500, 90] });
+    noise(v, 'lowpass', [6000, 80], 1.2, 0.8, { hold: 0.1 });
+    noise(v, 'bandpass', 2600, 0.06, 0.7, { q: 2 });
+    rubble(v, 10, 0.15, 0.07, 1600, 0.5);
+  },
   countdownTick(v) {
     tone(v, 'sine', 880, 0.1, 0.24);
     tone(v, 'triangle', 1760, 0.04, 0.07);
@@ -535,13 +552,13 @@ const FX = {
 const BIG = new Set([
   'luckyBreak', 'boomPod', 'hurt', 'knockedOut', 'respawn', 'levelUp', 'cardOffer', 'evolveOffer', 'evolve',
   'meteorWarn', 'meteorImpact', 'meteorFinale', 'eclipseStart', 'swarmStart', 'gravityStart', 'bountyStart',
-  'moonWake', 'moonHit', 'moonDown', 'shipLand', 'shipBoard', 'strike', 'shipCrash', 'joinGame',
+  'moonWake', 'moonHit', 'moonDown', 'shipLand', 'shipBoard', 'strike', 'shipCrash', 'joinGame', 'potatoBlast',
 ]);
 
 const TUNED = new Set([
   'hitCrystal', 'luckyBreak', 'xp', 'respawn', 'levelUp', 'cardOffer', 'cardPick', 'evolveOffer', 'evolve',
   'goldenChime', 'meteorWarn', 'gravityStart', 'bountyStart', 'shipBoard', 'uiHover', 'uiClick', 'uiDeny',
-  'countdownTick', 'joinGame',
+  'countdownTick', 'joinGame', 'potatoTick',
 ]);
 
 const MAJ = [0, 4, 7], MIN = [0, 3, 7], MAJ7 = [0, 4, 7, 11], MIN7 = [0, 3, 7, 10];
