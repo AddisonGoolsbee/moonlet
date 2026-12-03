@@ -81,7 +81,7 @@ async function runPool() {
 }
 
 function openPools() {
-  const specs = arg('pools', `local:${Math.floor(os.availableParallelism() * 0.75)}`).split(',');
+  const specs = arg('pools', `local:${Math.max(1, Math.floor(os.availableParallelism() * 0.75))}`).split(',');
   return Promise.all(specs.map((spec, k) => new Promise((resolve) => {
     const [host, count] = spec.split(':'), flags = `pool --workers ${count} --seed ${1000 * (k + 1)} --duel-share ${arg('duel-share', 0.35)}`;
     const child = host === 'local'
@@ -200,7 +200,7 @@ async function train() {
   const check = async () => {
     const began = performance.now();
     const { duel, ffa } = await compare(pools, w, state.base, { games: cfg.evalGames, minutes: cfg.evalMinutes });
-    const fitness = duel.rate + 0.25 * Math.log(ffa.ratio), best = fitness > state.best;
+    const fitness = duel.rate + (ffa ? 0.25 * Math.log(ffa.ratio) : 0), best = fitness > state.best;
     if (best) {
       state.best = fitness;
       writeBrain(path.join(dir, 'best.json'), w, { iter: state.iter, samples: state.samples, duel, ffa });

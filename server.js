@@ -127,7 +127,7 @@ const BOT_NAMES = Array.from('ABCDEFGHIJKLMNOPQRSTUVWX', (letter) => `Explorer $
 const BOT_BODY = 0.4;
 const DEGREE = Math.PI / 180;
 const BOT_THINK_S = 0.2;
-const BOT_SKILL = { aim: CLI ? 3 : 8, dodge: 0.3, react: BOT_THINK_S };
+const BOT_SKILL = { aim: 3, dodge: 0.3, react: BOT_THINK_S };
 const BOT_TIERS = {
   rookie: { brain: 'basic', aim: 11, dodge: 0.1, react: 0.4, sharp: 1 },
   regular: { brain: 'basic', aim: 8, dodge: 0.3, react: 0.2, sharp: 2 },
@@ -2568,7 +2568,7 @@ function houseBrain(name, sharp = 1) {
   return { net: houseNets.get(file), record: false, sharp };
 }
 
-const HOUSE_BRAIN = CLI === 'worker' ? null : houseBrain(option('brain') || process.env.BOT_BRAIN || 'basic');
+const HOUSE_BRAIN = !CLI || CLI === 'worker' ? null : houseBrain(option('brain') || process.env.BOT_BRAIN || 'basic');
 const TIER_BRAINS = CLI ? {} : Object.fromEntries(Object.entries(BOT_TIERS).map(([name, tier]) => [name, houseBrain(tier.brain, tier.sharp)]));
 const SLOT = { player: 1, menace: 4, farm: 6 };
 const PLAYER_IN = 21 + CLASS_KEYS.length, MENACE_IN = 6, FARM_IN = 11;
@@ -2576,7 +2576,7 @@ const CHARGES = [0, 0, 0.5, 1];
 const sense = new Float32Array(N_IN);
 const mask = new Uint8Array(N_LOGITS);
 const book = { n: 0, cap: 0 };
-const order = { heading: null, allowed: null, target: null, fire: false, charge: 0, jump: false, act: false, dive: false, face: null };
+const order = { heading: null, allowed: null, target: null, fire: false, charge: 0, jump: false, act: false, dive: false };
 const aimScratch = [0, 0, 0];
 
 const grudge = (bot, pl, now) => bot.hits.some((hit) => hit.by === pl.id && now - hit.at < BOT_GRUDGE_MS);
@@ -2639,7 +2639,7 @@ function botIncoming(bot, now) {
       if (left > BOT_SHELL_S) continue;
       shotPosition(shot.p0, shot.d, shot.rg, aimScratch);
       if (dist(bot.p, aimScratch) > shot.splash + bot.radius + BOT_DODGE_MARGIN) continue;
-      return { tau: left, shell: true, alt: 0, r: 0, dir: null, away: [bot.p[0] - aimScratch[0], bot.p[1] - aimScratch[1], bot.p[2] - aimScratch[2]] };
+      return { tau: left, shell: true, alt: 0, r: 0, away: [bot.p[0] - aimScratch[0], bot.p[1] - aimScratch[1], bot.p[2] - aimScratch[2]] };
     }
     const a = shot.dist / R, c = Math.cos(a), sn = Math.sin(a), { p0, d } = shot;
     const dx = d[0] * c - p0[0] * sn, dy = d[1] * c - p0[1] * sn, dz = d[2] * c - p0[2] * sn;
@@ -2651,7 +2651,7 @@ function botIncoming(bot, now) {
     if ((wx * wx + wy * wy + wz * wz) * R * R - along * along - up * up > reach * reach) continue;
     const tau = along / shot.sp, k = along / R;
     if (worst && worst.tau <= tau) continue;
-    worst = { tau, shell: false, alt: altitudeOf(shot, shot.dist + along), r: shot.r, dir: [dx, dy, dz], away: [wx - dx * k, wy - dy * k, wz - dz * k] };
+    worst = { tau, shell: false, alt: altitudeOf(shot, shot.dist + along), r: shot.r, away: [wx - dx * k, wy - dy * k, wz - dz * k] };
   }
   return worst;
 }
@@ -2963,13 +2963,13 @@ function botArc(bot, at) {
   return flat >= Math.cos(MAX_ELEVATION) && flat < 1 ? Math.acos(flat) : 0;
 }
 
-// The gun sight: the direction and elevation that land a shot on a moving target, and whether the target is within reach.
+// The gun sight: the direction and elevation that land a shot on a moving target.
 function botAim(bot, target) {
   const { stats } = bot, reach = shotRange(stats);
   if (stats.lob > 0) {
     const at = leadPoint(bot, target, stats.shotSpeed * ABILITY.lob.speed), line = tangent(bot.p, at);
     const wanted = (dist(bot.p, at) - SHOT_LEAD) / reach, flat = Math.min(1, Math.max(Math.cos(MAX_ELEVATION), wanted));
-    return line && { line, e: Math.acos(flat), sure: Math.abs(flat - wanted) * reach <= stats.splash };
+    return line && { line, e: Math.acos(flat) };
   }
   let at = leadPoint(bot, target, stats.shotSpeed), e = botArc(bot, at);
   if (e > 0) {
@@ -2977,7 +2977,7 @@ function botAim(bot, target) {
     e = Math.acos(Math.min(1, Math.max(Math.cos(MAX_ELEVATION), (dist(bot.p, at) - SHOT_LEAD + BOT_ARC_PAST) / reach)));
   }
   const line = tangent(bot.p, at);
-  return line && { line, e, sure: dist(bot.p, at) <= Math.min(BOT_RANGE, reach) * 0.95 };
+  return line && { line, e };
 }
 
 function botAir(bot, now, dt) {
@@ -3016,8 +3016,8 @@ function botBody(bot, now, dt) {
   if (sight) {
     bot.f = rotate(bot.p, sight.line, (Math.random() * 2 - 1) * s.skill.aim * DEGREE);
     if (order.fire) fire(bot, bot.f, sight.e, now, order.charge);
-  } else if (order.face) {
-    bot.f = order.face;
+  } else if (order.heading) {
+    bot.f = order.heading;
   }
 }
 
@@ -3031,15 +3031,10 @@ function mindOrder(bot, now) {
   order.jump = m[HEAD.jump] === 1;
   order.act = m[HEAD.act] === 1;
   order.dive = m[HEAD.dive] === 1;
-  order.face = order.heading;
 }
 
 function botTick(bot, now, dt) {
   const s = bot.bot;
-  if (bot.dead) {
-    s.vy = 0;
-    return;
-  }
   if (timedIs('blackhole') && !bot.piloting) bot.p = pushOutOfNodes(holePull(bot.p, botStride(bot, now), dt), BOT_BODY);
   botAir(bot, now, dt);
   if (canAscend(bot)) ascend(bot, now);
@@ -3059,7 +3054,11 @@ function simulate(now, dt) {
   respawnNodes(now);
   burnFuses(now);
   for (const pl of players.values()) {
-    if (pl.dead && pl.bot && now >= pl.respawnAt) respawn(pl, now);
+    if (pl.dead && pl.bot && now >= pl.respawnAt) {
+      respawn(pl, now);
+      Object.assign(pl.bot, { vy: 0, diving: 0, thinkIn: 0 });
+      pl.bot.mind.fill(0);
+    }
     regenerate(pl, now, dt);
     if (pl.burn && !pl.dead) smoulder(pl, dt, (owner, n) => hurtPlayer(pl, n, owner, now));
     if (pl.dead) continue;
@@ -3120,6 +3119,7 @@ function countByType(things) {
 
 function startServer() {
   rebalanceBots();
+  botSense(players.values().next().value, clock.now());
   populateCritters();
   const server = http.createServer(onRequest);
   server.on('upgrade', onUpgrade);
@@ -3337,7 +3337,12 @@ const classesAt = (level) => CLASS_KEYS.filter((id) => CLASSES[id].tier === EVOL
 function gymTruncate() {
   for (const bot of players.values()) {
     if (!bot.bot || bot.bot.step < 0) continue;
+    const { slots, focus } = bot.bot, held = slots.slice();
     botSense(bot, clock.ms);
+    held.forEach((thing, i) => {
+      slots[i] = thing;
+    });
+    bot.bot.focus = focus;
     botClose(bot, 1, gym.gamma * forward(bot.bot.brain.net, sense));
   }
 }
@@ -3426,7 +3431,7 @@ function gymGrad({ w, epoch, mb, mbs, cfg }) {
   const stats = { n: 0, policy: 0, value: 0, entropy: 0, kl: 0, clipped: 0 };
   net.w.set(w);
   for (let i = 0; i < book.n; i++) {
-    if ((i + epoch * 7919) % mbs !== mb) continue;
+    if ((Math.imul(i + epoch * 7919, 2654435761) >>> 16) % mbs !== mb) continue;
     accumulate(net, g, book.obs.subarray(i * N_IN, (i + 1) * N_IN), book.mask, i * N_LOGITS, book.acts, i * N_HEADS, book.logp[i], book.adv[i], book.ret[i], cfg, stats);
   }
   return { g: Float32Array.from(g), stats };

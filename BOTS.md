@@ -4,7 +4,7 @@ Every bot is a small neural network (a "brain") driving a body. There is no scri
 
 ## How a bot works
 
-Five times a second the body builds 315 numbers describing what the bot can sense: its own stats, class and cooldowns, the three nearest players (with their class and whether they hurt it recently), two dangerous critters, the four most worthwhile things to harvest, the next shot about to hit it, nearby water, springs, hazards and the running event. The brain (`brain.js`, 315 inputs, two hidden layers of 192 and 128, 90,278 weights) answers with one choice on each of six heads:
+Up to five times a second (each tier has its own pace) the body builds 315 numbers describing what the bot can sense: its own stats, class and cooldowns, the three nearest players (with their class and whether they hurt it recently), two dangerous critters, the four most worthwhile things to harvest, the next shot about to hit it, nearby water, springs, hazards and the running event. The brain (`brain.js`, 315 inputs, two hidden layers of 192 and 128, 90,278 weights) answers with one choice on each of six heads:
 
 | Head | Choices |
 |---|---|
@@ -56,7 +56,7 @@ node tools/train.js tiers --tiers weak:11:0.1:0.4:1:brains/basic.json,strong:3.5
 
 - Workers play free-for-all lobbies (6 learners, 2 past snapshots, 2 base brains) and duels across all 19 classes and levels 1 to 30. Each bot gets random handicaps, which it is told, so one brain plays well at any setting.
 - The base brain is a fixed yardstick. Every 10 iterations a check reports duels and free-for-all against it, and how often the brain's duels against itself time out.
-- Rewards (`REWARD` in `server.js`): experience gained, damage dealt (1 per full health bar) and taken (0.5), 3 for a knockout, 1.5 plus lost levels for dying, 5 for a duel that times out. Hurting a much weaker player who has not hurt the bot first pays nothing and is docked.
+- Rewards (`REWARD` in `server.js`): experience gained, damage dealt (1 per full health bar) and taken (0.5), 3 for a knockout, 1.5 plus 0.25 per lost level for dying, 5 for a duel that times out. Hurting a much weaker player who has not hurt the bot first pays nothing and is docked.
 - A remote pool needs the repo at `--remote-dir` on that host and passwordless ssh.
 
 ## How the brains were made
