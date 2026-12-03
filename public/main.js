@@ -1748,9 +1748,12 @@ const handlers = {
     if (info) hud.killFeed(m.by === m.id ? `${info.name} was caught by their own shot` : `${m.byName} knocked out ${info.name}`);
     if (m.id === me.id) {
       me.dead = true;
+      resetMotion();
       play('knockedOut');
       hud.hideCards();
       hud.hideEvolve();
+      hud.clearPrompt();
+      hud.setTag(null);
       document.exitPointerLock();
       hud.showDeath(m.byName, 3.5, Math.min(me.level, Math.max(1, Math.floor(me.level * DEATH_LEVEL_KEEP) + me.stats.keep)));
     }
@@ -2367,6 +2370,12 @@ function updateChill() {
     for (const b of avatars.values()) if (b !== a && b.stasis && !b.dead && a.p.distanceTo(b.p) * R <= b.stasis) chilled = true;
     a.av.setChill(chilled && !a.dead);
   }
+}
+
+function resetMotion() {
+  Object.assign(me, { zip: null, push: null, charge: 0, pounding: false, diving: false, dashUntil: 0, slowUntil: 0, warp: 0, warpTo: null });
+  veil.style.opacity = '0';
+  mouseFire = false;
 }
 
 function ability(now) {
