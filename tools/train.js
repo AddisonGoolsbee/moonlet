@@ -19,6 +19,7 @@ const arg = (name, fallback) => {
 const num = (name, fallback) => Number(arg(name, fallback));
 const fixed = (x, n = 3) => Number(x.toFixed(n));
 const sum = (list, read = (x) => x) => list.reduce((total, x) => total + read(x), 0);
+const STALL_MINUTES = num('stall-minutes', 10);
 
 function frames(stream, onFrame) {
   let buf = Buffer.alloc(0);
@@ -69,7 +70,13 @@ async function runPool() {
       return writeFrame(process.stdout, { id, g, stats });
     });
   });
-  process.stdin.on('end', () => process.exit(0));
+  process.stdin.on('end', () => {
+    for (const worker of workers) {
+      worker.removeAllListeners('exit');
+      worker.kill();
+    }
+    process.exit(0);
+  });
   writeFrame(process.stdout, { id: 0, ready: n });
 }
 
@@ -85,7 +92,14 @@ function openPools() {
     const pool = {
       host, workers: Number(count),
       ask: (body) => new Promise((done) => {
-        waiting.set(nextId, done);
+        const stall = setTimeout(() => {
+          console.error(`pool ${host} gave no reply to ${body.t} in ${STALL_MINUTES} minutes, stopping`);
+          process.exit(1);
+        }, STALL_MINUTES * 60000);
+        waiting.set(nextId, (msg) => {
+          clearTimeout(stall);
+          done(msg);
+        });
         writeFrame(child.stdin, { id: nextId++, body });
       }),
       close: () => child.stdin.end(),
