@@ -37,7 +37,7 @@ const clock = { ms: 1e6, now: CLI ? () => clock.ms : () => Date.now() };
 const arena = { world: true, wild: false };
 const reign = { id: 0, base: 0, stage: 0, huntIn: 0, barrageIn: 0, podIn: 0, pods: [], woke: false };
 const falling = [];
-const tally = { chosen: {}, kills: {}, deaths: {}, xp: {}, minutes: {} };
+const tally = { chosen: {}, kills: {}, deaths: {}, xp: {}, minutes: {}, causes: {}, harm: {} };
 const bump = (table, key, n = 1) => {
   table[key] = (table[key] || 0) + n;
 };
@@ -171,6 +171,7 @@ const BOT_CLEARANCE = 0.15;
 const BOT_SHELL_S = 1.2;
 const BOT_ARC_PAST = 0.6;
 const BOT_HOLE_GAP = 3;
+const BOT_SLAM_GAP = 1.5;
 const DUEL_SPREAD = [20, 30];
 const DUEL_LIMIT_S = 90;
 const FFA_BOTS = 10;
@@ -201,6 +202,7 @@ for (const node of nodes) node.lucky = rollLucky(node);
 const NODE_AT = Float64Array.from(nodes.flatMap((n) => n.p));
 const NODE_RATE = Float64Array.from(nodes, (n) => (n.def.blast ? -1 : n.def.xp / n.def.hp));
 const fuses = new Set();
+const slams = new Set();
 const CROWN_KEEPOUT = PLACES.crown.sentinelRing + CRITTERS.sentinel.sense * Math.min(1, R / 54) + 3;
 const LAVA_KEEPOUT = PLACES.volcano.crater + 1.5;
 
@@ -1064,6 +1066,8 @@ function underdog(source, victim) {
   return gap > 0 ? Math.min(UNDERDOG.max, 1 + UNDERDOG.perLevel * gap) : Math.max(UNDERDOG.min, 1 + (UNDERDOG.perLevel / 2) * gap);
 }
 
+const causeOf = (source) => (players.has(source.id) ? 'a player' : source.name);
+
 function hurtPlayer(pl, damage, source, now, powered) {
   if (pl.dead || untouchable(pl, now)) return 0;
   if (source.stats?.execute && pl.hp < ABILITY.execute.below * pl.maxHp) damage *= 1 + source.stats.execute;
@@ -1077,6 +1081,7 @@ function hurtPlayer(pl, damage, source, now, powered) {
     broadcast({ t: 'stand', id: pl.id });
   }
   pl.hp -= dealt;
+  bump(tally.harm, causeOf(source), dealt / pl.maxHp);
   if (dealt > 0) pl.flow = 0;
   if (source.stats && source !== pl) source.dealt += dealt;
   pl.lastHurt = now;
@@ -1100,6 +1105,7 @@ function kill(victim, source, now) {
     slayer.bot.kos++;
   }
   bump(tally.deaths, victim.cls);
+  bump(tally.causes, causeOf(source));
   if (players.has(source.id)) bump(tally.kills, players.get(source.id).cls);
   if (players.has(source.id) && source.id !== victim.id) players.get(source.id).kos++;
   const marked = timed !== null && timed.k === 'bounty' && timed.target === victim.id;
@@ -2006,6 +2012,7 @@ function populateCritters() {
 function removeCritter(critter, by) {
   critter.hp = 0;
   critters.delete(critter.id);
+  slams.delete(critter);
   broadcast({ t: 'cx', id: critter.id, by });
   if (critter.post) {
     critter.post.critter = null;
@@ -2262,6 +2269,7 @@ function smash(critter, prey, now) {
     }
     if (now < move.until) return true;
     critter.smash = null;
+    slams.delete(critter);
     critter.slamAt = now + cfg.every * 1000;
     quake(critter, now);
     return true;
@@ -2272,6 +2280,7 @@ function smash(critter, prey, now) {
   if (gap <= cfg.reach + radiusOf(prey)) {
     critter.f = line;
     critter.smash = { until: now + cfg.wind * 1000 };
+    slams.add(critter);
     broadcast({ t: 'warn', id: critter.id, ms: cfg.wind * 1000 });
     return true;
   }
@@ -2286,6 +2295,7 @@ function smash(critter, prey, now) {
   critter.f = dir;
   critter.leapAt = now + leap.every * 1000;
   critter.smash = { from: critter.p, to, dir, angle: dist(critter.p, to) / R, at, until: at + leap.seconds * 1000, up: false };
+  slams.add(critter);
   broadcast({ t: 'warn', id: critter.id, ms: leap.wind * 1000 });
   return true;
 }
@@ -3107,11 +3117,15 @@ const botStride = (bot, now) => runSpeed(bot, now) * firingPace(bot, now);
 
 // The bot's body: what it can sense and how an order turns into movement, jumps and shots. Every choice comes from its brain.
 
+const slamAt = (critter) => critter.smash.to ?? critter.p;
+const slamReach = (critter) => critter.def.slam.radius + BOT_SLAM_GAP;
+
 function hazardAt(p) {
   if (dist(p, lm.volcano) < LAVA_KEEPOUT) return lm.volcano;
   if (timedIs('blackhole') && dist(p, timed.p) < EVENTS.blackhole.core + BOT_HOLE_GAP) return timed.p;
   for (const zone of zones.values()) if (dist(p, zone.p) < zone.r + 0.5) return zone.p;
   for (const rock of falling) if (dist(p, rock.p) < rock.r + 0.5) return rock.p;
+  for (const critter of slams) if (dist(p, slamAt(critter)) < slamReach(critter)) return slamAt(critter);
   return null;
 }
 
@@ -3129,6 +3143,7 @@ function nearestPeril(p) {
   };
   for (const zone of zones.values()) weigh(zone.p, zone.r);
   for (const rock of falling) weigh(rock.p, rock.r);
+  for (const critter of slams) weigh(slamAt(critter), slamReach(critter));
   return best && [bestGap, best];
 }
 
@@ -3597,6 +3612,21 @@ function mindOrder(bot, now) {
   order.dive = m[HEAD.dive] === 1;
 }
 
+// Inside a golem's slam circle the body runs straight out, and jumps over the quake when it cannot get out in time.
+function botBrace(bot, now) {
+  if (bot.piloting) return;
+  for (const critter of slams) {
+    if (critter.owner === bot.id) continue;
+    const at = slamAt(critter), out = critter.def.slam.radius + bot.radius - dist(bot.p, at), toward = tangent(bot.p, at);
+    if (out + BOT_SLAM_GAP <= 0 || !toward) continue;
+    const tau = (critter.smash.until - now) / 1000;
+    order.heading = [-toward[0], -toward[1], -toward[2]];
+    order.allowed = anywhere;
+    if (out > botStride(bot, now) * tau && botCanJump(bot, now) && tau <= bot.stats.jump / JUMP_GRAVITY && botClears(bot, { tau, alt: JUMP_DODGE, r: 0 })) order.jump = true;
+    return;
+  }
+}
+
 function botTick(bot, now, dt) {
   const s = bot.bot;
   if (timedIs('blackhole') && !bot.piloting) bot.p = pushOutOfNodes(holePull(bot.p, botStride(bot, now), dt), BOT_BODY);
@@ -3611,6 +3641,7 @@ function botTick(bot, now, dt) {
     botThink(bot, now);
   }
   mindOrder(bot, now);
+  botBrace(bot, now);
   botBody(bot, now, dt);
 }
 
@@ -3732,6 +3763,7 @@ function resetArena() {
   players.clear();
   shots.clear();
   critters.clear();
+  slams.clear();
   zones.clear();
   fuses.clear();
   critterQueue.length = 0;
@@ -3899,7 +3931,7 @@ function runGap() {
 
 function runFfa() {
   const minutes = count('ffa'), runs = count('runs');
-  const total = { chosen: {}, kills: {}, deaths: {}, xp: {}, minutes: {} }, ended = {}, led = {};
+  const total = { chosen: {}, kills: {}, deaths: {}, xp: {}, minutes: {}, causes: {}, harm: {} }, ended = {}, led = {};
   for (let run = 0; run < runs; run++) {
     resetArena();
     populateCritters();
@@ -3934,6 +3966,10 @@ function runFfa() {
       mean(row.to10), mean(row.to20), percent((led[cls] || 0) / runs),
     ].map((text) => pad(text, 9)).join(''));
   }
+  const tens = Object.values(total.minutes).reduce((sum, n) => sum + n, 0) / 10, rate = (n) => (n / tens).toFixed(2);
+  const causes = Object.entries(total.causes).sort((a, b) => b[1] - a[1]), harm = Object.entries(total.harm).sort((a, b) => b[1] - a[1]);
+  console.log(`deaths per 10 bot minutes: ${rate(causes.reduce((sum, [, n]) => sum + n, 0))}, by cause: ${causes.map(([cause, n]) => `${cause} ${rate(n)} (${n})`).join(', ')}`);
+  console.log(`health bars lost per 10 bot minutes: ${harm.map(([cause, n]) => `${cause} ${rate(n)}`).join(', ')}`);
 }
 
 const SPOT_NEAR = [8, 15];
