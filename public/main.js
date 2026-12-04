@@ -1163,9 +1163,8 @@ function shotImpact(s, dist, big) {
     burst(tmpA, up, '#ffffff', 8, 5, 1.2);
     play(s.strike ? 'strike' : 'meteorImpact', nearness(up) * 0.6);
   } else {
-    flashEffect(tmpA, s.r * 0.6, s.r * 2.4 + 0.7, 0.18, s.color);
-    flashEffect(tmpA, s.r * 0.3, s.r * 1.3 + 0.35, 0.1, '#ffffff');
-    burst(tmpA, up, s.color, big ? 6 : 4, 7, 1.4);
+    ringEffect(up, tmpA.length(), s.r * 0.8, s.r * 1.8 + 0.25, 0.14, s.color, false);
+    burst(tmpA, up, s.color, 3, 4, 1.1);
   }
   if (boss.state === 2 && up.distanceTo(boss.dir) * R < EVENTS.moon.radius + 2) moon.flash();
 }
