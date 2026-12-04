@@ -2302,11 +2302,11 @@ function quake(critter, now) {
 }
 
 function refillCritters(dt) {
-  for (let i = critterQueue.length - 1; i >= 0; i--) {
-    const entry = critterQueue[i];
-    entry.left -= dt;
-    if (entry.left > 0) continue;
-    critterQueue.splice(i, 1);
+  for (const entry of critterQueue) entry.left -= dt;
+  for (const entry of critterQueue.filter((entry) => entry.left <= 0)) {
+    const at = critterQueue.indexOf(entry);
+    if (at < 0) continue;
+    critterQueue.splice(at, 1);
     if (entry.type !== 'blob') {
       spawnPack(entry.type, 1);
       continue;
@@ -2314,7 +2314,6 @@ function refillCritters(dt) {
     const mates = critterQueue.filter((other) => other.type === 'blob').slice(0, Math.round(between(PACK)) - 1);
     for (const mate of mates) critterQueue.splice(critterQueue.indexOf(mate), 1);
     spawnPack('blob', mates.length + 1);
-    i = critterQueue.length;
   }
   for (const post of sentinelPosts) {
     if (post.critter) continue;
