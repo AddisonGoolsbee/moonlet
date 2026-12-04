@@ -18,7 +18,7 @@ export const REIGN = {
   multiplier: [1, 1.5, 2, 2.5, 3],
   hunters: { every: 18, blobs: [0, 4, 5, 6, 8], poppers: [0, 2, 3, 4, 5], spitters: [0, 2, 3, 4, 5], chargers: [0, 0, 1, 2, 3], golems: [0, 0, 0, 1, 2], near: 22 },
   barrage: { every: 4, rocks: [0, 0, 1, 2, 3], spread: 7, escape: 1.5 },
-  pods: { every: 30, count: [0, 0, 0, 2, 3], near: 12, life: 40 },
+  pods: { every: 30, count: [0, 0, 0, 1, 2], gap: [14, 20], life: 40 },
   giant: 0.15,
 };
 export const ASCEND = {
@@ -59,7 +59,7 @@ export const BOUNTY_SHARE = 0.4;
 export const bounty = (score, multiplier) => Math.round(20 + score * Math.min(1, BOUNTY_SHARE * multiplier));
 export const maxHpAt = (stats, level) => Math.round(stats.maxHp * (1 + 0.025 * (level - 1)));
 export const sizeOf = (level) => 1 + 0.03 * (level - 1);
-export const paceOf = (size) => 1.45 / size;
+export const paceOf = (size) => 1.45 / Math.sqrt(size);
 
 // A vertical flight that started at ms `t` from height `y` with speed `v`, falling at `k` (scaled down in low gravity).
 export const arc = (y, v, k, t, low) => ({ y, v, k, g: k * (low ? EVENTS.gravity.scale : 1), t });
@@ -131,14 +131,14 @@ export const ABILITY = {
   execute: { below: 0.35 },
   pound: { slam: 28 },
   burn: { seconds: 3, ticks: 6 },
-  slow: { seconds: 1 },
+  slow: { by: 0.3 },
 };
 
 export const PLACES = {
   crown: { radius: 12, megas: 10, megaRing: 8, sentinelRing: 11 },
   volcano: { radius: 14, crater: 3.2, height: 9, lavaDps: 100, obsidian: 9 },
   springs: { radius: 5.5, heal: 14 },
-  hole: { radius: 1.4, mound: 6, cooldown: 4 },
+  hole: { radius: 1.4, mound: 6, cooldown: 4, safe: 1 },
   geyser: { radius: 1.3, launch: 27, count: 6, rest: 5 },
 };
 
@@ -222,7 +222,7 @@ export const CARDS = [
   { id: 'scholar', name: 'Stargazer', rarity: 1, max: 2, base: 0.2, step: 0.05, text: (v) => `+${pct(v)} experience`, apply: (s, v) => { s.xpGain += v; } },
   { id: 'pound', name: 'Ground Pound', rarity: 1, max: 1, base: 0, step: 0, text: () => 'Press Space in the air to slam down and stomp for 45', apply: (s) => { s.stomp += 45; s.pound = 1; } },
   { id: 'ember', name: 'Ember Rounds', rarity: 1, max: 2, base: 0.15, step: 0.05, text: (v) => `Hits burn for ${pct(v)} extra damage over 3 s`, apply: (s, v) => { s.burn += v; } },
-  { id: 'frost', name: 'Frost Rounds', rarity: 1, max: 2, base: 0.12, step: 0.04, text: (v) => `Hits slow the target by ${pct(v)} for 1 s`, apply: (s, v) => { s.slow += v; } },
+  { id: 'frost', name: 'Frost Rounds', rarity: 1, max: 2, base: 1, step: 0.5, text: (v) => `Hits slow the target by ${pct(ABILITY.slow.by)} for ${v} s`, apply: (s, v) => { s.slow += v; } },
   { id: 'bumper', name: 'Bumper', rarity: 1, max: 2, base: 2.5, step: 0.5, text: (v) => `Hits shove the target ${v} units back`, apply: (s, v) => { s.knock += v; } },
   { id: 'charge', name: 'Charge Shot', rarity: 2, max: 1, base: 0, step: 0, text: () => 'Hold fire to charge: up to double damage, size and speed. Fully charged, you run 20% faster', apply: (s) => { s.charge = 1; } },
   { id: 'splitter', name: 'Splitter', rarity: 2, max: 1, base: 0, step: 0, text: () => 'Shots burst into 3 on their first hit', apply: (s) => { s.split = 1; } },
@@ -323,7 +323,7 @@ export function configureWorld({ size, water, resources, day }) {
 }
 
 const WATER = {
-  seas: { count: 4, radius: [12, 30], spacing: 0.8, warp: 0.4, freq: 1.6, shore: 10, depth: 9 },
+  seas: { count: 10, radius: [12, 30], spacing: 0.8, warp: 0.4, freq: 1.6, shore: 10, depth: 9 },
   lakes: { count: 3, radius: [8, 13], warp: 0.35, freq: 4, shore: 6, depth: 6 },
   lagoons: { count: 5, length: [18, 32], width: [3, 4.5], bar: [1.2, 2.4], shore: 5, depth: 4 },
   rivers: { count: 6, step: 1.6, width: [2.2, 4.6], source: [26, 50], swing: 0.8, wave: 20, drift: 0.4, spacing: 9, steps: 160, shore: 5, depth: 4 },

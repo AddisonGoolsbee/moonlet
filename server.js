@@ -1251,6 +1251,7 @@ function warp(pl, now) {
   pl.warpAt = now + PLACES.hole.cooldown * 1000;
   relocate(pl, advance(exit, dir, HOLE_EXIT / R), now);
   pl.f = tangent(pl.p, dir);
+  pl.protectedUntil = Math.max(pl.protectedUntil, now + (WARP.pop + arcLeft(pl.air, now + WARP.pop * 1000) + PLACES.hole.safe) * 1000);
   broadcast({ t: 'warp', id: pl.id, p: pl.p.map(r4) });
 }
 
@@ -1431,9 +1432,9 @@ function afflict(owner, target, dealt, push, now) {
     }
   }
   if (slow > 0) {
-    target.slowBy = slow;
-    target.slowUntil = now + ABILITY.slow.seconds * 1000;
-    if (target.conn) send(target.conn, { t: 'slow', v: slow, ms: ABILITY.slow.seconds * 1000 });
+    target.slowBy = ABILITY.slow.by;
+    target.slowUntil = Math.max(target.slowUntil, now + slow * 1000);
+    if (target.conn) send(target.conn, { t: 'slow', v: ABILITY.slow.by, ms: target.slowUntil - now });
   }
   if (knock > 0) shove(target, push, knock);
 }
@@ -2431,8 +2432,12 @@ function huntPack(top, stage) {
 }
 
 function dropPods(top, stage, now) {
+  const [near, far] = REIGN.pods.gap;
   for (let i = 0; i < REIGN.pods.count[stage]; i++) {
-    const spot = scatter(top.p, REIGN.pods.near), pod = { p: onLand(spot) ? spot : top.p.slice(), at: now + POD_WARN_MS };
+    const spots = Array.from({ length: 8 }, () => advance(top.p, randomTangent(top.p), (near + Math.random() * (far - near)) / R));
+    const spot = spots.find(onLand);
+    if (!spot) continue;
+    const pod = { p: spot, at: now + POD_WARN_MS };
     reign.pods.push(pod);
     broadcast({ t: 'pod', p: pod.p.map(r4), at: pod.at });
   }

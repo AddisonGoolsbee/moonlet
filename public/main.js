@@ -534,7 +534,7 @@ function updateNodes(dt) {
 }
 
 let placeGeos = null;
-const places = { holes: [], geysers: [], zones: new Map(), swirl: [], steamAt: 0, sprayAt: 0 };
+const places = { holes: [], holeGlows: [], holeRings: [], geysers: [], zones: new Map(), swirl: [], steamAt: 0, sprayAt: 0 };
 const sprayGeo = new THREE.CylinderGeometry(0.16, 0.3, 1, 10, 1, true).translate(0, 0.5, 0);
 const sprayMaterial = new THREE.MeshBasicMaterial({ color: '#a8ecff', transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide });
 
@@ -564,6 +564,25 @@ const swirlMaterial = new THREE.ShaderMaterial({
       col += vec3(0.9, 0.8, 1.0) * smoothstep(0.86, 1.0, r) * 0.6;
       gl_FragColor = vec4(col, 1.0 - smoothstep(0.92, 1.0, r));
       #include <fog_fragment>
+    }`,
+});
+const rechargeMaterial = new THREE.ShaderMaterial({
+  transparent: true,
+  depthWrite: false,
+  side: THREE.DoubleSide,
+  uniforms: { uDone: { value: 0 } },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }`,
+  fragmentShader: `
+    uniform float uDone; varying vec2 vUv;
+    void main() {
+      vec2 q = vUv - 0.5;
+      float t = fract(atan(q.x, q.y) / 6.2831853 + 1.0);
+      gl_FragColor = t < uDone ? vec4(0.62, 0.95, 1.0, 0.95) : vec4(0.1, 0.05, 0.25, 0.6);
     }`,
 });
 const veil = document.createElement('div');
@@ -610,10 +629,17 @@ function buildPlaces() {
     swirl.quaternion.setFromUnitVectors(tmpA.set(0, 0, 1), dir);
     swirl.scale.setScalar(1.75);
     scene.add(swirl);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(1.85, 2.25, 48), rechargeMaterial);
+    ring.position.copy(dir).multiplyScalar(R + world.height(p[0], p[1], p[2]) + 1.4);
+    ring.quaternion.setFromUnitVectors(tmpA.set(0, 0, 1), dir);
+    ring.visible = false;
+    scene.add(ring);
+    places.holeRings.push(ring);
     const glow = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 1.5, 16, 14, 1, true), new THREE.MeshBasicMaterial({ color: '#a26bff', transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
     glow.position.copy(dir).multiplyScalar(R + world.height(p[0], p[1], p[2]) + 9);
     glow.quaternion.setFromUnitVectors(Y_AXIS, dir);
     scene.add(glow);
+    places.holeGlows.push(glow);
   }
   for (const p of L.geysers) {
     const dir = vec(p);
@@ -674,6 +700,10 @@ function eruptGeyser(g, now) {
 function updatePlaces(now) {
   const t = now / 1000;
   swirlMaterial.uniforms.uTime.value = t;
+  const recharge = me.playing ? Math.max(0, me.warpAt - now) / (PLACES.hole.cooldown * 1000) : 0;
+  rechargeMaterial.uniforms.uDone.value = 1 - recharge;
+  for (const ring of places.holeRings) ring.visible = recharge > 0;
+  for (const glow of places.holeGlows) glow.material.opacity = recharge > 0 ? 0.06 : 0.22;
   const server = serverNow();
   updateGeysers(now, server);
   for (const [id, z] of places.zones) {
@@ -894,6 +924,7 @@ function applySnapshot(m) {
     a.pilot = (r[10] & 16) === 16;
     a.healing = (r[10] & 32) === 32;
     const shield = (r[10] & 64) === 64 ? 1 : 0;
+    a.av.setChill((r[10] & 128) === 128 && !dead);
     if (shield !== a.shield) {
       a.shield = shield;
       a.av.setShield(shield);
@@ -1055,6 +1086,10 @@ function predictHit(s, to) {
   }
   s.checked = Math.max(s.checked, limit);
   if (!target) return;
+  if (s.kind === SHOT_KIND.boulder) {
+    s.skip.add(target);
+    return;
+  }
   if (!target.av) shotImpact(s, limit, true);
   if (s.passed.some((d) => Math.abs(d - limit) < 2)) {
     s.skip.add(target);
@@ -2928,14 +2963,6 @@ function updateZips(now) {
   hookMark.material.color.set(dry ? '#8fe9ff' : '#ff6a4a');
 }
 
-function updateChill() {
-  for (const a of avatars.values()) {
-    let chilled = false;
-    for (const b of avatars.values()) if (b !== a && b.stasis && !b.dead && a.p.distanceTo(b.p) * R <= b.stasis) chilled = true;
-    a.av.setChill(chilled && !a.dead);
-  }
-}
-
 function resetMotion() {
   Object.assign(me, { air: null, intent: 0, zip: null, push: null, charge: 0, pounding: false, diving: false, dashUntil: 0, slowUntil: 0, warp: 0, warpTo: null });
   veil.style.opacity = '0';
@@ -3529,6 +3556,7 @@ function updateHud(now) {
   const wait = me.stats.regenDelay - (now - me.hurtAt) / 1000;
   const soaking = me.playing && inPlace(places.springs, PLACES.springs.radius);
   hud.setRegen(!me.playing || me.dead || me.hp >= me.maxHp ? null : me.healing || soaking ? 'heal' : 'wait', Math.max(0, wait));
+  hud.setSlowed(me.playing && !me.dead && now < me.slowUntil ? me.slowBy : 0, (me.slowUntil - now) / 1000);
   hud.setHealth(me.hp, me.maxHp);
   const names = {
     swarm: (n) => `Swarm hunting ${n}`, gravity: () => 'Low gravity', eclipse: () => 'Eclipse', bounty: (n) => `Bounty on ${n}`, ship: (n) => `${n} is flying the ship`,
@@ -3566,7 +3594,6 @@ function tick(now) {
   updateClouds(dt, now);
   updateRings(dt);
   updateZips(now);
-  updateChill();
   updateShip(dt, now);
   updateTour(dt, now);
   updateVisitors(dt, now);

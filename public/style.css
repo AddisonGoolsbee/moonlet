@@ -790,6 +790,44 @@ body:has(.death.is-open) .aim {
   opacity: 1;
 }
 
+.slowed {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 0;
+  margin: 0;
+  padding-left: 13px;
+  overflow: hidden;
+  color: #2a8fd6;
+  font-size: 9.5px;
+  font-weight: 900;
+  line-height: 12px;
+  white-space: nowrap;
+  opacity: 0;
+  transition: height .15s, margin .15s, opacity .15s;
+}
+
+.slowed svg {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.vitals.is-slowed .slowed {
+  height: 12px;
+  margin-top: 2px;
+  opacity: 1;
+}
+
+.vitals.is-slowed .health__track {
+  box-shadow: 0 0 0 2px #5fc8ff;
+}
+
 .regen__ring {
   --left: 1;
   flex: none;

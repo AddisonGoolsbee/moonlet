@@ -1669,7 +1669,8 @@ export class Avatar {
       this.hurt = Math.max(0, this.hurt - dt * 2.5);
       const white = Math.max(0, (this.hurt - 0.7) / 0.3);
       if (this.hurt > 0 || this.heat > 0) for (const material of this.toon) material.emissive.setRGB(Math.min(1, this.hurt * 1.1 + this.heat), white * 0.9 + this.heat * 0.1, white * 0.9);
-      else for (const material of this.toon) material.emissive.copy(CHILL).multiplyScalar(0.35 + 0.1 * pulse);
+      else if (this.chill > 0) for (const material of this.toon) material.emissive.copy(CHILL).multiplyScalar(0.35 + 0.1 * pulse);
+      else for (const material of this.toon) material.emissive.setRGB(0, 0, 0);
     }
     this.glowing = glowing;
   }

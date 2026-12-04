@@ -88,7 +88,7 @@ for (const kind of ['crown', 'boss', 'swarm', 'ship']) {
 }
 
 const listeners = { play() {}, tour() {}, leaveTour() {}, pick() {}, evolve() {}, respawn() {}, home() {} };
-const health = { hp: 0, maxHp: 1, regen: null, waitMax: 0, left: '1', text: '' };
+const health = { hp: 0, maxHp: 1, regen: null, waitMax: 0, left: '1', text: '', slowBy: 0, slowText: '' };
 const level = { n: Infinity, xp: 0, need: 1, cls: '' };
 let owned = new Map();
 let lastRank = Infinity;
@@ -165,6 +165,7 @@ function drawHealth() {
   vitals.classList.toggle('is-low', hp / maxHp <= 0.3);
   vitals.classList.toggle('is-waiting', regen === 'wait');
   vitals.classList.toggle('is-healing', regen === 'heal');
+  vitals.classList.toggle('is-slowed', health.slowBy > 0);
   const width = percent(hp, maxHp);
   render(html`
     <i class="heart"></i>
@@ -175,6 +176,7 @@ function drawHealth() {
         <span class="health__text">${Math.max(0, Math.ceil(hp))} / ${Math.round(maxHp)}</span>
       </div>
       <p class="regen"><i class="regen__ring" style="--left: ${health.left}"></i><span>${health.text}</span></p>
+      <p class="slowed"><svg viewBox="0 0 24 24" aria-hidden="true">${unsafeSVG(CARD_ICONS.frost)}</svg><span>${health.slowText}</span></p>
     </div>
     <span class="regen__plus">+</span><span class="regen__plus">+</span><span class="regen__plus">+</span>`, vitals);
 }
@@ -310,6 +312,12 @@ export const hud = {
       health.text = `Healing in ${seconds.toFixed(1)}s`;
     }
     if (state === 'heal') health.text = 'Healing';
+    drawHealth();
+  },
+
+  setSlowed(by, seconds) {
+    health.slowBy = by;
+    if (by > 0) health.slowText = `Slowed ${Math.round(by * 100)}% for ${seconds.toFixed(1)}s`;
     drawHealth();
   },
 
