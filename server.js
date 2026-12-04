@@ -13,7 +13,7 @@ import {
 } from './shared/world.js';
 import { ROOM_CODE } from './shared/rooms.js';
 import { roomApi, enterRoom } from './rooms.js';
-import { N_IN, N_HEADS, N_LOGITS, HEADS, HEAD, HEAD_OFFSET, MOVES, SLOTS, makeNet, readBrain, forward, decide, accumulate } from './brain.js';
+import { N_IN, N_HEADS, N_LOGITS, HEADS, HEAD, HEAD_OFFSET, MOVES, SLOTS, makeNet, setWeights, readBrain, forward, decide, accumulate } from './brain.js';
 
 const ROOM = process.env.MOONLET_ROOM ? JSON.parse(process.env.MOONLET_ROOM) : null;
 const SETTINGS = ROOM?.settings;
@@ -199,6 +199,8 @@ const nodes = world.nodes.map((n) => ({
 const PLAIN_NODES = new Set(['boom', 'mega', 'obsidian', 'spire']);
 const rollLucky = (node) => !PLAIN_NODES.has(node.type) && Math.random() < LUCKY.chance;
 for (const node of nodes) node.lucky = rollLucky(node);
+const NODE_AT = Float64Array.from(nodes.flatMap((n) => n.p));
+const NODE_RATE = Float64Array.from(nodes, (n) => (n.def.blast ? -1 : n.def.xp / n.def.hp));
 const fuses = new Set();
 const CROWN_KEEPOUT = PLACES.crown.sentinelRing + CRITTERS.sentinel.sense * Math.min(1, R / 54) + 3;
 const LAVA_KEEPOUT = PLACES.volcano.crater + 1.5;
@@ -249,7 +251,7 @@ const between = ([lo, hi]) => lo + Math.random() * (hi - lo);
 const pickOne = (list) => list[Math.floor(Math.random() * list.length)];
 
 function unit(v) {
-  const l = Math.hypot(v[0], v[1], v[2]);
+  const l = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
   return l > 1e-9 && Number.isFinite(l) ? [v[0] / l, v[1] / l, v[2] / l] : null;
 }
 
@@ -287,6 +289,7 @@ function randomTangent(p) {
 
 const heightAt = (p) => world.height(p[0], p[1], p[2]);
 const waterSpots = Array.from({ length: 1500 }, randomUnit).filter((p) => heightAt(p) < SWIM.depth - 0.3);
+const waterDepths = Float64Array.from(waterSpots, heightAt);
 const scatter = (p, radius) => advance(p, randomTangent(p), (radius * Math.sqrt(Math.random())) / R);
 
 function randomLand() {
@@ -1521,7 +1524,9 @@ function leech(owner, dealt) {
 }
 
 function firstTouch(shot, from, to, center, reach, bottom, top) {
-  const a = dot(shot.u0, center), b = dot(shot.u1, center), c = Math.hypot(a, b), k = 1 - (reach / R) ** 2 / 2;
+  const a = dot(shot.u0, center), b = dot(shot.u1, center), k = 1 - (reach / R) ** 2 / 2;
+  if (k > 0 && a * a + b * b < k * k * 0.9999) return -1;
+  const c = Math.hypot(a, b);
   if (c <= k) return -1;
   const mid = Math.atan2(b, a) * R, half = Math.acos(k / c) * R, fits = (d) => level(shot, altitudeOf(shot, d), bottom, top);
   for (const lap of [0, 2 * Math.PI * R]) {
@@ -1640,8 +1645,10 @@ function clash(a, b) {
   if (strong.damage <= 0 || strong.damage < SHOT_CANCEL.survive * strong.damage0) endShot(strong, ds, 2);
 }
 
+const clashCells = new Array(CLASH_CELLS ** 3).fill(null);
+
 function cancelShots(now) {
-  const cells = new Map();
+  const filled = [];
   for (const shot of shots.values()) {
     if (shot.splash > 0) continue;
     shot.reach = reachOf(shot, now);
@@ -1651,17 +1658,19 @@ function cancelShots(now) {
     shot.cy = clashIndex((shot.from[1] + shot.to[1]) / 2);
     shot.cz = clashIndex((shot.from[2] + shot.to[2]) / 2);
     const key = shot.cx + CLASH_CELLS * (shot.cy + CLASH_CELLS * shot.cz);
-    const cell = cells.get(key);
-    if (cell) cell.push(shot);
-    else cells.set(key, [shot]);
+    if (!clashCells[key]) {
+      clashCells[key] = [];
+      filled.push(key);
+    }
+    clashCells[key].push(shot);
   }
-  for (const group of cells.values()) {
-    for (const shot of group) {
-      for (let x = shot.cx - 1; x <= shot.cx + 1; x++) {
-        for (let y = shot.cy - 1; y <= shot.cy + 1; y++) {
-          for (let z = shot.cz - 1; z <= shot.cz + 1; z++) {
-            const near = cells.get(x + CLASH_CELLS * (y + CLASH_CELLS * z));
-            if (!near || x < 0 || y < 0 || z < 0 || x >= CLASH_CELLS || y >= CLASH_CELLS || z >= CLASH_CELLS) continue;
+  for (const key of filled) {
+    for (const shot of clashCells[key]) {
+      for (let x = Math.max(0, shot.cx - 1); x <= Math.min(CLASH_CELLS - 1, shot.cx + 1); x++) {
+        for (let y = Math.max(0, shot.cy - 1); y <= Math.min(CLASH_CELLS - 1, shot.cy + 1); y++) {
+          for (let z = Math.max(0, shot.cz - 1); z <= Math.min(CLASH_CELLS - 1, shot.cz + 1); z++) {
+            const near = clashCells[x + CLASH_CELLS * (y + CLASH_CELLS * z)];
+            if (!near) continue;
             for (const other of near) {
               if (shot.done) break;
               if (other.id > shot.id && other.owner !== shot.owner && !other.done) clash(shot, other);
@@ -1671,6 +1680,7 @@ function cancelShots(now) {
       }
     }
   }
+  for (const key of filled) clashCells[key] = null;
 }
 
 let bubbles = [];
@@ -2965,7 +2975,11 @@ const botLive = (thing, now) => (thing.def ? thing.hp > 0 : targetable(thing, no
 const botCanJump = (bot, now) => bot.y === 0 && !bot.air && !bot.bot.diving && now - bot.landAt >= JUMP_COOLDOWN * 1000;
 const botCanDive = (bot, now) => swimming(bot) && !bot.bot.diving && now - bot.surfacedAt >= SWIM.diveCooldown * 1000;
 const botClears = (bot, threat) => bot.stats.jump * threat.tau - (JUMP_GRAVITY * threat.tau * threat.tau) / 2 > threat.alt + threat.r + BOT_CLEARANCE;
-const critterPower = (def) => Math.max(def.touch, def.shoot?.damage ?? 0, def.fuse?.damage ?? 0, def.charge?.damage ?? 0);
+const powers = new WeakMap();
+const critterPower = (def) => {
+  if (!powers.has(def)) powers.set(def, Math.max(def.touch, def.shoot?.damage ?? 0, def.fuse?.damage ?? 0, def.charge?.damage ?? 0));
+  return powers.get(def);
+};
 const runSpeed = (pl, now) => pl.stats.moveSpeed * paceOf(paceSize(pl)) * slowed(pl, now) * (swimming(pl) ? SWIM.speed : 1);
 const botStride = (bot, now) => runSpeed(bot, now) * firingPace(bot, now);
 
@@ -2998,9 +3012,11 @@ function nearestPeril(p) {
 
 function nearestWater(p) {
   let best = null, bestGap = BOT_WATER_RANGE;
-  for (const spot of waterSpots) {
+  for (let i = 0; i < waterSpots.length; i++) {
+    const spot = waterSpots[i], dx = p[0] - spot[0], dy = p[1] - spot[1], dz = p[2] - spot[2];
+    if ((dx * dx + dy * dy + dz * dz) * R * R > bestGap * bestGap * 1.0001) continue;
     const gap = dist(p, spot);
-    if (gap < bestGap && heightAt(spot) < SWIM.depth + sea) {
+    if (gap < bestGap && waterDepths[i] < SWIM.depth + sea) {
       best = spot;
       bestGap = gap;
     }
@@ -3036,17 +3052,33 @@ function botIncoming(bot, now) {
 
 // The four things most worth harvesting from here: experience per hit point, discounted by distance.
 function botFarms(bot) {
-  const best = [];
-  const weigh = (thing, wild) => {
-    const gap = dist(bot.p, thing.p), worth = thing.def.xp / thing.def.hp / (6 + gap);
+  const best = [], [px, py, pz] = bot.p;
+  const weigh = (thing, rate, wild) => {
+    if (best.length === 4) {
+      const floor = best[3][0] * 0.9999, spare = rate - 6 * floor;
+      if (spare <= 0) return;
+      const dx = px - thing.p[0], dy = py - thing.p[1], dz = pz - thing.p[2];
+      if ((dx * dx + dy * dy + dz * dz) * R * R * floor * floor > spare * spare) return;
+    }
+    const gap = dist(bot.p, thing.p), worth = rate / (6 + gap);
     if (best.length === 4 && worth <= best[3][0]) return;
     let at = best.length < 4 ? best.length : 3;
     while (at > 0 && best[at - 1][0] < worth) at--;
     best.splice(at, 0, [worth, thing, gap, wild]);
     if (best.length > 4) best.pop();
   };
-  for (const node of nodes) if (node.hp > 0 && !node.def.blast) weigh(node, false);
-  for (const critter of critters.values()) if (critter.owner !== bot.id && critter.def.xp > 0) weigh(critter, true);
+  for (let i = 0; i < nodes.length; i++) {
+    const rate = NODE_RATE[i];
+    if (rate < 0) continue;
+    if (best.length === 4) {
+      const floor = best[3][0] * 0.9999, spare = rate - 6 * floor;
+      if (spare <= 0) continue;
+      const dx = px - NODE_AT[3 * i], dy = py - NODE_AT[3 * i + 1], dz = pz - NODE_AT[3 * i + 2];
+      if ((dx * dx + dy * dy + dz * dz) * R * R * floor * floor > spare * spare) continue;
+    }
+    if (nodes[i].hp > 0) weigh(nodes[i], rate, false);
+  }
+  for (const critter of critters.values()) if (critter.owner !== bot.id && critter.def.xp > 0) weigh(critter, critter.def.xp / critter.def.hp, true);
   return best;
 }
 
@@ -3914,8 +3946,8 @@ function bookRoom(cap) {
 
 function gymRollout({ w, past, base, samples, gamma, lambda }, kind) {
   gym.brains ??= { learn: { net: makeNet(w), record: true, sharp: 1 }, past: { net: makeNet(past), record: false, sharp: 1 }, base: { net: makeNet(base), record: false, sharp: 1 } };
-  gym.brains.learn.net.w.set(w);
-  gym.brains.past.net.w.set(past);
+  setWeights(gym.brains.learn.net, w);
+  setWeights(gym.brains.past.net, past);
   gym.gamma = gamma;
   bookRoom(samples + 2 * POPULATION);
   const began = clock.ms;
@@ -3960,7 +3992,7 @@ function gymRollout({ w, past, base, samples, gamma, lambda }, kind) {
 function gymGrad({ w, epoch, mb, mbs, cfg }) {
   const { net } = gym.brains.learn, g = new Float64Array(net.w.length);
   const stats = { n: 0, policy: 0, value: 0, entropy: 0, kl: 0, clipped: 0 };
-  net.w.set(w);
+  setWeights(net, w);
   for (let i = 0; i < book.n; i++) {
     if ((Math.imul(i + epoch * 7919, 2654435761) >>> 16) % mbs !== mb) continue;
     accumulate(net, g, book.obs.subarray(i * N_IN, (i + 1) * N_IN), book.mask, i * N_LOGITS, book.acts, i * N_HEADS, book.logp[i], book.adv[i], book.ret[i], cfg, stats);

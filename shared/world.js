@@ -360,6 +360,7 @@ function channel(path, widths, { shore, depth }) {
 }
 
 const BEARINGS = 1024;
+const HEIGHT_CELL = 0.3;
 
 const SAMPLES = Array.from({ length: 1500 }, (_, i) => {
   const y = 1 - (2 * (i + 0.5)) / 1500, s = Math.sqrt(1 - y * y), a = i * Math.PI * (3 - Math.sqrt(5));
@@ -575,7 +576,7 @@ export function makeWorld(seed) {
   };
   const landmarks = { crown, volcano, springs, holes: [holeA, holeB], geysers, sentinels };
 
-  const height = (x, y, z) => {
+  const exact = (x, y, z) => {
     const p = [x, y, z];
     let h = base(x, y, z);
     let d = units(p, crown);
@@ -592,6 +593,39 @@ export function makeWorld(seed) {
       if (d < PLACES.hole.mound) h += (1.6 - h) * ramp(PLACES.hole.mound, 3.5, d) - 1.3 * ramp(1.8, 0.4, d);
     }
     return Math.max(SEA_FLOOR, h);
+  };
+
+  const cells = Math.ceil((2 * R) / HEIGHT_CELL), side = cells + 1, cache = new Float32Array(6 * side * side).fill(NaN);
+  const corner = (face, i, j) => {
+    const at = (face * side + j) * side + i;
+    if (cache[at] !== cache[at]) {
+      const u = (2 * i) / cells - 1, v = (2 * j) / cells - 1, s = face & 1 ? -1 : 1;
+      const [x, y, z] = normalize(face < 2 ? [s, u, v] : face < 4 ? [u, s, v] : [u, v, s]);
+      cache[at] = exact(x, y, z);
+    }
+    return cache[at];
+  };
+  const height = (x, y, z) => {
+    const ax = Math.abs(x), ay = Math.abs(y), az = Math.abs(z);
+    let face = 0, u = 0, v = 0;
+    if (ax >= ay && ax >= az) {
+      face = x > 0 ? 0 : 1;
+      u = y / ax;
+      v = z / ax;
+    } else if (ay >= az) {
+      face = y > 0 ? 2 : 3;
+      u = x / ay;
+      v = z / ay;
+    } else {
+      face = z > 0 ? 4 : 5;
+      u = x / az;
+      v = y / az;
+    }
+    const fu = ((u + 1) * cells) / 2, fv = ((v + 1) * cells) / 2;
+    const i = Math.min(cells - 1, Math.floor(fu)), j = Math.min(cells - 1, Math.floor(fv)), s = fu - i, t = fv - j;
+    const lo = corner(face, i, j) + (corner(face, i + 1, j) - corner(face, i, j)) * s;
+    const hi = corner(face, i, j + 1) + (corner(face, i + 1, j + 1) - corner(face, i, j + 1)) * s;
+    return lo + (hi - lo) * t;
   };
 
   const biome = (x, y, z, h) => {
