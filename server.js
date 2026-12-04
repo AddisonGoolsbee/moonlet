@@ -9,7 +9,7 @@ import {
   DEATH_LEVEL_KEEP, RARITY_WEIGHTS, UNDERDOG, SHOT_CANCEL, REIGN, ASCEND, DEATH_SCORE_KEEP, STOMP_RADIUS, STOMP_FALLOFF, STOMP_HOP, SWIM, SPAWN_CLEARANCE, LUCKY, maxHpAt, xpNeed, xpTotal, bounty, sizeOf, paceOf, sunDirection, isNight, NODE_TYPES,
   CRITTERS, CRITTER_KEYS, ENRAGE, ABILITY, PLACES, EVENTS, SHOT_KIND, CLASSES, CLASS_KEYS, evolutionsOf,
   classForLevel, CARDS, deriveStats, shotRange, shotPosition, shotAltitude, spreadOf, LAUNCH_FADE, MAX_ELEVATION, PLAYER_HEIGHT, JUMP_GRAVITY, GRAVITY, JUMP_COOLDOWN, AIR_DODGE, mulberry32, makeWorld, configureWorld,
-  FIRE_CEILING, NODE_PAD, WARP, arc, arcY, arcV, arcLeft, diveY,
+  FIRE_CEILING, NODE_PAD, WARP, arc, arcY, arcV, arcLeft, diveY, diveScale,
 } from './shared/world.js';
 import { ROOM_CODE } from './shared/rooms.js';
 import { roomApi, enterRoom } from './rooms.js';
@@ -680,8 +680,8 @@ function bodyTick(pl, now) {
   }
   if (pl.diveUntil) {
     if (now < pl.diveUntil && swimming(pl)) {
-      pl.y = diveY(now - pl.diveAt);
-      pl.under = pl.y < DIVE_Y;
+      pl.y = diveY(now - pl.diveAt, sizeFor(pl));
+      pl.under = pl.y < DIVE_Y * diveScale(sizeFor(pl));
       return;
     }
     surface(pl, Math.min(now, pl.diveUntil), true);
@@ -3460,7 +3460,7 @@ function botDive(bot, now, wanted) {
   }
   if (!wanted || !botCanDive(bot, now)) return;
   s.diving = now + SWIM.diveTime * 1000;
-  Object.assign(bot, { y: SWIM.diveDepth, under: true, air: null });
+  Object.assign(bot, { y: SWIM.diveDepth * diveScale(sizeFor(bot)), under: true, air: null });
 }
 
 const GRAPPLE_REACH = [0.95, 0.7, 0.45];
