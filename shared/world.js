@@ -131,7 +131,7 @@ export const ABILITY = {
   execute: { below: 0.35 },
   pound: { slam: 28 },
   burn: { seconds: 3, ticks: 6 },
-  slow: { seconds: 1.5 },
+  slow: { seconds: 1 },
 };
 
 export const PLACES = {
@@ -221,8 +221,8 @@ export const CARDS = [
   { id: 'drill', name: 'Drill Tip', rarity: 1, max: 2, base: 0, step: 0, text: () => 'Shots pass through one more target', apply: (s) => { s.pierce += 1; } },
   { id: 'scholar', name: 'Stargazer', rarity: 1, max: 2, base: 0.2, step: 0.05, text: (v) => `+${pct(v)} experience`, apply: (s, v) => { s.xpGain += v; } },
   { id: 'pound', name: 'Ground Pound', rarity: 1, max: 1, base: 0, step: 0, text: () => 'Press Space in the air to slam down and stomp for 45', apply: (s) => { s.stomp += 45; s.pound = 1; } },
-  { id: 'ember', name: 'Ember Rounds', rarity: 1, max: 2, base: 0.3, step: 0.1, text: (v) => `Hits burn for ${pct(v)} extra damage over 3 s`, apply: (s, v) => { s.burn += v; } },
-  { id: 'frost', name: 'Frost Rounds', rarity: 1, max: 2, base: 0.2, step: 0.05, text: (v) => `Hits slow the target by ${pct(v)} for 1.5 s`, apply: (s, v) => { s.slow += v; } },
+  { id: 'ember', name: 'Ember Rounds', rarity: 1, max: 2, base: 0.15, step: 0.05, text: (v) => `Hits burn for ${pct(v)} extra damage over 3 s`, apply: (s, v) => { s.burn += v; } },
+  { id: 'frost', name: 'Frost Rounds', rarity: 1, max: 2, base: 0.12, step: 0.04, text: (v) => `Hits slow the target by ${pct(v)} for 1 s`, apply: (s, v) => { s.slow += v; } },
   { id: 'bumper', name: 'Bumper', rarity: 1, max: 2, base: 2.5, step: 0.5, text: (v) => `Hits shove the target ${v} units back`, apply: (s, v) => { s.knock += v; } },
   { id: 'charge', name: 'Charge Shot', rarity: 2, max: 1, base: 0, step: 0, text: () => 'Hold fire to charge: up to double damage, size and speed. Fully charged, you run 20% faster', apply: (s) => { s.charge = 1; } },
   { id: 'splitter', name: 'Splitter', rarity: 2, max: 1, base: 0, step: 0, text: () => 'Shots burst into 3 on their first hit', apply: (s) => { s.split = 1; } },

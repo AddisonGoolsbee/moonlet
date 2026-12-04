@@ -41,7 +41,7 @@ The brains were trained before the balance round that replaced Ghost and Bulwark
 - `veteran` is an early self-play snapshot.
 - `ace` is the self-play brain after 600 more iterations (259 million decisions) with the fight and fairness rewards.
 
-The lobby is filled from `BOT_MIX`, a comma separated list of tier names (default `rookie,regular,veteran,ace,rookie,regular,rookie,veteran,regular`). The target is 40% rookie, 30% regular, 20% veteran and 10% ace: the nine bot seats hold 3, 3, 2 and 1. Bots always hold the first seats of the list, so as people join and bots leave the shares hold, and any lobby with four or more bots has one of each tier. Within a tier the lowest scorer leaves first. A shorter list repeats. `BOT_BRAINS` points at a different brains folder.
+The lobby is filled from `BOT_MIX`, a comma separated list of tier names (default `rookie,regular,veteran,ace,rookie,regular,rookie,regular,rookie`): the nine bot seats hold 4 rookies, 3 regulars, 1 veteran and 1 ace. Bots always hold the first seats of the list, so as people join and bots leave the shares hold, and any lobby with four or more bots has one of each tier. Within a tier the lowest scorer leaves first. A shorter list repeats. `BOT_BRAINS` points at a different brains folder.
 
 ## Simulators
 

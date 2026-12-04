@@ -160,7 +160,7 @@ const BOT_TIERS = {
   veteran: { brain: 'veteran', aim: 6, dodge: 0.45, react: 0.25, sharp: 1 },
   ace: { brain: 'ace', aim: 3.5, dodge: 0.7, react: 0.2, sharp: 1 },
 };
-const BOT_MIX_NAMES = (process.env.BOT_MIX || 'rookie,regular,veteran,ace,rookie,regular,rookie,veteran,regular').split(',');
+const BOT_MIX_NAMES = (process.env.BOT_MIX || 'rookie,regular,veteran,ace,rookie,regular,rookie,regular,rookie').split(',');
 for (const name of BOT_MIX_NAMES) if (!Object.hasOwn(BOT_TIERS, name)) throw new Error(`BOT_MIX names an unknown tier "${name}", expected ${Object.keys(BOT_TIERS).join(', ')}`);
 const BOT_MIX = Array.from({ length: SETTINGS ? SETTINGS.bots : MAX_BOTS }, (_, i) => BOT_MIX_NAMES[i % BOT_MIX_NAMES.length]);
 const BOT_RANGE = 40;
