@@ -1229,6 +1229,7 @@ body:not(.is-playing) .pointer {
   border-radius: 999px;
   box-shadow: var(--drop);
   font-size: clamp(13px, 1.25vw, 16px);
+  text-wrap: balance;
   animation: sub-in .4s var(--spring) .5s both;
 }
 

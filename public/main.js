@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import {
   R, LEVEL_CAP, makeWorld, NODE_TYPES, CRITTER_KEYS, EVENTS, SHOT_KIND, BASE_STATS, CARD_BY_ID, CLASSES, PLACES, ABILITY, GRAVITY, SHOT_ALT,
   DEATH_LEVEL_KEEP, RESPAWN_MS, AIR_DODGE, PLAYER_HEIGHT, PLAYER_RADIUS, SWIM, CRITTERS, LAUNCH_FADE, MAX_ELEVATION, PROTECT_MS, JUMP_COOLDOWN, REIGN, ASCEND, SHOT_CANCEL, sizeOf, paceOf, cardText, shotRange, shotAltitude, spreadOf, sunDirection, configureWorld,
-  JUMP_GRAVITY, FIRE_CEILING, NODE_PAD, WARP, MEND, arc, arcY, arcV, diveY,
+  JUMP_GRAVITY, FIRE_CEILING, NODE_PAD, WARP, MEND, LUCKY, arc, arcY, arcV, diveY,
 } from '../shared/world.js';
 import { ROOM_CODE } from '../shared/rooms.js';
 import { toonMaterial, buildNodeGeometries, buildCritterGeometries, buildPlaceGeometries, Avatar, MoonBoss } from './models.js';
@@ -2587,9 +2587,9 @@ const handlers = {
       potato.caught = false;
       play('potatoToss', m.id === me.id || m.from === me.id ? 0.9 : nearness(holder.p));
     }
-    if (m.id === me.id) banner('You have the hot potato', 'Shoot someone to pass it before it blows', 'swarm');
+    if (m.id === me.id) banner('You have the hot potato', 'Hit someone to pass it. Whoever holds it at zero is out.', 'swarm');
     else if (m.from === me.id) hud.toast(`Passed the hot potato to ${m.name}`);
-    else if (!m.from) banner('Hot potato', `${m.name} has it. Run, or take it and pass it on.`, 'swarm');
+    else if (!m.from) banner(`${m.name} has the hot potato`, 'Whoever holds it at zero is out. Their hits pass it on.', 'swarm');
   },
   popcorn(m) {
     const dir = tmpB.set(m.p[0], m.p[1], m.p[2]).normalize();
@@ -2625,19 +2625,20 @@ const handlers = {
     const until = serverNow() + (m.dur || 0) * 1000;
     if (m.k === 'swarm') {
       setTimed('swarm', m.name, until);
-      banner('The swarm is loose', `It is hunting ${m.name}`, 'swarm');
+      if (m.id === me.id) banner('A swarm is hunting you', `${EVENTS.swarm.count} critters are after you for ${EVENTS.swarm.duration} seconds. Keep moving.`, 'swarm');
+      else banner(`A swarm is hunting ${m.name}`, 'A pack of critters is chasing them. Stay out of its way.', 'swarm');
       play('swarmStart');
     } else if (m.k === 'gravity') {
       setTimed('gravity', '', until);
-      banner('Gravity is taking a break', 'Jump. Shots pass under you.', 'gravity');
+      banner('Low gravity', 'Jumps go far higher. Shots pass under you in the air.', 'gravity');
       play('gravityStart');
     } else if (m.k === 'shuffle') {
       setTimed('shuffle', '', until);
-      banner('Shuffle', `In ${EVENTS.shuffle.delay} seconds, everyone swaps places`, 'swarm');
+      banner('Shuffle', `In ${EVENTS.shuffle.delay} seconds every explorer swaps places with another`, 'swarm');
       play('warpIn');
     } else if (m.k === 'fog') {
       setTimed('fog', '', until);
-      banner('Pea soup', 'A thick fog rolls in. You can only see what is right next to you.', 'eclipse');
+      banner('Thick fog', `You can only see what is right next to you for ${EVENTS.fog.duration} seconds`, 'eclipse');
       play('eclipseStart');
     } else if (m.k === 'potato' && m.id) {
       setTimed('potato', m.name, until);
@@ -2645,13 +2646,13 @@ const handlers = {
     } else if (m.k === 'blackhole') {
       setTimed('blackhole', '', until);
       startBlackhole(m.p);
-      banner('Black hole', 'Run against the pull. The core tears you apart.', 'blackhole');
+      banner('Black hole', 'It drags everyone in. Run from it: the center is deadly.', 'blackhole');
       play('moonWake');
     } else if (m.k === 'giant' && m.id) {
       setTimed('giant', m.name, until);
       giantMark.id = m.id;
       if (m.id === me.id) banner('You are the giant', `Double damage, triple health. Survive ${EVENTS.giant.duration} seconds.`, 'giant');
-      else banner(`${m.name} is a giant`, 'Bring them down for a huge payout', 'giant');
+      else banner(`${m.name} is a giant`, 'They hit twice as hard. Bring them down for a big prize.', 'giant');
       play('bountyStart');
     } else if (m.k === 'giantdown') {
       giantMark.id = 0;
@@ -2662,33 +2663,34 @@ const handlers = {
       banner(`${m.name} survived`, 'The giant shrinks back down, a lot richer', 'reign');
     } else if (m.k === 'eclipse') {
       setTimed('eclipse', '', until);
-      banner('Eclipse', 'Everything is enraged. Experience is doubled.', 'eclipse');
+      banner('Eclipse', 'Critters are faster and hit harder. All xp is doubled.', 'eclipse');
       play('eclipseStart');
     } else if (m.k === 'bounty' && m.id) {
       setTimed('bounty', m.name, until);
-      banner(`Bounty on ${m.name}`, 'Double reward for knocking them out', 'bounty');
+      if (m.id === me.id) banner('Bounty on you', 'Everyone gets double the reward for knocking you out', 'bounty');
+      else banner(`Bounty on ${m.name}`, 'Knock them out for double the reward', 'bounty');
       play('bountyStart');
     } else if (m.k === 'hill') {
       setTimed('hill', '', until);
       startHill(m.p);
-      banner('King of the hill', 'Stand in the ring for experience', 'hill');
+      banner('King of the hill', 'Stand in the green ring to earn xp every second', 'hill');
       play('goldenChime');
     } else if (m.k === 'flood') {
       setTimed('flood', '', until);
-      banner('Flood!', 'The sea is rising. Get to high ground: no shooting in water.', 'flood');
+      banner('Flood', 'The sea is rising. You cannot shoot in water: get up high.', 'flood');
       play('swarmStart');
     } else if (m.k === 'rush') {
       setTimed('rush', '', until);
-      banner('Gold rush', 'Everything is golden. Break it all.', 'rush');
+      banner('Gold rush', `Trees and rocks are golden: ${LUCKY.xp} times the xp, fast regrowth`, 'rush');
       play('goldenChime');
     } else if (m.k === 'erupt') {
       setTimed('erupt', '', until);
-      banner('The volcano is erupting', 'Fireballs everywhere. Watch the rings.', 'erupt');
+      banner('The volcano is erupting', 'Fireballs land in the red rings. Step out of them.', 'erupt');
       play('meteorWarn');
       me.shake = Math.max(me.shake, 2);
     } else if (m.k === 'ascend') {
       setTimed('ascend', m.name, until);
-      banner(`${m.name} has become the Moon`, 'Bring it down', 'ascend');
+      banner(`${m.name} has become the Moon`, `It bombards from above for ${ASCEND.duration} seconds. Shoot it down.`, 'ascend');
       play('moonWake');
       me.shake = Math.max(me.shake, 3);
     } else if (m.k === 'descend') {
@@ -2703,11 +2705,11 @@ const handlers = {
       boss.hiddenUntil = performance.now() + 15000;
       moon.group.position.set(300, 90, 0);
     } else if (m.k === 'ship') {
-      banner('A spaceship has landed', 'Beat its warden, then climb in', 'ship');
+      banner('A spaceship has landed', 'Knock out its warden, then walk up to the ship to fly it', 'ship');
       play('shipLand');
     } else if (m.k === 'shipfly') {
       setTimed('ship', m.name, until);
-      banner(`${m.name} took the spaceship`, 'Strikes are coming from above', 'ship');
+      banner(`${m.name} took the spaceship`, 'They call strikes from above. Get out of the red rings.', 'ship');
       play('shipBoard');
     } else if (m.k === 'shipcrash') {
       timed.delete('ship');
@@ -2726,13 +2728,13 @@ const handlers = {
       if (m.what === 'blackhole') endBlackhole();
       if (m.what === 'giant') giantMark.id = 0;
     } else if (m.k === 'meteor') {
-      banner('Meteor shower', 'Stay out of the red rings. A big one is coming.', 'meteor');
+      banner('Meteor shower', 'Meteors land in the red rings. A huge one comes last.', 'meteor');
       play('meteorWarn');
     } else if (m.k === 'gold') {
-      banner('Something golden is loose', 'Catch it for a huge payout', 'gold');
+      banner('A golden critter is loose', `Knock it out for a huge payout. It runs off in ${EVENTS.gold.life} seconds.`, 'gold');
       play('goldenChime');
     } else if (m.k === 'moon') {
-      banner('The moon is waking up', 'It is coming down. Everyone shoot it.', 'moon');
+      banner('The Moon is waking up', 'It fires rings of shots. Jump over them and shoot it.', 'moon');
       play('moonWake');
     } else if (m.k === 'moondead') {
       banner('The moon is down', `${m.byName} hit it hardest`, 'good');
@@ -3726,7 +3728,7 @@ function updateHud(now) {
   const names = {
     swarm: (n) => `Swarm hunting ${n}`, gravity: () => 'Low gravity', eclipse: () => 'Eclipse', bounty: (n) => `Bounty on ${n}`, ship: (n) => `${n} is flying the ship`,
     hill: () => 'Hold the hill', flood: () => 'Flood', rush: () => 'Gold rush', erupt: () => 'Eruption', ascend: (n) => `${n} is the Moon`,
-    shuffle: () => 'Shuffle', fog: () => 'Pea soup', potato: (n) => `Hot potato: ${n}`, blackhole: () => 'Black hole', giant: (n) => `Giant: ${n}`,
+    shuffle: () => 'Shuffle', fog: () => 'Fog', potato: (n) => `Hot potato: ${n}`, blackhole: () => 'Black hole', giant: (n) => `Giant: ${n}`,
   };
   const list = [];
   for (const [k, e] of timed) {
