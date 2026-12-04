@@ -166,9 +166,9 @@ export const slowPace = (slows, now) => Math.max(SLOW_FLOOR, 1 - slowShare(slows
 export const PLACES = {
   crown: { radius: 12, megas: 10, megaRing: [5.5, 10.5], sentinelRing: [9.8, 12.2], crystals: 12 },
   volcano: {
-    radius: 15, slope: 3.5, floor: 2, crags: 1.6, lava: 0.45, dig: 1.1, bank: 0.9, lavaDps: 100, obsidian: 12,
-    moat: { ring: 5.2, r: [1.1, 1.5], count: 14 }, flows: { count: [3, 4], step: 1.15, r: [0.8, 1.1], end: 10.8, swing: 0.5 }, pools: { count: [4, 6], r: [1.2, 1.9], ring: [7.5, 10] },
-    lair: { ring: 8.5, chargers: 3, golems: 1, respawn: 45 }, spit: { every: 3, near: 3.5 },
+    radius: 19, rim: 9.5, crater: 7.4, floor: 2.6, lip: 5.2, jag: 1.6, breach: 0.3, dig: 0.55, bank: 0.9, lavaDps: 100, obsidian: [6, 5],
+    lake: { r: 3.1, lobes: [[2, 0.5], [3, 0.35]] }, river: { count: [1, 2], width: [0.8, 1.1], step: 0.9, swing: 0.1, pool: 2.1 },
+    lair: { ring: 5.9, chargers: 3, golems: 1, respawn: 45 }, spit: { every: 3, near: 3.5 },
   },
   springs: { radius: 5.5, heal: 14 },
   hole: { radius: 1.4, mound: 6, cooldown: 4, safe: 1 },
@@ -356,28 +356,20 @@ function ringPoint(center, radius, angle) {
   return [0, 1, 2].map((i) => center[i] * c + (u[i] * ca + v[i] * sa) * s);
 }
 
-// The lava of the volcano as overlapping round pools: a moat around the middle, flows that wander out from it, and loose pools between them.
+// The lava of the volcano: the shore of the crater lake by bearing, and rivers that leave it through a gap in the rim and pool at the foot.
 function lavaField(rand, center) {
-  const { moat, flows, pools, radius, slope } = PLACES.volcano, lava = [];
-  const pick = ([low, high]) => low + rand() * (high - low);
-  const gapTo = (p) => lava.reduce((gap, pool) => Math.min(gap, Math.sqrt((p[0] - pool.p[0]) ** 2 + (p[1] - pool.p[1]) ** 2 + (p[2] - pool.p[2]) ** 2) * R - pool.r), Infinity);
-  for (let i = 0; i < moat.count; i++) lava.push({ p: ringPoint(center, moat.ring + (rand() - 0.5) * 0.6, (i / moat.count) * Math.PI * 2), r: pick(moat.r) });
-  const count = Math.round(pick(flows.count)), turn = rand() * Math.PI * 2;
-  for (let i = 0; i < count; i++) {
-    let angle = turn + ((i + (rand() - 0.5) * 0.5) / count) * Math.PI * 2;
-    const wave = rand() * Math.PI * 2;
-    for (let reach = moat.ring + moat.r[1], n = 0; reach < flows.end; reach += flows.step, n++) {
-      angle += (Math.sin(n * 0.9 + wave) * flows.swing * flows.step) / reach;
-      lava.push({ p: ringPoint(center, reach, angle), r: pick(flows.r) });
-    }
-  }
-  for (let tries = 0, left = Math.round(pick(pools.count)); tries < 300 && left > 0; tries++) {
-    const p = ringPoint(center, Math.min(pick(pools.ring), radius - slope - 2), rand() * Math.PI * 2), r = pick(pools.r);
-    if (gapTo(p) < r + 1.4) continue;
-    lava.push({ p, r });
-    left--;
-  }
-  return lava;
+  const { lake, river, rim, radius } = PLACES.volcano, pick = ([low, high]) => low + rand() * (high - low);
+  const lobes = lake.lobes.map(([n, size]) => [n, size, rand() * Math.PI * 2]);
+  const shore = (turn) => lobes.reduce((reach, [n, size, phase]) => reach + size * Math.sin(n * turn + phase), lake.r);
+  const first = rand() * Math.PI * 2, count = Math.round(pick(river.count));
+  const rivers = Array.from({ length: count }, (_, i) => {
+    const turn = first + i * (Math.PI + (rand() - 0.5) * 1.2), wave = rand() * Math.PI * 2, width = pick(river.width), end = radius - river.pool - 0.5, path = [];
+    const bend = (reach) => (reach > rim ? river.swing * Math.sin((reach - rim) * 0.55 + wave) * Math.min(1, (reach - rim) / 3) : 0);
+    for (let reach = shore(turn) - 0.5; reach < end - 0.5; reach += river.step) path.push({ p: ringPoint(center, reach, turn + bend(reach)), r: width });
+    path.push({ p: ringPoint(center, end, turn + bend(end)), r: river.pool });
+    return { turn, path };
+  });
+  return { shore, rivers };
 }
 
 const config = { water: 0.3, density: 1 };
@@ -621,11 +613,13 @@ export function makeWorld(seed) {
   };
   const volcano = place(55, 33, (p) => relief(p[0], p[1], p[2]) > 0.5);
   const springs = place(45, 28, (p) => relief(p[0], p[1], p[2]) > 0.3);
-  const V = PLACES.volcano, lava = lavaField(mulberry32(seed * 131 + 71), volcano), lavaNear = Math.cos(V.radius / R);
+  const V = PLACES.volcano, lava = lavaField(mulberry32(seed * 131 + 71), volcano), lavaNear = Math.cos(V.radius / R), cone = frame(volcano);
+  const bearing = (x, y, z) => Math.atan2(x * cone[1][0] + y * cone[1][1] + z * cone[1][2], x * cone[0][0] + y * cone[0][1] + z * cone[0][2]);
+  const flows = lava.rivers.flatMap((river) => river.path);
   const lavaGap = (x, y, z) => {
-    let gap = Infinity;
-    if (x * volcano[0] + y * volcano[1] + z * volcano[2] < lavaNear) return gap;
-    for (const pool of lava) gap = Math.min(gap, Math.sqrt((x - pool.p[0]) ** 2 + (y - pool.p[1]) ** 2 + (z - pool.p[2]) ** 2) * R - pool.r);
+    if (x * volcano[0] + y * volcano[1] + z * volcano[2] < lavaNear) return Infinity;
+    let gap = Math.sqrt((x - volcano[0]) ** 2 + (y - volcano[1]) ** 2 + (z - volcano[2]) ** 2) * R - lava.shore(bearing(x, y, z));
+    for (const pool of flows) gap = Math.min(gap, Math.sqrt((x - pool.p[0]) ** 2 + (y - pool.p[1]) ** 2 + (z - pool.p[2]) ** 2) * R - pool.r);
     return gap;
   };
   const shore = mulberry32(seed * 17 + 3), lobes = [[2, 0.07], [3, 0.06], [5, 0.04]].map(([n, size]) => [n, size, shore() * Math.PI * 2]);
@@ -654,7 +648,7 @@ export function makeWorld(seed) {
     const level = water(x, y, z);
     return level < 0 ? -SEA_FLOOR * level : (0.35 + softplus(relief(x, y, z) - 0.35)) * level;
   };
-  const landmarks = { crown, volcano, springs, holes: [holeA, holeB], geysers, sentinels, lava };
+  const landmarks = { crown, volcano, springs, holes: [holeA, holeB], geysers, sentinels };
 
   const exact = (x, y, z) => {
     const p = [x, y, z];
@@ -663,9 +657,12 @@ export function makeWorld(seed) {
     if (d < 17) h += (2.4 - h) * ramp(17, 12, d);
     d = units(p, volcano);
     if (d < V.radius) {
-      const rise = ramp(V.radius, V.radius - V.slope, d), gap = lavaGap(x, y, z);
-      const crags = Math.max(0, fbm(terrain, x * 11, y * 11, z * 11, 2)) * V.crags * ramp(0.4, 2.4, gap);
-      h += (V.floor + crags - h) * rise - V.dig * rise * ramp(V.bank, 0, gap);
+      const turn = bearing(x, y, z);
+      const open = lava.rivers.reduce((most, river) => Math.max(most, Math.exp(-((Math.atan2(Math.sin(turn - river.turn), Math.cos(turn - river.turn)) / V.breach) ** 2))), 0);
+      const lip = V.floor + (V.lip - V.floor + V.jag * fbm(terrain, x * 9, y * 9, z * 9, 2)) * (1 - open);
+      if (d > V.rim) h += (lip - h) * ramp(V.radius, V.rim, d);
+      else h = V.floor + (lip - V.floor) * ramp(V.crater, V.rim, d);
+      h -= V.dig * ramp(V.bank, 0, lavaGap(x, y, z));
     }
     d = units(p, springs);
     if (d < 13) {
@@ -714,7 +711,7 @@ export function makeWorld(seed) {
 
   const biome = (x, y, z, h) => {
     const p = [x, y, z];
-    if (units(p, volcano) < V.radius - 1) return lavaGap(x, y, z) < 0.7 ? 'scorch' : 'ash';
+    if (units(p, volcano) < V.radius - 1) return lavaGap(x, y, z) < 1.1 || units(p, volcano) < V.crater ? 'scorch' : 'ash';
     if (landmarks.holes.some((hole) => units(p, hole) < 4)) return 'high';
     if (h < 0.3) return 'sand';
     const m = fbm(moisture, x * 2.9, y * 2.9, z * 2.9, 3);
@@ -778,14 +775,19 @@ export function makeWorld(seed) {
   const megas = scatter('mega', crown, PLACES.crown.megaRing, PLACES.crown.megas, 4.2, [0.8, 1.25], peak, (p) => sentinels.every((q) => units(p, q) > 3.5));
   scatter('crystal', crown, [3.5, 14], PLACES.crown.crystals, 3, [0.8, 1.3], peak, (p) => [...megas, ...sentinels].every((q) => units(p, q) > 3.4));
   const fire = mulberry32(seed * 211 + 5);
-  scatter('obsidian', volcano, [6.8, V.radius - V.slope + 1], V.obsidian, 3, [0.8, 1.4], fire, (p) => lavaGap(...p) > 1.3);
-  special('core', volcano, 1);
+  const dry = (gap) => (p) => lavaGap(...p) > gap, away = lava.rivers[0].turn + Math.PI * (lava.rivers.length > 1 ? 0.5 : 1);
+  const heart = ringPoint(volcano, V.lair.ring, away);
+  special('core', heart, 1);
+  scatter('obsidian', volcano, [4.6, V.crater - 0.8], V.obsidian[0], 2.6, [0.8, 1.3], fire, (p) => dry(1.2)(p) && units(p, heart) > 3.5);
+  scatter('obsidian', volcano, [V.rim + 2, V.radius - 2.5], V.obsidian[1], 4, [0.9, 1.4], fire, dry(1.6));
   landmarks.lair = Array.from({ length: V.lair.chargers + V.lair.golems }, (_, i) => {
-    for (let turn = (i / (V.lair.chargers + V.lair.golems)) * Math.PI * 2; ; turn += 0.37) {
+    for (let turn = away + ((i + 0.5) / (V.lair.chargers + V.lair.golems)) * Math.PI * 2; ; turn += 0.37) {
       const p = ringPoint(volcano, V.lair.ring, turn);
-      if (lavaGap(...p) > 1.5) return p;
+      if (dry(1.5)(p) && units(p, heart) > 3) return p;
     }
   });
+  landmarks.lake = Array.from({ length: 48 }, (_, i) => ringPoint(volcano, lava.shore((i / 48) * Math.PI * 2), (i / 48) * Math.PI * 2));
+  landmarks.rivers = lava.rivers.map((river) => river.path);
   landmarks.springRim = Array.from({ length: 30 }, (_, i) => {
     const turn = (i / 30) * Math.PI * 2 + (shore() - 0.5) * 0.12;
     const p = [0, 1, 2].map((k) => springFrame[0][k] * Math.cos(turn) + springFrame[1][k] * Math.sin(turn));

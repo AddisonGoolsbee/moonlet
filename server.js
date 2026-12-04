@@ -201,7 +201,7 @@ const NODE_AT = Float64Array.from(nodes.flatMap((n) => n.p));
 const NODE_RATE = Float64Array.from(nodes, (n) => (n.def.blast ? -1 : n.def.xp / n.def.hp));
 const fuses = new Set();
 const CROWN_KEEPOUT = PLACES.crown.sentinelRing[1] + CRITTERS.sentinel.sense * Math.min(1, R / 54) + 3;
-const LAVA_KEEPOUT = PLACES.volcano.moat.ring + PLACES.volcano.moat.r[1] + 1.5;
+const LAVA_KEEPOUT = PLACES.volcano.rim;
 
 const conns = new Set();
 const players = new Map();
@@ -2507,7 +2507,7 @@ function spitLava(now, dt) {
   if (spitIn > 0) return;
   const cfg = PLACES.volcano.spit;
   spitIn = cfg.every;
-  const near = [...players.values()].filter((pl) => !pl.dead && !pl.piloting && dist(pl.p, lm.volcano) < PLACES.volcano.radius - PLACES.volcano.slope);
+  const near = [...players.values()].filter((pl) => !pl.dead && !pl.piloting && dist(pl.p, lm.volcano) < PLACES.volcano.crater);
   if (near.length) dropRock(scatter(pickOne(near).p, cfg.near), EVENTS.erupt.warn, 'fire', now);
 }
 

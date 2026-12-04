@@ -538,7 +538,7 @@ function updateNodes(dt) {
 }
 
 let placeGeos = null;
-const places = { holes: [], holeGlows: [], holeRings: [], geysers: [], zones: new Map(), swirl: [], lava: null, vents: [], steamAt: 0, sprayAt: 0 };
+const places = { holes: [], holeGlows: [], holeRings: [], geysers: [], zones: new Map(), swirl: [], vents: [], steamAt: 0, sprayAt: 0 };
 const sprayGeo = new THREE.CylinderGeometry(0.16, 0.3, 1, 10, 1, true).translate(0, 0.5, 0);
 const sprayMaterial = new THREE.MeshBasicMaterial({ color: '#a8ecff', transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide });
 
@@ -637,7 +637,77 @@ function capMesh(dir, radius, altitude, material) {
   return mesh;
 }
 
-const LAVA_HOT = new THREE.Color('#ff8a2a').multiplyScalar(1.5), LAVA_COOL = new THREE.Color('#ff4a12').multiplyScalar(1.2);
+const lavaMaterial = new THREE.ShaderMaterial({
+  side: THREE.DoubleSide,
+  fog: true,
+  uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uTime: { value: 0 } }]),
+  vertexShader: `
+    #include <fog_pars_vertex>
+    attribute float edge;
+    varying float vEdge;
+    varying vec3 vSpot;
+    void main() {
+      vEdge = edge;
+      vSpot = position;
+      vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+      gl_Position = projectionMatrix * mvPosition;
+      #include <fog_vertex>
+    }`,
+  fragmentShader: `
+    #include <fog_pars_fragment>
+    uniform float uTime;
+    varying float vEdge;
+    varying vec3 vSpot;
+    void main() {
+      vec3 p = vSpot * 1.3;
+      float churn = sin(p.x + uTime * 0.7) * sin(p.y * 1.3 - uTime * 0.5) + sin(p.z * 1.7 + uTime * 0.6) * sin((p.x + p.y) * 0.9 - uTime * 0.4);
+      float heat = 1.0 - vEdge + churn * 0.09;
+      vec3 color = heat > 0.74 ? vec3(1.9, 1.3, 0.32) : heat > 0.46 ? vec3(1.7, 0.66, 0.1) : heat > 0.3 ? vec3(0.95, 0.2, 0.05) : vec3(0.13, 0.06, 0.08);
+      if (churn > 1.15 && heat > 0.46) color = vec3(0.42, 0.13, 0.08);
+      gl_FragColor = vec4(color, 1.0);
+      #include <fog_fragment>
+    }`,
+});
+const LAVA_SKIRT = 0.8, LAVA_SINK = 0.15;
+
+// The lava as one mesh: a fan over the crater lake and each foot pool, and a ribbon down each river. `edge` runs from 0 in the hot middle to 1 on a dark skirt that the banks cut into.
+function buildLava(L) {
+  const spots = [], edges = [], faces = [], level = (p) => R + world.height(p.x, p.y, p.z) + PLACES.volcano.dig - LAVA_SINK;
+  const put = (dir, altitude, edge) => {
+    spots.push(dir.x * altitude, dir.y * altitude, dir.z * altitude);
+    edges.push(edge);
+    return edges.length - 1;
+  };
+  const fan = (center, rim, lift) => {
+    const altitude = level(center) + lift, hub = put(center, altitude, 0), n = rim.length, rings = [0.55, 0.9, 1].map((k, i) => rim.map((p) => {
+      const reach = center.distanceTo(p) * R, at = i === 2 ? (reach + LAVA_SKIRT) / reach : k;
+      return put(tmpA.copy(center).lerp(p, at).normalize(), altitude, [0.25, 0.55, 1][i]);
+    }));
+    for (let j = 0; j < n; j++) {
+      const next = (j + 1) % n;
+      faces.push(hub, rings[0][j], rings[0][next]);
+      for (let i = 0; i < 2; i++) faces.push(rings[i][j], rings[i + 1][j], rings[i + 1][next], rings[i][j], rings[i + 1][next], rings[i][next]);
+    }
+  };
+  const vec = (p) => new THREE.Vector3(p[0], p[1], p[2]);
+  fan(places.volcano, L.lake.map(vec), 0);
+  for (const river of L.rivers) {
+    const path = river.map((station) => ({ dir: vec(station.p), r: station.r })), pool = path.pop(), rows = [];
+    path.forEach((station, i) => {
+      const side = tmpB.copy(path[Math.min(path.length - 1, i + 1)].dir).sub(path[Math.max(0, i - 1)].dir).cross(station.dir).normalize(), altitude = level(station.dir) + 0.03;
+      rows.push([[-station.r - LAVA_SKIRT, 1], [-station.r * 0.8, 0.5], [0, 0], [station.r * 0.8, 0.5], [station.r + LAVA_SKIRT, 1]].map(([off, edge]) => put(tmpA.copy(station.dir).addScaledVector(side, off / R).normalize(), altitude, edge)));
+    });
+    for (let i = 0; i < rows.length - 1; i++) for (let j = 0; j < 4; j++) faces.push(rows[i][j], rows[i + 1][j], rows[i + 1][j + 1], rows[i][j], rows[i + 1][j + 1], rows[i][j + 1]);
+    const u = anyTangent(pool.dir, new THREE.Vector3()), v = new THREE.Vector3().crossVectors(pool.dir, u);
+    fan(pool.dir, Array.from({ length: 24 }, (_, i) => new THREE.Vector3().copy(pool.dir).addScaledVector(u, (Math.cos(i * Math.PI / 12) * pool.r) / R).addScaledVector(v, (Math.sin(i * Math.PI / 12) * pool.r) / R).normalize()), 0.015);
+    places.vents.push(pool.dir, ...path.filter((_, i) => i % 4 === 2).map((station) => station.dir));
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(spots, 3));
+  geo.setAttribute('edge', new THREE.Float32BufferAttribute(edges, 1));
+  geo.setIndex(faces);
+  scene.add(new THREE.Mesh(geo, lavaMaterial));
+}
 
 function buildPlaces() {
   const geos = placeGeos = buildPlaceGeometries(), L = world.landmarks, vec = (p) => new THREE.Vector3(p[0], p[1], p[2]);
@@ -658,8 +728,8 @@ function buildPlaces() {
   });
   scene.add(rocks);
   capMesh(places.springs, 8.6, R + 0.09, new THREE.MeshBasicMaterial({ color: '#5ff2d6', transparent: true, opacity: 0.86, depthWrite: false }));
-  places.lava = capMesh(places.volcano, PLACES.volcano.radius - PLACES.volcano.slope + 0.3, R + PLACES.volcano.floor - PLACES.volcano.lava, new THREE.MeshBasicMaterial({ color: LAVA_HOT }));
-  places.vents = L.lava.map((pool) => vec(pool.p));
+  places.vents.push(places.volcano);
+  buildLava(L);
   for (const p of L.holes) {
     const dir = vec(p);
     places.holes.push(dir);
@@ -814,7 +884,7 @@ function eruptGeyser(g, now) {
 
 function updatePlaces(now) {
   const t = now / 1000;
-  swirlMaterial.uniforms.uTime.value = t;
+  swirlMaterial.uniforms.uTime.value = lavaMaterial.uniforms.uTime.value = t;
   const recharge = me.playing ? Math.max(0, me.warpAt - now) / (PLACES.hole.cooldown * 1000) : 0;
   rechargeMaterial.uniforms.uDone.value = 1 - recharge;
   for (const ring of places.holeRings) ring.visible = recharge > 0;
@@ -848,9 +918,9 @@ function updatePlaces(now) {
   burst(tmpB.copy(tmpA).multiplyScalar(R + 0.3), tmpA, '#e8fffb', 1, 1.6);
   const hole = places.holes[Math.floor(Math.random() * 2)];
   burst(tmpB.copy(hole).multiplyScalar(R + world.height(hole.x, hole.y, hole.z) + 1.5), hole, Math.random() < 0.5 ? '#a26bff' : '#5ff2ff', 2, 3.5, 0.8);
-  places.lava.material.color.lerpColors(LAVA_COOL, LAVA_HOT, 0.5 + 0.5 * Math.sin(t * 1.7));
   const vent = places.vents[Math.floor(Math.random() * places.vents.length)];
-  burst(tmpB.copy(vent).multiplyScalar(R + PLACES.volcano.floor - PLACES.volcano.lava + 0.2), vent, Math.random() < 0.6 ? '#ff7a2e' : '#57505c', 2, 5, 1.2);
+  burst(tmpB.copy(vent).multiplyScalar(R + ground(vent) + PLACES.volcano.dig), vent, '#ff7a2e', 2, 4, 1);
+  burst(tmpB.copy(places.volcano).multiplyScalar(R + PLACES.volcano.floor + 1 + Math.random() * 3), places.volcano, Math.random() < 0.5 ? '#3d3742' : '#57505c', 3, 7, 3.2);
 }
 
 const P_MAX = 420;
