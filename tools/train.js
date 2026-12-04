@@ -20,6 +20,7 @@ const num = (name, fallback) => Number(arg(name, fallback));
 const fixed = (x, n = 3) => Number(x.toFixed(n));
 const sum = (list, read = (x) => x) => list.reduce((total, x) => total + read(x), 0);
 const STALL_MINUTES = num('stall-minutes', 10);
+const GYM_FLAGS = ['focus', 'golems'].flatMap((name) => (arg(name) ? [`--${name}`, arg(name)] : []));
 
 function frames(stream, onFrame) {
   let buf = Buffer.alloc(0);
@@ -44,7 +45,7 @@ async function runPool() {
   const n = num('workers'), duels = Math.round(n * num('duel-share', 0.35)), base = num('seed', 1000);
   const workers = Array.from({ length: n }, (_, i) => {
     const kind = i < duels ? 'duel' : 'ffa';
-    const worker = fork(SERVER, ['--worker', '--kind', kind, '--seed', String(base + i)], { serialization: 'advanced', stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
+    const worker = fork(SERVER, ['--worker', '--kind', kind, '--seed', String(base + i), ...GYM_FLAGS], { serialization: 'advanced', stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
     worker.on('message', (msg) => worker.resolve(msg));
     worker.on('exit', (code) => {
       console.error(`worker ${i} (${kind}) exited ${code}`);
@@ -83,7 +84,7 @@ async function runPool() {
 function openPools() {
   const specs = arg('pools', `local:${Math.max(1, Math.floor(os.availableParallelism() * 0.75))}`).split(',');
   return Promise.all(specs.map((spec, k) => new Promise((resolve) => {
-    const [host, count] = spec.split(':'), flags = `pool --workers ${count} --seed ${1000 * (k + 1)} --duel-share ${arg('duel-share', 0.35)}`;
+    const [host, count] = spec.split(':'), flags = ['pool', '--workers', count, '--seed', 1000 * (k + 1), '--duel-share', arg('duel-share', 0.35), ...GYM_FLAGS].join(' ');
     const child = host === 'local'
       ? spawn(process.execPath, [SELF, ...flags.split(' ')], { stdio: ['pipe', 'pipe', 'inherit'] })
       : spawn('ssh', ['-o', 'BatchMode=yes', '-o', 'ServerAliveInterval=30', host, `cd ${arg('remote-dir', '~/packages/moonlet-train')} && exec nice -n 5 node tools/train.js ${flags}`], { stdio: ['pipe', 'pipe', 'inherit'] });
@@ -331,8 +332,8 @@ else if (MODE === 'tiers') await tiers();
 else if (MODE === 'run') await train();
 else if (MODE === 'eval') await evaluate();
 else {
-  console.log('usage: node tools/train.js run --base brain.json [--from brain.json] [--dir tools/brains] [--pools local:48,host:48] [--iters n] [--samples 3000]');
-  console.log('       node tools/train.js eval --a brain.json --b other.json [--pools ...] [--games 12] [--minutes 8] [--sharp 1] [--aim 3] [--dodge 0.3] [--react 0.2] [--sharp-b 1] [--aim-b 3] [--dodge-b 0.3] [--react-b 0.2]');
+  console.log('usage: node tools/train.js run --base brain.json [--from brain.json] [--dir tools/brains] [--pools local:48,host:48] [--iters n] [--samples 3000] [--focus class,class] [--golems n]');
+  console.log('       node tools/train.js eval --a brain.json --b other.json [--pools ...] [--games 12] [--minutes 8] [--sharp 1] [--aim 3] [--dodge 0.3] [--react 0.2] [--sharp-b 1] [--aim-b 3] [--dodge-b 0.3] [--react-b 0.2] [--focus class,class]');
   console.log('       node tools/train.js tiers --tiers name:aim:dodge:react:sharp:brain.json,... --mix name,name,... [--base name --games 12] [--minutes 8]');
   process.exit(1);
 }

@@ -4052,10 +4052,19 @@ const GYM = {
   duelGaps: [0, 0, 0, 0, -3, 3, -6, 6],
   duelFoes: ['base', 'learn', 'learn', 'past'],
   evalLevels: [6, 14, 24],
+  focusShare: 0.5,
 };
 const gym = { kind: null, endAt: 0, pair: null, gamma: 0.995, brains: null };
 const randomSkill = () => ({ aim: 2 + Math.random() * 7, dodge: 0.1 + Math.random() * 0.8, react: BOT_THINK_S + Math.random() * 0.2 });
 const classesAt = (level) => CLASS_KEYS.filter((id) => CLASSES[id].tier === EVOLVE_LEVELS.filter((gate) => level >= gate).length);
+const FOCUS = (option('focus') ?? '').split(',').filter(Boolean);
+for (const id of FOCUS) if (!Object.hasOwn(CLASSES, id)) throw new Error(`unknown class ${id}`);
+const FOCUS_LEVELS = GYM.duelLevels.filter((level) => classesAt(level).some((id) => FOCUS.includes(id)));
+const gymFocused = () => FOCUS.length > 0 && Math.random() < GYM.focusShare;
+const gymClass = (level, focused) => {
+  const all = classesAt(level), mine = focused ? all.filter((id) => FOCUS.includes(id)) : [];
+  return pickOne(mine.length ? mine : all);
+};
 
 function gymTruncate() {
   for (const bot of players.values()) {
@@ -4077,7 +4086,7 @@ function gymFfa() {
   for (const role of shuffled(GYM.ffaRoles)) {
     const bot = addBot(clock.ms, gym.brains[role], randomSkill()), level = pickOne(GYM.headStarts);
     if (level === 1) continue;
-    outfit(bot, pickOne(classesAt(level)), level);
+    outfit(bot, gymClass(level, role === 'learn' && gymFocused()), level);
     bot.score = xpTotal(level);
   }
   gym.endAt = clock.ms + GYM.ffaSeconds * 1000;
@@ -4086,9 +4095,9 @@ function gymFfa() {
 function gymDuel() {
   arena.world = false;
   resetArena();
-  const level = pickOne(GYM.duelLevels), other = Math.max(1, Math.min(LEVEL_CAP, level + pickOne(GYM.duelGaps)));
+  const focused = gymFocused(), level = pickOne(focused ? FOCUS_LEVELS : GYM.duelLevels), other = Math.max(1, Math.min(LEVEL_CAP, level + pickOne(GYM.duelGaps)));
   const [here, there] = duelSpots();
-  const a = duelist({ cls: pickOne(classesAt(level)), level, brain: gym.brains.learn, skill: randomSkill() }, here);
+  const a = duelist({ cls: gymClass(level, focused), level, brain: gym.brains.learn, skill: randomSkill() }, here);
   const b = duelist({ cls: pickOne(classesAt(other)), level: other, brain: gym.brains[pickOne(GYM.duelFoes)], skill: randomSkill() }, there);
   gym.pair = [a, b];
   gym.endAt = clock.ms + DUEL_LIMIT_S * 1000;
@@ -4166,10 +4175,11 @@ function gymEval({ brains, kind, games, minutes, sides = [0, 1], sharps = [1, 1]
   const brain = (at, sharp) => ({ net: nets[at], record: false, sharp });
   gym.kind = null;
   if (kind === 'duel') {
-    const rows = GYM.evalLevels.map((level) => ({ level, wins: 0, losses: 0, draws: 0, seconds: 0 })), classes = {};
+    const levels = FOCUS.length ? GYM.evalLevels.filter((level) => classesAt(level).some((id) => FOCUS.includes(id))) : GYM.evalLevels;
+    const rows = levels.map((level) => ({ level, wins: 0, losses: 0, draws: 0, seconds: 0 })), classes = {};
     arena.world = false;
     for (let game = 0; game < games; game++) {
-      const row = rows[game % rows.length], cls = pickOne(classesAt(row.level)), swap = game % 2;
+      const row = rows[game % rows.length], cls = gymClass(row.level, FOCUS.length > 0), swap = game % 2;
       const spec = (k) => ({ cls, level: row.level, brain: brain(sides[k], sharps[k]), skill: skills[k] });
       const { winner, seconds } = playDuel(spec(swap), spec(1 - swap)), tally = (classes[cls] ??= { wins: 0, losses: 0, draws: 0 });
       const key = winner === null ? 'draws' : winner === swap ? 'wins' : 'losses';
@@ -4196,6 +4206,7 @@ function gymEval({ brains, kind, games, minutes, sides = [0, 1], sharps = [1, 1]
 
 function runWorker() {
   const kind = option('kind');
+  if (option('golems')) CRITTERS.golem.count = Number(option('golems'));
   process.on('message', (msg) => {
     if (msg.t === 'rollout') process.send(gymRollout(msg, kind));
     else if (msg.t === 'grad') process.send(gymGrad(msg));
