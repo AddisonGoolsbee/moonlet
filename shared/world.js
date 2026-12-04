@@ -99,7 +99,7 @@ export const CRITTERS = {
   blob: { hp: 68, speed: 4.4, radius: 0.8, height: 1.0, touch: 8, xp: 12, sense: 13, count: 24 },
   hopper: { hp: 30, speed: 7, radius: 0.6, height: 1.0, touch: 0, xp: 16, sense: 10, count: 14 },
   spitter: { hp: 82, speed: 2.6, radius: 0.8, height: 1.4, touch: 0, xp: 24, sense: 20, count: 12, shoot: { every: 1.6, damage: 24, speed: 13, range: 17, radius: 0.45, burst: 1 } },
-  golem: { hp: 780, speed: 3.4, radius: 1.7, height: 2.9, touch: 60, xp: 220, sense: 18, count: 6 },
+  golem: { hp: 480, speed: 3.4, radius: 1.7, height: 2.9, touch: 60, xp: 220, sense: 18, count: 6, shoot: { every: 2.4, damage: 40, speed: 16, range: 20, radius: 0.85, burst: 1 } },
   sentinel: { hp: 1050, speed: 0, radius: 1.5, height: 3.3, touch: 0, xp: 300, sense: 26, count: 0, respawn: 90, shoot: { every: 1.3, damage: 25, speed: 22, range: 28, radius: 0.5, burst: 3 } },
   golden: { hp: 120, speed: 10, radius: 0.6, height: 1.1, touch: 0, xp: 400, sense: 18, count: 0 },
   shard: { hp: 60, speed: 0, radius: 0.9, height: 1.6, touch: 0, xp: 150, sense: 0, count: 0 },
@@ -162,14 +162,14 @@ export const EVENTS = {
   flood: { duration: 35, rise: 1.4, swell: 5 },
   rush: { duration: 25 },
   erupt: { duration: 22, every: 0.14, warn: 1.2, radius: 4, damage: 90, aimed: 0.75 },
-  ship: { wait: 360, board: 3, fuel: 35, strikeRate: 2.5, strikeRange: 16, strikeDelay: 1.1, strikeSplash: 3.5, strikeDamage: 70, crashRadius: 9, crashDamage: 220, altitude: 16, speed: 1.8 },
+  ship: { wait: 360, board: 3, fuel: 35, strikeRate: 2.5, strikeRange: 16, strikeDelay: 1.1, strikeSplash: 3.5, strikeDamage: 70, crashRadius: 9, crashDamage: 220, altitude: 16, speed: 1.8, ring: { count: 8, range: 9, cooldown: 7 } },
 };
 
 export const SHOT_KIND = { normal: 0, shell: 1, boss: 2, critter: 3, boulder: 4, ember: 5 };
 
 export const BASE_STATS = {
   damage: 22, fireRate: 2.4, shotSpeed: 28, range: 23, shotRadius: 0.38, pierce: 0, barrels: 1, rear: 0, split: 0, blast: 0,
-  maxHp: 200, regenDelay: 20, regenRate: 0.15, moveSpeed: 7.5, jump: 16.7, view: 1,
+  maxHp: 200, regenDelay: 15, regenRate: 0.15, moveSpeed: 7.5, jump: 16.7, view: 1,
   stomp: 0, stompBoost: 1, fragile: 1, pound: 0, execute: 0, adrenaline: 0, lifesteal: 0, xpGain: 1, resist: 0, crit: 0, keep: 0, overcharge: 0,
   reflect: 0, prism: 0, stasis: 0, charge: 0, burn: 0, slow: 0, knock: 0,
   spread: 0, ring: 0, ramp: 0, fireSlow: 1, dash: 0, drones: 0, raise: 0, goo: 0, turrets: 0, lob: 0, splash: 0, lap: 0, grapple: 0, boulder: 0,
@@ -192,7 +192,7 @@ export const CLASSES = {
   gardener: { name: 'Gardener', tier: 2, from: 'keeper', desc: 'Right mouse or Shift: plant a turret sprout, up to 3.', mods: { maxHp: 0.973, damage: 0.811, drones: 4, turrets: 3 } },
   mirror: { name: 'Mirror', tier: 1, from: 'sprout', desc: 'Right mouse or Shift: a shield that bounces shots straight back for 2 seconds.', mods: { damage: 0.958, reflect: 2.13, maxHp: 1.03 } },
   prism: { name: 'Prism', tier: 2, from: 'mirror', desc: 'Every shot your shield bounces splits into three.', mods: { damage: 1.13, reflect: 2.11, prism: 1, maxHp: 1.11 } },
-  stasis: { name: 'Stasis', tier: 2, from: 'mirror', desc: 'Right mouse or Shift: freeze time around you for 3.5 seconds. Enemy shots and enemies inside crawl.', mods: { damage: 1.07, maxHp: 1.35, stasis: 7.52 } },
+  stasis: { name: 'Stasis', tier: 2, from: 'mirror', desc: 'Right mouse or Shift: freeze time around you for 3.5 seconds and raise a shield that bounces shots back for 2 seconds. Enemy shots and enemies inside crawl.', mods: { damage: 1.07, maxHp: 1.35, stasis: 7.52, reflect: 2.1 } },
   lobber: { name: 'Lobber', tier: 1, from: 'sprout', desc: 'Lobs heavy shells over everything. Tilt the camera to choose where they burst.', mods: { maxHp: 0.987, damage: 1.39, fireRate: 0.332, range: 0.9, lob: 1, splash: 2.59 } },
   gloop: { name: 'Gloop', tier: 2, from: 'lobber', desc: 'Lobs goo bombs that leave a sticky puddle for 3 seconds. Enemies in it are slowed and take damage.', mods: { damage: 0.85, fireRate: 0.464, range: 0.95, lob: 1, splash: 3, goo: 1 } },
   bertha: { name: 'Bertha', tier: 2, from: 'lobber', desc: 'One enormous rolling boulder that flattens everything in its path.', mods: { maxHp: 1.3, damage: 3.45, fireRate: 0.296, shotRadius: 4, shotSpeed: 0.602, range: 1.2, pierce: 99, boulder: 1 } },
@@ -214,7 +214,7 @@ export const CARDS = [
   { id: 'sling', name: 'Slingshot', rarity: 0, max: 4, base: 0.12, step: 0.02, text: (v) => `+${pct(v)} shot speed`, apply: (s, v) => { s.shotSpeed *= 1 + v; } },
   { id: 'reach', name: 'Long Reach', rarity: 0, max: 4, base: 0.12, step: 0.02, text: (v) => `+${pct(v)} range`, apply: (s, v) => { s.range *= 1 + v; } },
   { id: 'spring', name: 'Spring Heels', rarity: 0, max: 3, base: 0.15, step: 0.03, text: (v) => `Jump ${pct(v)} higher`, apply: (s, v) => { s.jump *= 1 + v; } },
-  { id: 'wind', name: 'Second Wind', rarity: 0, max: 4, base: 3, step: 1 / 3, text: (v) => `Healing starts ${v.toFixed(1)} s sooner`, apply: (s, v) => { s.regenDelay -= v; } },
+  { id: 'wind', name: 'Second Wind', rarity: 0, max: 4, base: 2.25, step: 0.25, text: (v) => `Healing starts ${v.toFixed(1)} s sooner`, apply: (s, v) => { s.regenDelay -= v; } },
   { id: 'big', name: 'Big Shot', rarity: 1, max: 2, base: 0.3, step: 0.1, text: (v) => `Shots ${pct(v)} bigger`, apply: (s, v) => { s.shotRadius *= 1 + v; } },
   { id: 'twin', name: 'Twin Barrels', rarity: 2, max: 1, base: 0, step: 0, text: () => 'Fire 2 shots side by side, each 40% weaker', apply: (s) => { s.barrels += 1; s.damage *= 0.6; } },
   { id: 'rear', name: 'Rear Guard', rarity: 2, max: 1, base: 0, step: 0, text: () => 'Also fire a shot backward', apply: (s) => { s.rear = 1; } },
@@ -232,6 +232,7 @@ export const CARDS = [
   { id: 'glass', name: 'Glass Cannon', rarity: 2, max: 1, base: 0, step: 0, text: () => 'Deal 30% more damage, but take 30% more', apply: (s) => { s.damage *= 1.3; s.stompBoost *= 1.3; s.fragile *= 1.3; } },
   { id: 'adrenaline', name: 'Adrenaline', rarity: 2, max: 1, base: 0, step: 0, text: () => 'Under 30% health you run 20% faster', apply: (s) => { s.adrenaline = 1; } },
 ];
+const REGEN_FLOOR = 7.5;
 export const CARD_BY_ID = Object.fromEntries(CARDS.map((c) => [c.id, c]));
 const cardValue = (card, copy) => card.base - card.step * (copy - 1);
 export const cardText = (id, owned) => CARD_BY_ID[id].text(cardValue(CARD_BY_ID[id], owned + 1));
@@ -245,7 +246,7 @@ export function deriveStats(classId, cardIds) {
     CARD_BY_ID[id].apply(s, cardValue(CARD_BY_ID[id], copies[id]));
   }
   s.maxHp = Math.round(s.maxHp);
-  s.regenDelay = Math.max(3, s.regenDelay);
+  s.regenDelay = Math.max(REGEN_FLOOR, s.regenDelay);
   return s;
 }
 

@@ -454,8 +454,9 @@ export const hud = {
 
   knockout(text, points) {
     while (knockouts.children.length > 2) knockouts.firstChild.remove();
-    const node = el('div', 'knockout');
-    node.append(el('span', 'knockout__text', text), el('b', 'knockout__points', points));
+    const node = el('div', points === undefined ? 'knockout knockout--other' : 'knockout');
+    node.append(el('span', 'knockout__text', text));
+    if (points !== undefined) node.append(el('b', 'knockout__points', points));
     selfRemoving(node, knockouts);
   },
 

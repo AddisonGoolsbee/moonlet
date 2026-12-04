@@ -1634,6 +1634,15 @@ body:not(.is-playing) .pointer {
   animation: knockout 2s both;
 }
 
+.knockout--other {
+  padding: 3px 12px 4px;
+  border-width: 2px;
+  border-radius: 10px;
+  box-shadow: 0 0 0 2px var(--paper), 2px 3px 0 2px var(--ink);
+  font-size: 13px;
+  rotate: 0deg;
+}
+
 .knockout__points {
   margin: -9px -14px -9px 0;
   padding: 2px 11px 4px;

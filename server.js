@@ -732,7 +732,7 @@ const rockView = ({ id, p, at, kind }) => ({ id, p: p.map(r4), at, big: kind ===
 function roster() {
   return [...players.values()].map((pl) => {
     const { id, name, hue, level, score, maxHp, cls, stars } = pl;
-    return { id, name, hue, level, score, maxHp, cls, size: r3(sizeFor(pl)), stars };
+    return { id, name, hue, level, score, maxHp, cls, size: r3(sizeFor(pl)), stars, dead: pl.dead ? 1 : undefined };
   });
 }
 
@@ -779,7 +779,7 @@ function flushMe(now) {
 
 const swimming = (pl) => wetAt(pl.p);
 const isGiant = (pl) => timed !== null && timed.k === 'giant' && timed.target === pl.id;
-const paceSize = (pl) => sizeOf(pl.level) * (pl.id === reign.id ? 1 + REIGN.giant * reign.stage : 1);
+const paceSize = (pl) => sizeOf(pl.level);
 const sizeFor = (pl) => sizeOf(pl.level) * (pl.id === reign.id ? 1 + REIGN.giant * reign.stage : 1) * (isGiant(pl) ? EVENTS.giant.scale : 1);
 const marked = (pl) => timed !== null && (timed.k === 'giant' || timed.k === 'potato') && timed.target === pl.id;
 const canAscend = (pl) => !moonFreeAt && pl.id === reign.id && reign.stage >= REIGN.stages && !pl.piloting && !pl.dead && !marked(pl) && !(boss && boss.pilot);
@@ -1124,6 +1124,7 @@ function kill(victim, source, now) {
 function respawn(pl, now) {
   place(pl, now);
   pl.meDirty = true;
+  rosterDirty = true;
   broadcast({ t: 'spawn', id: pl.id, p: pl.p.map(r4) });
 }
 
@@ -1210,12 +1211,17 @@ function trimOwned(pl, type, max) {
 function act(pl, now, at) {
   const { stats } = pl;
   if (pl.piloting === 'moon') return moonStorm(pl, now);
+  if (pl.piloting === 'ship') return shipRing(pl, now);
   if (pl.dead || pl.piloting || inSprings(pl.p) || (swimming(pl) && !stats.grapple) || now < pl.actAt) return;
   let cd = 0;
   if (stats.dash > 0) {
     pl.dashUntil = now + ABILITY.dash.time * 1000;
     pl.dashing = true;
     cd = ABILITY.dash.cooldown;
+  } else if (stats.stasis > 0) {
+    pl.stasisUntil = now + ABILITY.stasis.seconds * 1000;
+    pl.shieldUntil = now + stats.reflect * 1000;
+    cd = ABILITY.stasis.cooldown;
   } else if (stats.reflect > 0) {
     pl.shieldUntil = now + stats.reflect * 1000;
     cd = ABILITY.reflect.cooldown;
@@ -1228,9 +1234,6 @@ function act(pl, now, at) {
     if (pl.diveUntil) surface(pl, now, false);
     broadcast({ t: 'zip', id: pl.id, to: to.map(r4), ms: ABILITY.grapple.time * 1000 });
     cd = ABILITY.grapple.cooldown;
-  } else if (stats.stasis > 0) {
-    pl.stasisUntil = now + ABILITY.stasis.seconds * 1000;
-    cd = ABILITY.stasis.cooldown;
   } else if (stats.turrets > 0) {
     spawnCritter('turret', pl.p.slice(), { owner: pl.id, life: ABILITY.turret.life });
     trimOwned(pl, 'turret', stats.turrets);
@@ -1321,6 +1324,21 @@ function launch(origin, dir, lead, spec) {
   return addShot({ ...spec, p0: advance(origin, dir, lead / R), d: carry(origin, dir, lead / R) });
 }
 
+function shipRing(pl, now) {
+  const cfg = EVENTS.ship;
+  if (now < pl.actAt) return;
+  pl.actAt = now + cfg.ring.cooldown * 1000;
+  const made = [];
+  for (let i = 0; i < cfg.ring.count && shots.size < MAX_SHOTS; i++) {
+    made.push(addShot({
+      owner: pl.id, p0: pl.p, d: rotate(pl.p, pl.f, (2 * Math.PI * i) / cfg.ring.count), sp: r2(cfg.ring.range / cfg.strikeDelay), rg: cfg.ring.range,
+      r: r3(pl.stats.shotRadius), t0: now, kind: SHOT_KIND.shell, flags: 1, damage: cfg.strikeDamage, pierce: 0, splash: cfg.strikeSplash,
+    }));
+  }
+  broadcast({ t: 'sh', s: made.map(shotView) });
+  if (pl.conn) send(pl.conn, { t: 'act', cd: cfg.ring.cooldown });
+}
+
 function strikeFromOrbit(pl, aim, now) {
   const cfg = EVENTS.ship;
   if (now < pl.fireAt - FIRE_SLACK_MS) return;
@@ -1397,7 +1415,8 @@ function burst(shot, target, origin, travelled) {
     child.seen = [target];
     made.push(child);
   }
-  broadcast({ t: 'sh', s: made.map(shotView), from: shot.id });
+  const skip = players.get(target.id) === target ? ['p', target.id] : critters.get(target.id) === target ? ['c', target.id] : nodes[target.id] === target ? ['n', target.id] : undefined;
+  broadcast({ t: 'sh', s: made.map(shotView), from: shot.id, skip });
 }
 
 function shove(target, push, n) {
@@ -2530,6 +2549,7 @@ function boardShip(now) {
     ship.fuel = EVENTS.ship.fuel;
     pl.piloting = 'ship';
     pl.fireAt = 0;
+    pl.actAt = 0;
     broadcast({ t: 'ev', k: 'shipfly', name: pl.name, dur: EVENTS.ship.fuel });
     return;
   }

@@ -517,6 +517,8 @@ function setNodeHp(v, hp, by, lucky) {
     if (by === me.id) {
       v.mineUntil = performance.now() + 4000;
       sfx.hitNode(v.node.type);
+    } else {
+      play(HIT[v.node.type] || 'hitRock', nearness(v.dir) * 0.35);
     }
     hurtNodes.add(v);
   }
@@ -905,7 +907,7 @@ function applyRoster(list) {
       burst(tmpA.copy(a.av.group.position).addScaledVector(a.p, 1.5), a.p, '#ffffff', 24, 7);
     }
   }
-  hud.setLeaderboard(rows.map((r) => ({ id: r.id, name: r.name, level: r.level, score: r.score, cls: CLASSES[r.cls].name, stars: r.stars || 0 })), me.id);
+  hud.setLeaderboard(rows.filter((r) => !r.dead).map((r) => ({ id: r.id, name: r.name, level: r.level, score: r.score, cls: CLASSES[r.cls].name, stars: r.stars || 0 })), me.id);
   if (!me.playing) hud.setStatus(list.length === 1 ? '1 explorer on the planet' : `${list.length} explorers on the planet`);
 }
 
@@ -1161,7 +1163,9 @@ function shotImpact(s, dist, big) {
     burst(tmpA, up, '#ffffff', 8, 5, 1.2);
     play(s.strike ? 'strike' : 'meteorImpact', nearness(up) * 0.6);
   } else {
-    burst(tmpA, up, s.color, big ? 7 : 4, 4);
+    flashEffect(tmpA, s.r * 0.6, s.r * 2.4 + 0.7, 0.18, s.color);
+    flashEffect(tmpA, s.r * 0.3, s.r * 1.3 + 0.35, 0.1, '#ffffff');
+    burst(tmpA, up, s.color, big ? 6 : 4, 7, 1.4);
   }
   if (boss.state === 2 && up.distanceTo(boss.dir) * R < EVENTS.moon.radius + 2) moon.flash();
 }
@@ -1356,6 +1360,8 @@ function buildCritters() {
   }
 }
 
+const STONE_CRITTERS = new Set(['golem', 'sentinel', 'warden', 'shard', 'turret']);
+
 function applyCritters(rows) {
   const seen = new Set();
   for (const r of rows) {
@@ -1365,13 +1371,21 @@ function applyCritters(rows) {
       c = { id: r[0], key: CRITTER_KEYS[r[1]], p: new THREE.Vector3(r[2], r[3], r[4]), f: new THREE.Vector3(r[5], r[6], r[7]), tp: new THREE.Vector3(), tf: new THREE.Vector3(), hp: r[8], owner: r[9], flash: 0, t: Math.random() * 10, grow: 0, dying: 0, spit: 0, warnAt: 0, warnMs: 0 };
       critters.set(c.id, c);
     }
+    const at = performance.now();
+    if (c.tpAt) c.speed = (c.tp.distanceTo(tmpA.set(r[2], r[3], r[4])) * R * 1000) / Math.max(1, at - c.tpAt);
+    c.tpAt = at;
     c.tp.set(r[2], r[3], r[4]);
     c.tf.set(r[5], r[6], r[7]);
-    if (r[8] < c.hp) c.flash = 1;
+    if (r[8] < c.hp) {
+      c.flash = 1;
+      play(STONE_CRITTERS.has(c.key) ? 'hitRock' : 'hitFlesh', nearness(c.p) * 0.45);
+    }
     c.hp = r[8];
   }
   for (const [id, c] of critters) if (!seen.has(id) && !c.dying) critters.delete(id);
 }
+
+const CHARGER_DASH = CRITTERS.charger.charge.speed * 0.6, DASH_LEAD_S = 0.3;
 
 function updateCritters(dt) {
   const counts = {};
@@ -1387,6 +1401,11 @@ function updateCritters(dt) {
         critters.delete(c.id);
         continue;
       }
+    } else if (c.key === 'charger' && c.speed > CHARGER_DASH) {
+      const lead = (Math.min(DASH_LEAD_S, (performance.now() - c.tpAt + rtt / 2) / 1000) * c.speed) / R;
+      c.f.copy(c.tf);
+      tangentize(c.f, c.tp);
+      c.p.copy(c.tp).multiplyScalar(Math.cos(lead)).addScaledVector(c.f, Math.sin(lead)).normalize();
     } else {
       c.p.lerp(c.tp, k).normalize();
       c.f.lerp(c.tf, k);
@@ -1780,7 +1799,7 @@ function tourCamera(dt) {
   tour.aim.copy(tour.view).multiplyScalar(Math.cos(tour.yaw)).addScaledVector(tmpD, Math.sin(tour.yaw));
   tour.cam.copy(tour.mesh.position).addScaledVector(tour.aim, -Math.cos(tour.pitch) * tour.dist).addScaledVector(tour.p, Math.sin(tour.pitch) * tour.dist);
   tmpA.copy(tour.p).addScaledVector(tour.aim, TOUR.reach / R).normalize();
-  tour.look.copy(tmpA).multiplyScalar(R + ground(tmpA));
+  tour.look.copy(tmpA).multiplyScalar(R);
   camera.position.lerpVectors(tour.from, tour.cam, ease);
   camera.up.lerpVectors(Y_AXIS, tour.p, ease).normalize();
   camera.lookAt(tmpA.copy(tour.look).multiplyScalar(ease));
@@ -2160,10 +2179,12 @@ const handlers = {
     if (volley) rtt += (performance.now() - volley.at - rtt) * 0.2;
     for (const v of volleys.splice(0, at + 1)) for (const id of v.ids) shots.delete(id);
     const now = serverNow();
+    const skipped = m.skip && (m.skip[0] === 'p' ? avatars.get(m.skip[1]) : m.skip[0] === 'c' ? critters.get(m.skip[1]) : nodeViews[m.skip[1]]);
     m.s.forEach((r, k) => {
       const shift = volley ? volley.t0 - r[11] : bounced ? shifts.get(m.from) || 0 : 0, g = ghosts[k];
       r[11] += shift;
       const s = addShot(r, Boolean(volley));
+      if (skipped) s.skip.add(skipped);
       s.shift = shift;
       if (shift) shifts.set(s.id, shift);
       if (shifts.size > 512) shifts.delete(shifts.keys().next().value);
@@ -2225,6 +2246,8 @@ const handlers = {
       const [x, y] = screenPoint(tmpA.copy(a.av.group.position).addScaledVector(a.p, 2.6 * a.size));
       if (tmpB.z < 1) hud.floater(String(m.n), x + (Math.random() - 0.5) * 24, y, m.c ? 'crit' : 'hit');
       play(m.c ? 'crit' : 'hitmarker');
+    } else if (a) {
+      play('hitFlesh', nearness(a.p) * 0.45);
     }
   },
   xp(m) {
@@ -2254,6 +2277,7 @@ const handlers = {
       a.av.flash();
     }
     if (info) hud.killFeed(m.by === m.id ? `${info.name} was caught by their own shot` : `${m.byName} knocked out ${info.name}`);
+    if (info && m.id !== me.id && m.by !== me.id) hud.knockout(m.by === m.id ? `${info.name} knocked themselves out` : `${m.byName} knocked out ${info.name}`);
     if (m.id === me.id) {
       me.dead = true;
       resetMotion();
@@ -2977,6 +3001,12 @@ function ability(now) {
     play('blobSquish');
     return;
   }
+  if (me.pilot) {
+    send({ t: 'act' });
+    me.abilityAt = now + EVENTS.ship.ring.cooldown * 1000;
+    play('strike');
+    return;
+  }
   if (!(me.stats.dash || me.stats.turrets || me.stats.reflect || me.stats.grapple || me.stats.stasis)) return;
   if (inPlace(places.springs, PLACES.springs.radius) || (me.swimming && !me.stats.grapple) || me.pilot) return;
   if (me.stats.grapple) {
@@ -2990,6 +3020,7 @@ function ability(now) {
   send({ t: 'act' });
   if (me.stats.stasis) {
     me.abilityAt = now + ABILITY.stasis.cooldown * 1000;
+    play('sentinelZap');
   } else if (me.stats.reflect) {
     me.abilityAt = now + ABILITY.reflect.cooldown * 1000;
     play('sentinelZap');
@@ -3096,7 +3127,7 @@ function updateMe(dt, now) {
     const slow = now < me.slowUntil ? 1 - me.slowBy : 1;
     const stride = (me.diving ? SWIM.diveSpeed : me.swimming ? SWIM.speed : 1) * (now - me.lastFire < 300 ? 1 - (1 - me.stats.fireSlow) * (me.stats.ramp ? me.heat : 1) : 1);
     const rush = (me.charge >= 1 ? 1 + ABILITY.charge.run : 1) * (adrenaline() ? ABILITY.adrenaline.run : 1);
-    const run = me.stats.moveSpeed * paceOf((avatars.get(me.id)?.size ?? 1) / (eventOn('giant') && giantMark.id === me.id ? EVENTS.giant.scale : 1)) * rush;
+    const run = me.stats.moveSpeed * paceOf(sizeOf(me.level)) * rush;
     if (me.zip) {
       zipStep(now);
     } else if (ix || iz) {
@@ -3170,7 +3201,7 @@ function updateMe(dt, now) {
         burst(tmpA.copy(mine.av.group.position).addScaledVector(me.p, 0.6), me.p, '#6dff9a', 5, 2.4, 0.8);
       }
     }
-    hud.setTag(moonPilot() ? `You are the Moon: click to bombard, Shift calls a meteor storm, survive for ${ASCEND.surviveStars} stars` : me.pilot ? 'Piloting: fire calls strikes' : avatars.get(me.id)?.prot ? 'Spawn shield' : soaking ? 'Hot springs: healing, no shooting' : me.diving ? 'Diving: nothing can hit you' : me.swimming ? 'Swimming: no shooting' : eventOn('gravity') ? 'Low gravity' : me.heat >= 1 ? 'Spun up: top fire rate, slow walk' : me.heat > 0 ? 'Spinning up' : me.auto ? 'Auto fire' : null);
+    hud.setTag(moonPilot() ? `You are the Moon: click to bombard, Shift calls a meteor storm, survive for ${ASCEND.surviveStars} stars` : me.pilot ? 'Piloting: fire calls strikes, Shift drops a ring of them' : avatars.get(me.id)?.prot ? 'Spawn shield' : soaking ? 'Hot springs: healing, no shooting' : me.diving ? 'Diving: nothing can hit you' : me.swimming ? 'Swimming: no shooting' : eventOn('gravity') ? 'Low gravity' : me.heat >= 1 ? 'Spun up: top fire rate, slow walk' : me.heat > 0 ? 'Spinning up' : me.auto ? 'Auto fire' : null);
     if (me.stats.ramp && held && now - me.lastFire < 500) me.heat = Math.min(1, me.heat + dt / ABILITY.ramp.time);
     else if (!held || now - me.lastFire > 600) me.heat = 0;
     const rate = (moonPilot() ? ASCEND.volley.rate : me.pilot ? EVENTS.ship.strikeRate : me.stats.fireRate * (me.stats.ramp ? 1 + (me.stats.ramp - 1) * me.heat : 1)) * 0.97;
@@ -3422,8 +3453,8 @@ function sendPosition(now, force) {
 }
 
 function abilityState(now) {
-  const label = moonPilot() ? 'Meteor storm' : me.stats.dash ? 'Dash' : me.stats.turrets ? 'Plant turret' : me.stats.reflect ? 'Shield' : me.stats.grapple ? 'Grapple' : me.stats.stasis ? 'Stasis' : null;
-  const span = (moonPilot() ? ASCEND.storm.every : me.stats.dash ? ABILITY.dash.cooldown : me.stats.reflect ? ABILITY.reflect.cooldown : me.stats.grapple ? ABILITY.grapple.cooldown : me.stats.stasis ? ABILITY.stasis.cooldown : ABILITY.turret.cooldown) * 1000;
+  const label = moonPilot() ? 'Meteor storm' : me.pilot ? 'Strike ring' : me.stats.dash ? 'Dash' : me.stats.turrets ? 'Plant turret' : me.stats.stasis ? 'Stasis' : me.stats.reflect ? 'Shield' : me.stats.grapple ? 'Grapple' : null;
+  const span = (moonPilot() ? ASCEND.storm.every : me.pilot ? EVENTS.ship.ring.cooldown : me.stats.dash ? ABILITY.dash.cooldown : me.stats.stasis ? ABILITY.stasis.cooldown : me.stats.reflect ? ABILITY.reflect.cooldown : me.stats.grapple ? ABILITY.grapple.cooldown : ABILITY.turret.cooldown) * 1000;
   return { label: me.playing && !me.dead ? label : null, ready: clamp(1 - (me.abilityAt - now) / span, 0, 1) };
 }
 
