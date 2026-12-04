@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import {
   R, LEVEL_CAP, makeWorld, NODE_TYPES, CRITTER_KEYS, EVENTS, SHOT_KIND, BASE_STATS, CARD_BY_ID, CLASSES, PLACES, ABILITY, GRAVITY, SHOT_ALT,
   DEATH_LEVEL_KEEP, RESPAWN_MS, AIR_DODGE, PLAYER_HEIGHT, PLAYER_RADIUS, SWIM, CRITTERS, LAUNCH_FADE, MAX_ELEVATION, PROTECT_MS, JUMP_COOLDOWN, REIGN, ASCEND, SHOT_CANCEL, sizeOf, paceOf, cardText, shotRange, shotAltitude, spreadOf, sunDirection, configureWorld,
-  JUMP_GRAVITY, FIRE_CEILING, NODE_PAD, WARP, MEND, arc, arcY, arcV, diveY,
+  JUMP_GRAVITY, FIRE_CEILING, NODE_PAD, WARP, MEND, arc, arcY, arcV, diveY, noSlows, slowShare, slowLeft, slowPace,
 } from '../shared/world.js';
 import { ROOM_CODE } from '../shared/rooms.js';
 import { toonMaterial, buildNodeGeometries, buildCritterGeometries, buildPlaceGeometries, Avatar, MoonBoss } from './models.js';
@@ -846,8 +846,7 @@ const me = {
   healing: false,
   ascend: false,
   charge: 0,
-  slowBy: 0,
-  slowUntil: 0,
+  slows: noSlows(),
   push: null,
   zip: null,
   landAt: 0,
@@ -2476,8 +2475,7 @@ const handlers = {
     play('splat', nearness(dir));
   },
   slow(m) {
-    me.slowBy = m.v;
-    me.slowUntil = performance.now() + m.ms;
+    me.slows[m.k] = performance.now() + m.ms;
   },
   sw(m) {
     const s = shots.get(m.id);
@@ -3090,7 +3088,7 @@ function updateZips(now) {
 }
 
 function resetMotion() {
-  Object.assign(me, { air: null, intent: 0, zip: null, push: null, charge: 0, pounding: false, diving: false, dashUntil: 0, slowUntil: 0, warp: 0, warpTo: null });
+  Object.assign(me, { air: null, intent: 0, zip: null, push: null, charge: 0, pounding: false, diving: false, dashUntil: 0, slows: noSlows(), warp: 0, warpTo: null });
   veil.style.opacity = '0';
   mouseFire = false;
 }
@@ -3227,7 +3225,7 @@ function updateMe(dt, now) {
     else if (me.y < 0) me.y = 0;
     const iz = dashing ? 1 : clamp((keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0) + touch.z, -1, 1);
     const ix = dashing ? 0 : clamp((keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0) + touch.x, -1, 1);
-    const slow = now < me.slowUntil ? 1 - me.slowBy : 1;
+    const slow = slowPace(me.slows, now);
     const stride = (me.diving ? SWIM.diveSpeed : me.swimming ? SWIM.speed : 1) * (now - me.lastFire < 300 ? 1 - (1 - me.stats.fireSlow) * (me.stats.ramp ? me.heat : 1) : 1);
     const rush = (me.charge >= 1 ? 1 + ABILITY.charge.run : 1) * (adrenaline() ? ABILITY.adrenaline.run : 1);
     const flowing = me.stats.momentum > 0 && (ix || iz) && !me.pilot && !me.zip;
@@ -3699,7 +3697,7 @@ function updateHud(now) {
   const wait = me.stats.regenDelay - (now - me.hurtAt) / 1000;
   const soaking = me.playing && inPlace(places.springs, PLACES.springs.radius);
   hud.setRegen(!me.playing || me.dead || me.hp >= me.maxHp ? null : me.healing || soaking ? 'heal' : 'wait', Math.max(0, wait));
-  hud.setSlowed(me.playing && !me.dead && now < me.slowUntil ? me.slowBy : 0, (me.slowUntil - now) / 1000);
+  hud.setSlowed(me.playing && !me.dead ? slowShare(me.slows, now) : 0, slowLeft(me.slows, now) / 1000);
   hud.setHealth(me.hp, me.maxHp);
   const names = {
     swarm: (n) => `Swarm hunting ${n}`, gravity: () => 'Low gravity', eclipse: () => 'Eclipse', bounty: (n) => `Bounty on ${n}`, ship: (n) => `${n} is flying the ship`,

@@ -139,6 +139,25 @@ export const ABILITY = {
   slow: { by: 0.3 },
 };
 
+const SLOW_FLOOR = 0.2;
+const SLOW_SHARE = { frost: () => ABILITY.slow.by, goo: () => ABILITY.goo.slow, stasis: () => 1 - ABILITY.stasis.slow };
+export const noSlows = () => ({ frost: 0, goo: 0, stasis: 0 });
+
+export function slowShare(slows, now) {
+  let share = 0;
+  for (const k in SLOW_SHARE) if (now < slows[k]) share = Math.max(share, SLOW_SHARE[k]());
+  return share;
+}
+
+export function slowLeft(slows, now) {
+  const share = slowShare(slows, now);
+  let left = 0;
+  for (const k in SLOW_SHARE) if (now < slows[k] && SLOW_SHARE[k]() === share) left = Math.max(left, slows[k] - now);
+  return left;
+}
+
+export const slowPace = (slows, now) => Math.max(SLOW_FLOOR, 1 - slowShare(slows, now));
+
 export const PLACES = {
   crown: { radius: 12, megas: 10, megaRing: 8, sentinelRing: 11 },
   volcano: { radius: 14, crater: 3.2, height: 9, lavaDps: 100, obsidian: 9 },

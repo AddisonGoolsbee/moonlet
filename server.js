@@ -9,7 +9,7 @@ import {
   DEATH_LEVEL_KEEP, RARITY_WEIGHTS, UNDERDOG, SHOT_CANCEL, REIGN, ASCEND, DEATH_SCORE_KEEP, STOMP_RADIUS, STOMP_FALLOFF, STOMP_HOP, SWIM, SPAWN_CLEARANCE, LUCKY, maxHpAt, xpNeed, xpTotal, bounty, sizeOf, paceOf, sunDirection, isNight, NODE_TYPES,
   CRITTERS, CRITTER_KEYS, ENRAGE, ABILITY, PLACES, EVENTS, SHOT_KIND, CLASSES, CLASS_KEYS, evolutionsOf,
   classForLevel, CARDS, deriveStats, MEND, shotRange, shotPosition, shotAltitude, spreadOf, LAUNCH_FADE, MAX_ELEVATION, PLAYER_HEIGHT, JUMP_GRAVITY, GRAVITY, JUMP_COOLDOWN, AIR_DODGE, mulberry32, makeWorld, configureWorld,
-  FIRE_CEILING, NODE_PAD, WARP, arc, arcY, arcV, arcLeft, diveY,
+  FIRE_CEILING, NODE_PAD, WARP, arc, arcY, arcV, arcLeft, diveY, noSlows, slowPace,
 } from './shared/world.js';
 import { ROOM_CODE } from './shared/rooms.js';
 import { roomApi, enterRoom } from './rooms.js';
@@ -92,7 +92,6 @@ const PRISM_FAN = 0.35;
 const PRISM_DAMAGE = 0.6;
 const SHELL_BOUNCE_MIN = 4;
 const STOMP_GUARD = 0.5;
-const SLOW_FLOOR = 0.2;
 
 const CRITTER_BODY = 0.5;
 const CRITTER_RESPAWN_S = [20, 40];
@@ -811,7 +810,7 @@ function snapshot(now) {
   for (const pl of players.values()) {
     const flags = (pl.dead ? 1 : 0) | (isProtected(pl, now) ? 2 : 0)
       | (isDiving(pl, now) ? 8 : 0) | (pl.piloting ? 16 : 0) | (regenerating(pl, now) ? 32 : 0)
-      | (shielded(pl, now) ? 64 : 0) | (now < pl.slowUntil ? 128 : 0) | (now < pl.stasisUntil ? 256 : 0) | (pl.flow >= 1 ? 512 : 0);
+      | (shielded(pl, now) ? 64 : 0) | (slowPace(pl.slows, now) < 1 ? 128 : 0) | (now < pl.stasisUntil ? 256 : 0) | (pl.flow >= 1 ? 512 : 0);
     p.push([pl.id, r4(pl.p[0]), r4(pl.p[1]), r4(pl.p[2]), r4(pl.f[0]), r4(pl.f[1]), r4(pl.f[2]), r4(pl.y), pl.mv, Math.ceil(pl.hp), flags]);
   }
   for (const critter of critters.values()) c.push(critterView(critter));
@@ -871,11 +870,11 @@ function place(pl, now) {
   pl.flow = 0;
   pl.standSpent = false;
   pl.burn = null;
-  pl.slowUntil = 0;
+  pl.slows = noSlows();
   pl.shieldUntil = 0;
   pl.zip = null;
   pl.stasisUntil = 0;
-  pl.chilled = false;
+  pl.chilled = 0;
   pl.protectedUntil = now + PROTECT_MS;
   pl.heat = 0;
 }
@@ -888,8 +887,8 @@ function addPlayer(name, conn, now) {
     maxHp: maxHpAt(stats, 1), hp: maxHpAt(stats, 1), offer: null, pending: [],
     p: null, f: null, y: 0, mv: 0, air: null, landAt: -Infinity, dead: false, protectedUntil: 0, respawnAt: 0, hits: [],
     fireAt: 0, firedAt: 0, heat: 0, volleys: 0, lastHurt: -Infinity, lastStomp: -Infinity, flow: 0, standSpent: false,
-    zip: null, stasisUntil: 0, chilled: false, dashUntil: 0, actAt: 0, warpAt: 0,
-    stars: 0, drones: [], burn: null, slowBy: 0, slowUntil: 0, shieldUntil: 0, dashing: false, vel: [0, 0, 0], was: null, frozen: false, dealt: 0, kos: 0, at10: 0, at20: 0, under: false, diveAt: 0, diveUntil: 0, surfacedAt: -Infinity, piloting: false,
+    zip: null, stasisUntil: 0, chilled: 0, dashUntil: 0, actAt: 0, warpAt: 0,
+    stars: 0, drones: [], burn: null, slows: noSlows(), shieldUntil: 0, dashing: false, vel: [0, 0, 0], was: null, frozen: false, dealt: 0, kos: 0, at10: 0, at20: 0, under: false, diveAt: 0, diveUntil: 0, surfacedAt: -Infinity, piloting: false,
     meDirty: false, hpDirty: false, meAt: 0, stride: MOVE_BURST_MIN, strideAt: now, snapAt: 0,
   };
   place(pl, now);
@@ -1489,9 +1488,8 @@ function afflict(owner, target, dealt, push, now) {
     }
   }
   if (slow > 0) {
-    target.slowBy = ABILITY.slow.by;
-    target.slowUntil = Math.max(target.slowUntil, now + slow * 1000);
-    if (target.conn) send(target.conn, { t: 'slow', v: ABILITY.slow.by, ms: target.slowUntil - now });
+    target.slows.frost = Math.max(target.slows.frost, now + slow * 1000);
+    if (target.conn) send(target.conn, { t: 'slow', k: 'frost', ms: target.slows.frost - now });
   }
   if (knock > 0) shove(target, push, knock);
 }
@@ -1506,7 +1504,7 @@ function smoulder(target, dt, hurt) {
   if (owner) hurt(owner, fire.each);
 }
 
-const slowed = (target, now) => (now < target.slowUntil ? Math.max(SLOW_FLOOR, 1 - target.slowBy) : 1);
+const slowed = (target, now) => slowPace(target.slows, now);
 
 function bounceShell(shot, pl, owner) {
   const back = tangent(pl.p, owner.p) ?? randomTangent(pl.p), split = pl.stats.prism > 0 && !shot.fanned;
@@ -1773,13 +1771,14 @@ function stasisTick(now) {
     if ((inside ? slow : 1) !== shot.slow) retime(shot, now, inside ? slow : 1);
   }
   for (const pl of players.values()) {
-    const bubble = !pl.dead && bubbleAt(pl.p, pl.id);
-    if (bubble) Object.assign(pl, { slowBy: 1 - slow, slowUntil: now + TICK_MS * 2 });
-    if (pl.conn && Boolean(bubble) !== pl.chilled) send(pl.conn, { t: 'slow', v: bubble ? 1 - slow : 0, ms: bubble ? bubble.stasisUntil - now : 0 });
-    pl.chilled = Boolean(bubble);
+    const bubble = !pl.dead && bubbleAt(pl.p, pl.id), by = bubble ? bubble.id : 0;
+    if (by === pl.chilled) continue;
+    pl.chilled = by;
+    pl.slows.stasis = bubble ? bubble.stasisUntil : 0;
+    if (pl.conn) send(pl.conn, { t: 'slow', k: 'stasis', ms: bubble ? bubble.stasisUntil - now : 0 });
   }
   for (const critter of critters.values()) {
-    if (bubbleAt(critter.p, critter.owner)) Object.assign(critter, { slowBy: 1 - slow, slowUntil: now + TICK_MS * 2 });
+    if (bubbleAt(critter.p, critter.owner)) critter.slows.stasis = now + TICK_MS * 2;
   }
 }
 
@@ -1973,7 +1972,7 @@ function spawnCritter(type, p, extra) {
   const critter = {
     id: nextCritterId++, type, ti: CRITTER_KEYS.indexOf(type), def, p, f: randomTangent(p), hp: def.hp,
     owner: 0, minion: false, temp: false, frenzy: false, prey: 0, post: null, anchor: null, life: Infinity,
-    walker: newWalker(), trail: null, moving: false, phaseLeft: 0, fuseAt: 0, rush: null, rushAt: 0, smash: null, slamAt: 0, leapAt: 0, jink: 0, touchIn: 0, burn: null, slowBy: 0, slowUntil: 0, hunt: false,
+    walker: newWalker(), trail: null, moving: false, phaseLeft: 0, fuseAt: 0, rush: null, rushAt: 0, smash: null, slamAt: 0, leapAt: 0, jink: 0, touchIn: 0, burn: null, slows: noSlows(), hunt: false,
     vel: [0, 0, 0], was: p,
     shootIn: def.shoot ? Math.random() * def.shoot.every : 0, burstLeft: 0, burstIn: 0,
     ...extra,
@@ -2367,13 +2366,13 @@ function goo(now) {
     const owner = !pl.dead && pl.y < JUMP_DODGE && gooAt(pl.p, pl.id);
     if (!owner) continue;
     hurtPlayer(pl, cfg.dps * HAZARD_S, owner, now);
-    Object.assign(pl, { slowBy: cfg.slow, slowUntil: now + HAZARD_S * 2000 });
-    if (pl.conn) send(pl.conn, { t: 'slow', v: cfg.slow, ms: HAZARD_S * 2000 });
+    pl.slows.goo = now + HAZARD_S * 2000;
+    if (pl.conn) send(pl.conn, { t: 'slow', k: 'goo', ms: HAZARD_S * 2000 });
   }
   for (const critter of critters.values()) {
     const owner = gooAt(critter.p, critter.owner);
     if (!owner) continue;
-    Object.assign(critter, { slowBy: cfg.slow, slowUntil: now + HAZARD_S * 2000 });
+    critter.slows.goo = now + HAZARD_S * 2000;
     hurtCritter(critter, cfg.dps * HAZARD_S, owner);
   }
 }
