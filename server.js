@@ -395,7 +395,7 @@ function onRequest(req, res) {
   serve(0);
 }
 
-const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD });
+const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD, perMessageDeflate: { serverMaxWindowBits: 13, zlibDeflateOptions: { memLevel: 6 }, threshold: 256 } });
 
 function sameOrigin(req) {
   const { origin, host } = req.headers;
