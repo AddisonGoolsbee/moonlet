@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // End to end test of private games: the HTTP API, WebSocket rooms, limits, idle shutdown, and the start screen in headless Chrome.
-// usage: node tools/test-rooms.js [--url http://host:port] [--shots DIR]
+// usage: node tools/test-rooms.js [--url http://host:port | --port FIRST] [--shots DIR]
 // Without --url it starts its own servers, one of them with short room timeouts. With --url it skips the checks that need those.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { configureWorld, makeWorld, R } from '../shared/world.js';
+import { configureWorld, makeWorld, R, NODE_TYPES, NODE_PAD } from '../shared/world.js';
 import { ROOM_SETTINGS } from '../shared/rooms.js';
 
 const ROOT = path.join(import.meta.dirname, '..');
@@ -50,8 +50,9 @@ async function freePort() {
   return port;
 }
 
+let nextPort = Number(flag('port') ?? 0);
 async function startServer(env) {
-  const port = await freePort();
+  const port = nextPort ? nextPort++ : await freePort();
   const server = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', ...env }, stdio: ['ignore', 'pipe', 'inherit'] });
   children.push(server);
   server.stdout.on('data', (d) => process.env.VERBOSE && process.stdout.write(d));
@@ -61,7 +62,7 @@ async function startServer(env) {
 }
 
 const own = !flag('url');
-const base = flag('url') || await startServer({});
+const base = flag('url') || await startServer({ ROOMS_PER_IP: '100' });
 const origin = new URL(base).origin;
 
 const api = (pathname, init = {}, at = base) => fetch(at + pathname, { ...init, headers: { origin: new URL(at).origin, 'content-type': 'application/json', ...init.headers } });
@@ -84,12 +85,28 @@ function stepToward(p, to, size, f) {
   return { p: p.map((v, i) => v * Math.cos(a) + dir[i] * Math.sin(a)), f: dir };
 }
 
+// Pushes p out of solid nodes and a little way around them, so a walker heading straight at one goes past it.
+function clearOf(p, nodes, radius) {
+  for (const n of nodes) {
+    const solid = n.solid / radius;
+    const d = p[0] * n.x + p[1] * n.y + p[2] * n.z;
+    if (Math.acos(Math.min(1, d)) >= solid) continue;
+    const away = [p[0] - d * n.x, p[1] - d * n.y, p[2] - d * n.z], len = Math.hypot(...away);
+    const out = away.map((v) => v / len), side = [n.y * out[2] - n.z * out[1], n.z * out[0] - n.x * out[2], n.x * out[1] - n.y * out[0]];
+    const q = [n.x, n.y, n.z].map((v, i) => v * Math.cos(solid) + out[i] * Math.sin(solid) + side[i] * (0.3 / radius)), size = Math.hypot(...q);
+    p = q.map((v) => v / size);
+  }
+  return p;
+}
+
 async function volcanoOf(code) {
   const c = connect(code);
   const hello = await c.next((m) => m.t === 'hello');
   c.close();
   configureWorld(hello.room.settings);
-  return { volcano: makeWorld(hello.seed).landmarks.volcano, R };
+  const world = makeWorld(hello.seed);
+  const nodes = world.nodes.map((n) => ({ x: n.x, y: n.y, z: n.z, solid: NODE_TYPES[n.type].radius * n.scale + NODE_PAD + 0.05 }));
+  return { volcano: world.landmarks.volcano, nodes, R };
 }
 
 function connect(room, at = base) {
@@ -171,10 +188,14 @@ check('room is listed', (await api(`/api/rooms/${clamped.code}`)).status === 200
 
 // Events: frequency and the chosen list
 {
+  const { body: single } = await createRoom({ bots: 0, events: 0, critters: 1, size: 1 });
+  const one = connect(single.code);
+  const wild = (await one.next((m) => m.t === 'hello')).critters.length - 4;
+  one.close();
   const { body } = await createRoom({ bots: 0, events: 4, eventList: ['fog'], critters: 2, size: 1 });
   const c = connect(body.code);
   const hello = await c.next((m) => m.t === 'hello');
-  check('critters 2x doubles every wild critter', hello.critters.length === 70 * 2 + 4, `${hello.critters.length} critters`);
+  check('critters 2x doubles every wild critter', hello.critters.length === wild * 2 + 4, `${hello.critters.length} critters, ${wild} wild at 1x`);
   c.send({ t: 'join', name: 'Eventful' });
   const ev = await c.next((m) => m.t === 'ev', 12000).catch(() => null);
   check('4x events start the first event within 7.5 s and only from the list', ev?.k === 'fog', JSON.stringify(ev));
@@ -202,15 +223,17 @@ check('room is listed', (await api(`/api/rooms/${clamped.code}`)).status === 200
   await d.next((m) => m.t === 'hello');
   d.send({ t: 'join', name: 'C' });
   const third = await d.next((m) => m.t === 'you' || m.t === 'full');
-  check('a full room turns the extra player away', third.t === 'full');
+  check('a full room turns the extra player away', third.t === 'full' && third.max === 2, JSON.stringify(third));
+  d.inbox.length = 0;
+  check('the turned away visitor keeps watching', Boolean(await d.next((m) => m.t === 's').catch(() => null)));
   for (const c of [a, b, d]) c.close();
 }
 
 // Dying and going home
 {
-  const { body } = await createRoom({ bots: 0, critters: 0, events: 0, water: -3 });
+  const { body } = await createRoom({ bots: 0, critters: 0, events: 0, water: -3, resources: 0.25 });
   check('water goes down to 0', body.settings.water === 0, JSON.stringify(body.settings));
-  const { volcano, R: radius } = await volcanoOf(body.code);
+  const { volcano, nodes, R: radius } = await volcanoOf(body.code);
   const c = connect(body.code);
   await c.next((m) => m.t === 'hello');
   c.send({ t: 'join', name: 'Diver' });
@@ -219,10 +242,16 @@ check('room is listed', (await api(`/api/rooms/${clamped.code}`)).status === 200
   check('going home is ignored while alive', (await humansIn(body.code, 1)) === 1 && !c.inbox.some((m) => m.t === 'roster' && !m.r.some((r) => r.id === you.id)));
   let step = { p: you.p, f: null };
   const walk = setInterval(() => {
-    step = stepToward(step.p, volcano, 6 / radius, step.f);
+    const snap = c.inbox.findLast((m) => m.t === 'pos');
+    if (snap) {
+      c.inbox.splice(c.inbox.indexOf(snap), 1);
+      step.p = snap.p;
+    }
+    step = stepToward(step.p, volcano, 0.8 / radius, step.f);
+    step.p = clearOf(step.p, nodes, radius);
     if (step.f) c.send({ t: 'm', d: [...step.p, ...step.f, 0, 1] });
   }, 130);
-  const died = await c.next((m) => m.t === 'dead' && m.id === you.id, 20000).catch(() => null);
+  const died = await c.next((m) => m.t === 'dead' && m.id === you.id, 40000).catch(() => null);
   clearInterval(walk);
   check('walking into the lava knocks the player out', died?.byName === 'the lava', JSON.stringify(died));
   c.send({ t: 'leave' });
@@ -234,6 +263,20 @@ check('room is listed', (await api(`/api/rooms/${clamped.code}`)).status === 200
   c.close();
 }
 
+// Public player cap: anyone can watch, 40 can play
+{
+  const crowd = Array.from({ length: 41 }, () => connect());
+  const answers = await Promise.all(crowd.map(async (c, i) => {
+    await c.next((m) => m.t === 'hello');
+    c.send({ t: 'join', name: `Crowd ${i}` });
+    return (await c.next((m) => m.t === 'you' || m.t === 'full')).t;
+  }));
+  check('the public world seats 40 players and turns the 41st away', answers.filter((t) => t === 'you').length === 40 && answers.filter((t) => t === 'full').length === 1, answers.join(' '));
+  const watchers = Array.from({ length: 20 }, () => connect());
+  check('visitors past the player cap can still connect', (await Promise.all(watchers.map((c) => c.opened))).every(Boolean));
+  for (const c of [...crowd, ...watchers]) c.close();
+}
+
 // Unknown room upgrade
 {
   const c = connect('ZZZZZ');
@@ -241,14 +284,15 @@ check('room is listed', (await api(`/api/rooms/${clamped.code}`)).status === 200
 }
 
 if (own) {
-  const tight = await startServer({ ROOM_IDLE_MS: String(IDLE_MS), MAX_ROOMS: String(MAX_ROOMS) });
-  const made = [];
-  for (let i = 0; i <= MAX_ROOMS; i++) made.push(await createRoom({ bots: 0 }, tight));
-  check(`room cap of ${MAX_ROOMS} refuses another room`, made.map((r) => r.status).join(' ') === '201 201 201 503', made.map((r) => r.status).join(' '));
+  const tight = await startServer({ ROOM_IDLE_MS: String(IDLE_MS), MAX_ROOMS: String(MAX_ROOMS), ROOMS_PER_IP: '100' });
+  const made = [await createRoom({ bots: 0 }, tight)];
   const kept = connect(made[0].body.code, tight);
   await kept.next((m) => m.t === 'hello');
   kept.send({ t: 'join', name: 'Stayer' });
   await kept.next((m) => m.t === 'you');
+  await humansIn(made[0].body.code, 1, tight);
+  while (made.length <= MAX_ROOMS) made.push(await createRoom({ bots: 0 }, tight));
+  check(`room cap of ${MAX_ROOMS} refuses another room`, made.map((r) => r.status).join(' ') === '201 201 201 503', made.map((r) => r.status).join(' '));
   await sleep(IDLE_MS + 2500);
   check('an empty room shuts down after the idle timeout', (await api(`/api/rooms/${made[1].body.code}`, {}, tight)).status === 404);
   check('a room with a player stays open', (await api(`/api/rooms/${made[0].body.code}`, {}, tight)).status === 200);
@@ -257,6 +301,24 @@ if (own) {
   kept.close();
   await sleep(IDLE_MS + 2500);
   check('a room closes once its last player leaves', (await api(`/api/rooms/${made[0].body.code}`, {}, tight)).status === 404);
+
+  const brief = await startServer({ ROOM_LIFE_MS: '6000', ROOM_WARN_MS: '3000', ROOMS_PER_IP: '2' });
+  const first = await createRoom({ bots: 0 }, brief);
+  const second = await createRoom({ bots: 0 }, brief);
+  const res = await api('/api/rooms', { method: 'POST', body: '{}' }, brief);
+  const refused = await res.json();
+  check('one address can make only so many rooms', first.status === 201 && second.status === 201 && res.status === 429 && Number(res.headers.get('retry-after')) > 0 && /Try again in \d+ min/.test(refused.error),
+    `${first.status} ${second.status} ${res.status} ${res.headers.get('retry-after')} ${refused.error}`);
+  const player = connect(first.body.code, brief);
+  await player.next((m) => m.t === 'hello');
+  player.send({ t: 'join', name: 'Lingerer' });
+  await player.next((m) => m.t === 'you');
+  check('players hear before a room reaches its age limit', (await player.next((m) => m.t === 'closing', 6000).catch(() => null))?.s === 3);
+  const closed = await new Promise((r) => {
+    player.ws.addEventListener('close', () => r(true));
+    setTimeout(() => r(false), 6000);
+  });
+  check('a room closes at its age limit even with a player in it', closed && (await api(`/api/rooms/${first.body.code}`, {}, brief)).status === 404);
 }
 
 // Browser
@@ -370,9 +432,10 @@ async function browser() {
   await sleep(1500);
   await host.shot('room-playing');
 
-  const { volcano, R: radius } = await volcanoOf(code);
+  const { volcano, nodes, R: radius } = await volcanoOf(code);
   await host.run(`(() => {
     const stepToward = ${stepToward};
+    const clearOf = ${clearOf};
     const send = WebSocket.prototype.send;
     let step = null;
     WebSocket.prototype.send = function (data) {
@@ -381,13 +444,14 @@ async function browser() {
       const d = JSON.parse(data).d;
       step = { p: d.slice(0, 3), f: d.slice(3, 6) };
       const timer = setInterval(() => {
-        step = stepToward(step.p, ${JSON.stringify(volcano)}, ${6 / radius}, step.f);
+        step = stepToward(step.p, ${JSON.stringify(volcano)}, ${0.8 / radius}, step.f);
+        step.p = clearOf(step.p, ${JSON.stringify(nodes)}, ${radius});
         send.call(this, JSON.stringify({ t: 'm', d: [...step.p, ...step.f, 0, 1] }));
       }, 130);
       window.stopWalk = () => { clearInterval(timer); WebSocket.prototype.send = send; };
     };
   })()`);
-  check('host is knocked out in the lava', await host.until(`document.querySelector('#death').classList.contains('is-open')`, 25000));
+  check('host is knocked out', await host.until(`document.querySelector('#death').classList.contains('is-open')`, 40000));
   await host.run(`window.stopWalk()`);
   await host.shot('death');
   await host.run(`document.querySelector('#death-home').click()`);
@@ -421,12 +485,30 @@ async function browser() {
     await guest.run(`JSON.stringify(document.querySelector('#private').getBoundingClientRect())`));
   await guest.shot('creator-phone');
 
+  const { body: tiny } = await createRoom({ bots: 0, players: 2 });
+  const seated = [connect(tiny.code), connect(tiny.code)];
+  for (const [i, c] of seated.entries()) {
+    await c.next((m) => m.t === 'hello');
+    c.send({ t: 'join', name: `Seat ${i}` });
+    await c.next((m) => m.t === 'you');
+  }
+  const late = await page();
+  await late.go(`${base}/?room=${tiny.code}&lite`);
+  await late.until(`document.querySelector('#room-code').textContent === '${tiny.code}'`);
+  await late.run(`(() => { const i = document.querySelector('#name'); i.value = 'Late'; document.querySelector('.play').click(); })()`);
+  check('a full game says so and keeps the visitor on the start screen', await late.until(`document.querySelector('#status').textContent.includes('is full (2 players)')`)
+    && await late.run(`document.querySelector('#start').classList.contains('is-open') && !document.body.classList.contains('is-playing')`), await late.run(`document.querySelector('#status').textContent`));
+  await late.shot('room-full');
+  await late.run(`document.querySelector('#tour').click()`);
+  check('a turned away visitor can take the tour', await late.until(`document.body.classList.contains('is-touring')`));
+  for (const c of seated) c.close();
+
   const lost = await page();
   await lost.go(`${base}/?room=QQQQQ&lite`);
   check('a missing room shows the ended notice', await lost.until(`document.querySelector('.start__stack').classList.contains('is-gone')`));
   await lost.shot('room-gone');
 
-  for (const p of [host, guest, lost]) check(`no page errors`, p.errors.length === 0, p.errors.join(' | '));
+  for (const p of [host, guest, late, lost]) check(`no page errors`, p.errors.length === 0, p.errors.join(' | '));
   const closed = new Promise((r) => chrome.once('exit', r));
   const { webSocketDebuggerUrl } = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
   const control = new WebSocket(webSocketDebuggerUrl);

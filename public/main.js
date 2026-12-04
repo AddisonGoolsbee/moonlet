@@ -1119,7 +1119,7 @@ function applyRoster(list) {
     }
   }
   hud.setLeaderboard(rows.filter((r) => !r.dead).map((r) => ({ id: r.id, name: r.name, level: r.level, score: r.score, cls: CLASSES[r.cls].name, stars: r.stars || 0 })), me.id);
-  if (!me.playing) hud.setStatus(list.length === 1 ? '1 explorer on the planet' : `${list.length} explorers on the planet`);
+  if (!me.playing) hud.setStatus(fullNote || (list.length === 1 ? '1 explorer on the planet' : `${list.length} explorers on the planet`));
 }
 
 function applySnapshot(m) {
@@ -2448,8 +2448,12 @@ const handlers = {
     const info = roster.get(me.id);
     if (info && !avatars.has(me.id)) addAvatar(info);
   },
-  full() {
-    hud.setStatus('This private game is full right now');
+  closing(m) {
+    hud.toast(`This private game closes in ${Math.round(m.s / 60)} min`);
+  },
+  full(m) {
+    fullNote = `${roomCode ? 'This private game' : 'The planet'} is full (${m.max} players). Take a tour while a spot opens.`;
+    hud.setStatus(fullNote);
   },
   me: applyMe,
   s: applySnapshot,
@@ -2968,6 +2972,7 @@ const handlers = {
 };
 
 const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws${roomCode ? `?room=${encodeURIComponent(roomCode)}` : ''}`);
+let fullNote = '';
 const send = (m) => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m)); };
 hud.setStatus('Connecting…');
 ws.onmessage = (e) => {
@@ -3011,7 +3016,9 @@ hud.onPlay((name) => {
   if (touch.on && document.fullscreenEnabled && !document.fullscreenElement) {
     document.documentElement.requestFullscreen().then(() => screen.orientation.lock('landscape')).catch(() => {});
   }
-  if (!me.playing) send({ t: 'join', name });
+  if (me.playing) return;
+  fullNote = '';
+  send({ t: 'join', name });
 });
 hud.onTour(startTour);
 hud.onLeaveTour(leaveTour);

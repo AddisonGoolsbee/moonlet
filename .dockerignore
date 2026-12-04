@@ -1,6 +1,0 @@
-.git
-.worktrees
-.localhost
-node_modules
-tools
-*.log
