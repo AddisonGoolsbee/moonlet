@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import {
   R, LEVEL_CAP, makeWorld, NODE_TYPES, CRITTER_KEYS, EVENTS, SHOT_KIND, BASE_STATS, CARD_BY_ID, CLASSES, PLACES, ABILITY, GRAVITY, SHOT_ALT,
   DEATH_LEVEL_KEEP, RESPAWN_MS, AIR_DODGE, PLAYER_HEIGHT, PLAYER_RADIUS, SWIM, CRITTERS, LAUNCH_FADE, MAX_ELEVATION, PROTECT_MS, JUMP_COOLDOWN, REIGN, ASCEND, SHOT_CANCEL, sizeOf, paceOf, cardText, shotRange, shotAltitude, spreadOf, sunDirection, configureWorld,
-  JUMP_GRAVITY, FIRE_CEILING, NODE_PAD, WARP, MEND, LUCKY, arc, arcY, arcV, diveY,
+  JUMP_GRAVITY, FIRE_CEILING, NODE_PAD, WARP, MEND, LUCKY, arc, arcY, arcV, diveY, noSlows, slowShare, slowLeft, slowPace, leapHeight, critterBase,
 } from '../shared/world.js';
 import { ROOM_CODE } from '../shared/rooms.js';
 import { toonMaterial, buildNodeGeometries, buildCritterGeometries, buildPlaceGeometries, Avatar, MoonBoss } from './models.js';
@@ -848,8 +848,7 @@ const me = {
   healing: false,
   ascend: false,
   charge: 0,
-  slowBy: 0,
-  slowUntil: 0,
+  slows: noSlows(),
   push: null,
   zip: null,
   landAt: 0,
@@ -1083,6 +1082,7 @@ function nodeBlocks(s) {
 }
 
 const shotPos = new THREE.Vector3(), SURE = 0.75, SHOT_STEP = 0.6;
+const leapShare = (c) => (performance.now() - c.leapAt) / c.leapMs;
 
 function shotAt(s, dist, out) {
   const a = dist / R;
@@ -1100,8 +1100,8 @@ function predictHit(s, to) {
     let hit = null;
     if (s.owner > 0) {
       for (const c of critters.values()) {
-        const def = CRITTERS[c.key];
-        if (c.owner === s.owner || c.dying || s.skip.has(c) || !overlaps(s, alt, 0, def.height)) continue;
+        const def = CRITTERS[c.key], base = critterBase(def, leapShare(c));
+        if (c.owner === s.owner || c.dying || s.skip.has(c) || !overlaps(s, alt, base, base + def.height)) continue;
         if (shotPos.distanceTo(c.p) * R < (s.reach + def.radius) * SURE) hit = c;
       }
     }
@@ -1402,7 +1402,6 @@ function buildCritters() {
   }
 }
 
-const LEAP_RISE = 5;
 const STONE_CRITTERS = new Set(['golem', 'sentinel', 'warden', 'shard', 'turret']);
 
 function applyCritters(rows) {
@@ -1480,11 +1479,11 @@ function updateCritters(dt) {
     } else if (c.key === 'spitter' || c.key === 'turret') {
       sy = 1 + Math.sin(c.t * 2.5) * 0.08 - c.spit * 0.35;
     } else {
-      hop = (c.key === 'sentinel' ? 0.9 : 0.15) + Math.sin(c.t * 2) * 0.15;
+      hop = CRITTERS[c.key].lift + Math.sin(c.t * 2) * 0.15;
     }
-    const flight = (performance.now() - c.leapAt) / c.leapMs;
-    if (flight >= 0 && flight < 1) {
-      hop = Math.sin(flight * Math.PI) * LEAP_RISE;
+    const flight = leapShare(c);
+    if (flight > 0 && flight < 1) {
+      hop = leapHeight(flight);
       sy = 1.15;
     }
     if (c.dying) sy *= 1 - c.dying * 0.8;
@@ -1708,7 +1707,7 @@ function updateBars() {
     if (c.key === 'shard' || c.key === 'golden' || c.dying || away > 34) continue;
     const hostile = !c.owner && (def.touch > 0 || def.shoot);
     if (c.hp >= max && !(hostile && away < 22)) continue;
-    drawBar(c.p, R + ground(c.p) + def.height + 0.9, clamp(c.hp / max, 0, 1), 0.9 + def.radius, c.owner === me.id ? '#5fe08a' : c.owner ? '#ffd84a' : '#ff4d6d');
+    drawBar(c.p, R + ground(c.p) + critterBase(def, leapShare(c)) + def.height + 0.9, clamp(c.hp / max, 0, 1), 0.9 + def.radius, c.owner === me.id ? '#5fe08a' : c.owner ? '#ffd84a' : '#ff4d6d');
   }
   for (const v of hurtNodes) {
     const mended = v.type.hp * MEND.rate * Math.max(0, (now - v.hurtAt) / 1000 - MEND.delay);
@@ -2496,8 +2495,7 @@ const handlers = {
     play('splat', nearness(dir));
   },
   slow(m) {
-    me.slowBy = m.v;
-    me.slowUntil = performance.now() + m.ms;
+    me.slows[m.k] = performance.now() + m.ms;
   },
   sw(m) {
     const s = shots.get(m.id);
@@ -3113,7 +3111,7 @@ function updateZips(now) {
 }
 
 function resetMotion() {
-  Object.assign(me, { air: null, intent: 0, zip: null, push: null, charge: 0, pounding: false, diving: false, dashUntil: 0, slowUntil: 0, warp: 0, warpTo: null });
+  Object.assign(me, { air: null, intent: 0, zip: null, push: null, charge: 0, pounding: false, diving: false, dashUntil: 0, slows: noSlows(), warp: 0, warpTo: null });
   veil.style.opacity = '0';
   mouseFire = false;
 }
@@ -3230,7 +3228,8 @@ function updateMe(dt, now) {
       ringEffect(me.p, R + 0.12, 0.4, 2.6, 0.45, '#ffffff', false);
       play('swimEnter');
     }
-    if (me.swimming && keys.has('Space') && !me.diving && now >= me.diveAt) {
+    const canDive = me.swimming && !me.diving && now >= me.diveAt && potato.id !== me.id;
+    if (canDive && keys.has('Space')) {
       me.diving = true;
       me.diveStart = performance.now();
       me.air = null;
@@ -3241,7 +3240,7 @@ function updateMe(dt, now) {
     }
     if (me.diving && (!me.swimming || now >= me.diveUntil)) me.diving = false;
     if (me.ascend && !me.pilot) hud.setPrompt('G', 'Become the Moon');
-    else if (me.swimming && !me.diving && now >= me.diveAt) hud.setPrompt('Space', 'Dive');
+    else if (canDive && !me.diving) hud.setPrompt('Space', 'Dive');
     else hud.clearPrompt();
     if (wasDiving && !me.diving) me.diveAt = now + SWIM.diveCooldown * 1000;
     if (me.diving) me.y = diveY(Math.max(0, now - me.diveStart));
@@ -3249,7 +3248,7 @@ function updateMe(dt, now) {
     else if (me.y < 0) me.y = 0;
     const iz = dashing ? 1 : clamp((keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0) + touch.z, -1, 1);
     const ix = dashing ? 0 : clamp((keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0) + touch.x, -1, 1);
-    const slow = now < me.slowUntil ? 1 - me.slowBy : 1;
+    const slow = slowPace(me.slows, now);
     const stride = (me.diving ? SWIM.diveSpeed : me.swimming ? SWIM.speed : 1) * (now - me.lastFire < 300 ? 1 - (1 - me.stats.fireSlow) * (me.stats.ramp ? me.heat : 1) : 1);
     const rush = (me.charge >= 1 ? 1 + ABILITY.charge.run : 1) * (adrenaline() ? ABILITY.adrenaline.run : 1);
     const flowing = me.stats.momentum > 0 && (ix || iz) && !me.pilot && !me.zip;
@@ -3723,7 +3722,7 @@ function updateHud(now) {
   const wait = me.stats.regenDelay - (now - me.hurtAt) / 1000;
   const soaking = me.playing && inPlace(places.springs, PLACES.springs.radius);
   hud.setRegen(!me.playing || me.dead || me.hp >= me.maxHp ? null : me.healing || soaking ? 'heal' : 'wait', Math.max(0, wait));
-  hud.setSlowed(me.playing && !me.dead && now < me.slowUntil ? me.slowBy : 0, (me.slowUntil - now) / 1000);
+  hud.setSlowed(me.playing && !me.dead ? slowShare(me.slows, now) : 0, slowLeft(me.slows, now) / 1000);
   hud.setHealth(me.hp, me.maxHp);
   const names = {
     swarm: (n) => `Swarm hunting ${n}`, gravity: () => 'Low gravity', eclipse: () => 'Eclipse', bounty: (n) => `Bounty on ${n}`, ship: (n) => `${n} is flying the ship`,

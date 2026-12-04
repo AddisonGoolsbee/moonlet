@@ -9,7 +9,7 @@ import {
   DEATH_LEVEL_KEEP, RARITY_WEIGHTS, UNDERDOG, SHOT_CANCEL, REIGN, ASCEND, DEATH_SCORE_KEEP, STOMP_RADIUS, STOMP_FALLOFF, STOMP_HOP, SWIM, SPAWN_CLEARANCE, LUCKY, maxHpAt, xpNeed, xpTotal, bounty, sizeOf, paceOf, sunDirection, isNight, NODE_TYPES,
   CRITTERS, CRITTER_KEYS, ENRAGE, ABILITY, PLACES, EVENTS, SHOT_KIND, CLASSES, CLASS_KEYS, evolutionsOf,
   classForLevel, CARDS, deriveStats, MEND, shotRange, shotPosition, shotAltitude, spreadOf, LAUNCH_FADE, MAX_ELEVATION, PLAYER_HEIGHT, JUMP_GRAVITY, GRAVITY, JUMP_COOLDOWN, AIR_DODGE, mulberry32, makeWorld, configureWorld,
-  FIRE_CEILING, NODE_PAD, WARP, arc, arcY, arcV, arcLeft, diveY,
+  FIRE_CEILING, NODE_PAD, WARP, arc, arcY, arcV, arcLeft, diveY, noSlows, slowPace, critterBase,
 } from './shared/world.js';
 import { ROOM_CODE } from './shared/rooms.js';
 import { roomApi, enterRoom } from './rooms.js';
@@ -92,7 +92,6 @@ const PRISM_FAN = 0.35;
 const PRISM_DAMAGE = 0.6;
 const SHELL_BOUNCE_MIN = 4;
 const STOMP_GUARD = 0.5;
-const SLOW_FLOOR = 0.2;
 
 const CRITTER_BODY = 0.5;
 const CRITTER_RESPAWN_S = [20, 40];
@@ -651,7 +650,7 @@ function slam(pl, now) {
 
 function dive(pl, was, now) {
   const wet = swimming(pl) || wetAt(was);
-  if (!pl.dead && !pl.piloting && !pl.zip && !pl.diveUntil && wet && now - pl.surfacedAt >= SWIM.diveCooldown * 1000 - INTENT_SLACK_MS) {
+  if (!pl.dead && !pl.piloting && !pl.zip && !pl.diveUntil && !hotHands(pl) && wet && now - pl.surfacedAt >= SWIM.diveCooldown * 1000 - INTENT_SLACK_MS) {
     Object.assign(pl, { air: null, diveAt: now, diveUntil: now + SWIM.diveTime * 1000 });
     return;
   }
@@ -661,6 +660,13 @@ function dive(pl, was, now) {
 function surface(pl, now, pop) {
   Object.assign(pl, { diveUntil: 0, under: false, surfacedAt: now, y: 0 });
   if (pop) fly(pl, SWIM.pop, GRAVITY, now);
+}
+
+function unDive(pl, now) {
+  if (pl.bot) pl.bot.diving = 0;
+  if (!pl.under && !pl.diveUntil) return;
+  surface(pl, now, false);
+  tellAir(pl, now);
 }
 
 function fall(pl, now) {
@@ -785,6 +791,7 @@ const swimming = (pl) => wetAt(pl.p);
 const isGiant = (pl) => timed !== null && timed.k === 'giant' && timed.target === pl.id;
 const paceSize = (pl) => sizeOf(pl.level);
 const sizeFor = (pl) => sizeOf(pl.level) * (pl.id === reign.id ? 1 + REIGN.giant * reign.stage : 1) * (isGiant(pl) ? EVENTS.giant.scale : 1);
+const hotHands = (pl) => timed !== null && timed.k === 'potato' && timed.target === pl.id;
 const marked = (pl) => timed !== null && (timed.k === 'giant' || timed.k === 'potato') && timed.target === pl.id;
 const canAscend = (pl) => !moonFreeAt && pl.id === reign.id && reign.stage >= REIGN.stages && !pl.piloting && !pl.dead && !marked(pl) && !(boss && boss.pilot);
 const rushing = () => timed !== null && timed.k === 'rush';
@@ -803,7 +810,7 @@ function snapshot(now) {
   for (const pl of players.values()) {
     const flags = (pl.dead ? 1 : 0) | (isProtected(pl, now) ? 2 : 0)
       | (isDiving(pl, now) ? 8 : 0) | (pl.piloting ? 16 : 0) | (regenerating(pl, now) ? 32 : 0)
-      | (shielded(pl, now) ? 64 : 0) | (now < pl.slowUntil ? 128 : 0) | (now < pl.stasisUntil ? 256 : 0) | (pl.flow >= 1 ? 512 : 0);
+      | (shielded(pl, now) ? 64 : 0) | (slowPace(pl.slows, now) < 1 ? 128 : 0) | (now < pl.stasisUntil ? 256 : 0) | (pl.flow >= 1 ? 512 : 0);
     p.push([pl.id, r4(pl.p[0]), r4(pl.p[1]), r4(pl.p[2]), r4(pl.f[0]), r4(pl.f[1]), r4(pl.f[2]), r4(pl.y), pl.mv, Math.ceil(pl.hp), flags]);
   }
   for (const critter of critters.values()) c.push(critterView(critter));
@@ -863,11 +870,11 @@ function place(pl, now) {
   pl.flow = 0;
   pl.standSpent = false;
   pl.burn = null;
-  pl.slowUntil = 0;
+  pl.slows = noSlows();
   pl.shieldUntil = 0;
   pl.zip = null;
   pl.stasisUntil = 0;
-  pl.chilled = false;
+  pl.chilled = 0;
   pl.protectedUntil = now + PROTECT_MS;
   pl.heat = 0;
 }
@@ -880,8 +887,8 @@ function addPlayer(name, conn, now) {
     maxHp: maxHpAt(stats, 1), hp: maxHpAt(stats, 1), offer: null, pending: [],
     p: null, f: null, y: 0, mv: 0, air: null, landAt: -Infinity, dead: false, protectedUntil: 0, respawnAt: 0, hits: [],
     fireAt: 0, firedAt: 0, heat: 0, volleys: 0, lastHurt: -Infinity, lastStomp: -Infinity, flow: 0, standSpent: false,
-    zip: null, stasisUntil: 0, chilled: false, dashUntil: 0, actAt: 0, warpAt: 0,
-    stars: 0, drones: [], burn: null, slowBy: 0, slowUntil: 0, shieldUntil: 0, dashing: false, vel: [0, 0, 0], was: null, frozen: false, dealt: 0, kos: 0, at10: 0, at20: 0, under: false, diveAt: 0, diveUntil: 0, surfacedAt: -Infinity, piloting: false,
+    zip: null, stasisUntil: 0, chilled: 0, dashUntil: 0, actAt: 0, warpAt: 0,
+    stars: 0, drones: [], burn: null, slows: noSlows(), shieldUntil: 0, dashing: false, vel: [0, 0, 0], was: null, frozen: false, dealt: 0, kos: 0, at10: 0, at20: 0, under: false, diveAt: 0, diveUntil: 0, surfacedAt: -Infinity, piloting: false,
     meDirty: false, hpDirty: false, meAt: 0, stride: MOVE_BURST_MIN, strideAt: now, snapAt: 0,
   };
   place(pl, now);
@@ -1109,6 +1116,7 @@ function kill(victim, source, now) {
     if (hitter) gainXp(hitter, (pot * n) / total, id === source.id ? 'kill' : 'assist', victim.name);
   }
   if (marked) Object.assign(timed, { target: 0, left: 0 });
+  if (hotHands(victim)) Object.assign(timed, { target: 0, left: 0 });
   victim.score = Math.floor(victim.score * DEATH_SCORE_KEEP);
   if (victim.id === reign.id) endReign();
   if (isGiant(victim)) fellGiant(victim, source);
@@ -1480,9 +1488,8 @@ function afflict(owner, target, dealt, push, now) {
     }
   }
   if (slow > 0) {
-    target.slowBy = ABILITY.slow.by;
-    target.slowUntil = Math.max(target.slowUntil, now + slow * 1000);
-    if (target.conn) send(target.conn, { t: 'slow', v: ABILITY.slow.by, ms: target.slowUntil - now });
+    target.slows.frost = Math.max(target.slows.frost, now + slow * 1000);
+    if (target.conn) send(target.conn, { t: 'slow', k: 'frost', ms: target.slows.frost - now });
   }
   if (knock > 0) shove(target, push, knock);
 }
@@ -1497,7 +1504,7 @@ function smoulder(target, dt, hurt) {
   if (owner) hurt(owner, fire.each);
 }
 
-const slowed = (target, now) => (now < target.slowUntil ? Math.max(SLOW_FLOOR, 1 - target.slowBy) : 1);
+const slowed = (target, now) => slowPace(target.slows, now);
 
 function bounceShell(shot, pl, owner) {
   const back = tangent(pl.p, owner.p) ?? randomTangent(pl.p), split = pl.stats.prism > 0 && !shot.fanned;
@@ -1573,6 +1580,7 @@ function spark(shot, hit, pos, owner, now) {
   if (points.length > 1) broadcast({ t: 'zap', p: points.map((p) => p.map(r4)), by: owner.id });
 }
 
+const leapShare = (critter, now) => (critter.smash?.up ? (now - critter.smash.at) / (critter.smash.until - critter.smash.at) : 0);
 const altitudeOf = (shot, travelled) => shotAltitude(travelled, shot.rg, shot.lift) + shot.h0 * Math.max(0, 1 - travelled / LAUNCH_FADE);
 const unseen = (shot, target) => shot.seen === null || !shot.seen.includes(target);
 const level = (shot, alt, bottom, top) => alt - shot.r <= top && alt + shot.r >= bottom;
@@ -1624,7 +1632,8 @@ function firstHit(shot, owner, from, to, now) {
     if (crittersMoved) gridCritters();
     for (const critter of critterGrid[cellOf(mid, CRITTER_N)]) {
       if (critters.get(critter.id) !== critter || critter.owner === shot.owner || !unseen(shot, critter)) continue;
-      consider(firstTouch(shot, from, to, critter.p, shot.r + critter.def.radius, 0, critter.def.height), critter, 'critter');
+      const base = critterBase(critter.def, leapShare(critter, now));
+      consider(firstTouch(shot, from, to, critter.p, shot.r + critter.def.radius, base, base + critter.def.height), critter, 'critter');
     }
     if (moonFoe(shot.owner) && unseen(shot, boss)) {
       consider(firstTouch(shot, from, to, boss.p, shot.r + EVENTS.moon.radius, 0, 2 * EVENTS.moon.radius + 3), boss, 'boss');
@@ -1764,13 +1773,14 @@ function stasisTick(now) {
     if ((inside ? slow : 1) !== shot.slow) retime(shot, now, inside ? slow : 1);
   }
   for (const pl of players.values()) {
-    const bubble = !pl.dead && bubbleAt(pl.p, pl.id);
-    if (bubble) Object.assign(pl, { slowBy: 1 - slow, slowUntil: now + TICK_MS * 2 });
-    if (pl.conn && Boolean(bubble) !== pl.chilled) send(pl.conn, { t: 'slow', v: bubble ? 1 - slow : 0, ms: bubble ? bubble.stasisUntil - now : 0 });
-    pl.chilled = Boolean(bubble);
+    const bubble = !pl.dead && bubbleAt(pl.p, pl.id), by = bubble ? bubble.id : 0;
+    if (by === pl.chilled) continue;
+    pl.chilled = by;
+    pl.slows.stasis = bubble ? bubble.stasisUntil : 0;
+    if (pl.conn) send(pl.conn, { t: 'slow', k: 'stasis', ms: bubble ? bubble.stasisUntil - now : 0 });
   }
   for (const critter of critters.values()) {
-    if (bubbleAt(critter.p, critter.owner)) Object.assign(critter, { slowBy: 1 - slow, slowUntil: now + TICK_MS * 2 });
+    if (bubbleAt(critter.p, critter.owner)) critter.slows.stasis = now + TICK_MS * 2;
   }
 }
 
@@ -1964,7 +1974,7 @@ function spawnCritter(type, p, extra) {
   const critter = {
     id: nextCritterId++, type, ti: CRITTER_KEYS.indexOf(type), def, p, f: randomTangent(p), hp: def.hp,
     owner: 0, minion: false, temp: false, frenzy: false, prey: 0, post: null, anchor: null, life: Infinity,
-    walker: newWalker(), trail: null, moving: false, phaseLeft: 0, fuseAt: 0, rush: null, rushAt: 0, smash: null, slamAt: 0, leapAt: 0, jink: 0, touchIn: 0, burn: null, slowBy: 0, slowUntil: 0, hunt: false,
+    walker: newWalker(), trail: null, moving: false, phaseLeft: 0, fuseAt: 0, rush: null, rushAt: 0, smash: null, slamAt: 0, leapAt: 0, jink: 0, touchIn: 0, burn: null, slows: noSlows(), hunt: false,
     vel: [0, 0, 0], was: p,
     shootIn: def.shoot ? Math.random() * def.shoot.every : 0, burstLeft: 0, burstIn: 0,
     ...extra,
@@ -2268,7 +2278,8 @@ function smash(critter, prey, now) {
   const { leap } = cfg;
   if (now < critter.leapAt || gap < leap.near || gap > leap.far) return false;
   const ahead = (leap.wind + leap.seconds) * LEAP_LEAD;
-  const to = prey.vel ? unit(prey.p.map((v, i) => v + prey.vel[i] * ahead)) : prey.p.slice();
+  const aim = prey.vel ? unit(prey.p.map((v, i) => v + prey.vel[i] * ahead)) : prey.p.slice();
+  const to = aim && pushOutOfNodes(aim, critter.def.radius * CRITTER_BODY);
   const dir = to && onLand(to) && tangent(critter.p, to);
   if (!dir) return false;
   const at = now + leap.wind * 1000;
@@ -2293,11 +2304,11 @@ function quake(critter, now) {
 }
 
 function refillCritters(dt) {
-  for (let i = critterQueue.length - 1; i >= 0; i--) {
-    const entry = critterQueue[i];
-    entry.left -= dt;
-    if (entry.left > 0) continue;
-    critterQueue.splice(i, 1);
+  for (const entry of critterQueue) entry.left -= dt;
+  for (const entry of critterQueue.filter((entry) => entry.left <= 0)) {
+    const at = critterQueue.indexOf(entry);
+    if (at < 0) continue;
+    critterQueue.splice(at, 1);
     if (entry.type !== 'blob') {
       spawnPack(entry.type, 1);
       continue;
@@ -2305,7 +2316,6 @@ function refillCritters(dt) {
     const mates = critterQueue.filter((other) => other.type === 'blob').slice(0, Math.round(between(PACK)) - 1);
     for (const mate of mates) critterQueue.splice(critterQueue.indexOf(mate), 1);
     spawnPack('blob', mates.length + 1);
-    i = critterQueue.length;
   }
   for (const post of sentinelPosts) {
     if (post.critter) continue;
@@ -2359,13 +2369,13 @@ function goo(now) {
     const owner = !pl.dead && pl.y < JUMP_DODGE && gooAt(pl.p, pl.id);
     if (!owner) continue;
     hurtPlayer(pl, cfg.dps * HAZARD_S, owner, now);
-    Object.assign(pl, { slowBy: cfg.slow, slowUntil: now + HAZARD_S * 2000 });
-    if (pl.conn) send(pl.conn, { t: 'slow', v: cfg.slow, ms: HAZARD_S * 2000 });
+    pl.slows.goo = now + HAZARD_S * 2000;
+    if (pl.conn) send(pl.conn, { t: 'slow', k: 'goo', ms: HAZARD_S * 2000 });
   }
   for (const critter of critters.values()) {
     const owner = gooAt(critter.p, critter.owner);
     if (!owner) continue;
-    Object.assign(critter, { slowBy: cfg.slow, slowUntil: now + HAZARD_S * 2000 });
+    critter.slows.goo = now + HAZARD_S * 2000;
     hurtCritter(critter, cfg.dps * HAZARD_S, owner);
   }
 }
@@ -2952,7 +2962,8 @@ function endPotato() {
     hurtPlayer(pl, cfg.blast, potato, now);
   }
   holder.protectedUntil = 0;
-  holder.diveOk = false;
+  holder.standSpent = true;
+  unDive(holder, now);
   hurtPlayer(holder, holder.maxHp * 10, potato, now);
 }
 
@@ -3083,7 +3094,7 @@ const fairGame = (bot, pl, now) => (pl.level >= Math.max(BOT_FAIR_LEVEL, bot.lev
 const targetable = (pl, now) => !pl.dead && !untouchable(pl, now);
 const botLive = (thing, now) => (thing.def ? thing.hp > 0 : targetable(thing, now));
 const botCanJump = (bot, now) => bot.y === 0 && !bot.air && !bot.bot.diving && now - bot.landAt >= JUMP_COOLDOWN * 1000;
-const botCanDive = (bot, now) => swimming(bot) && !bot.bot.diving && now - bot.surfacedAt >= SWIM.diveCooldown * 1000;
+const botCanDive = (bot, now) => swimming(bot) && !bot.bot.diving && !hotHands(bot) && now - bot.surfacedAt >= SWIM.diveCooldown * 1000;
 const botClears = (bot, threat) => bot.stats.jump * threat.tau - (JUMP_GRAVITY * threat.tau * threat.tau) / 2 > threat.alt + threat.r + BOT_CLEARANCE;
 const powers = new WeakMap();
 const critterPower = (def) => {
