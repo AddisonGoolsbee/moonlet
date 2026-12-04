@@ -1,7 +1,6 @@
-// Tone's package entry creates an AudioContext on import, before the autoplay unlock, so its modules are imported directly.
-import * as Tone from 'tone/build/esm/classes.js';
-import { getContext, setContext } from 'tone/build/esm/core/Global.js';
 import { mulberry32 } from '../shared/world.js';
+
+let Tone = null, getContext = null, setContext = null;
 
 const MAX_VOICES = 24;
 const MUSIC_GAIN = 0.2;
@@ -858,27 +857,34 @@ function applyPaused() {
   else ctx.resume();
 }
 
+function start([classes, global]) {
+  Tone = classes;
+  ({ getContext, setContext } = global);
+  setContext(ctx);
+  const dest = getContext().destination;
+  dest.chain(
+    new Tone.Compressor({ threshold: -10, knee: 8, ratio: 8, attack: 0.003, release: 0.15 }),
+    new Tone.Compressor({ threshold: -3, knee: 0, ratio: 20, attack: 0.003, release: 0.01 }),
+    new Tone.WaveShaper((x) => (Math.abs(x) < 0.7 ? x : Math.sign(x) * (0.7 + 0.25 * Math.tanh((Math.abs(x) - 0.7) / 0.25)))),
+  );
+  dest.volume.value = Tone.gainToDb(volume);
+  sfx = ctx.createGain();
+  sfx.gain.value = SFX_GAIN;
+  Tone.connect(sfx, dest);
+  const rand = mulberry32(Date.now()), echo = echoSend(ctx, sfx);
+  kit = { ctx, rand, buf: noiseBuffer(ctx, rand), echo: echo.input, echoDelay: echo.delay };
+  music = new Tone.Gain(MUSIC_GAIN).connect(dest);
+  startMusic();
+  getContext().transport.scheduleRepeat((time) => current.play(time), '16n');
+  getContext().transport.start();
+}
+
 export const audio = {
   unlock() {
     if (!ctx) {
       ctx = new AudioContext();
-      setContext(ctx);
-      const dest = getContext().destination;
-      dest.chain(
-        new Tone.Compressor({ threshold: -10, knee: 8, ratio: 8, attack: 0.003, release: 0.15 }),
-        new Tone.Compressor({ threshold: -3, knee: 0, ratio: 20, attack: 0.003, release: 0.01 }),
-        new Tone.WaveShaper((x) => (Math.abs(x) < 0.7 ? x : Math.sign(x) * (0.7 + 0.25 * Math.tanh((Math.abs(x) - 0.7) / 0.25)))),
-      );
-      dest.volume.value = Tone.gainToDb(volume);
-      sfx = ctx.createGain();
-      sfx.gain.value = SFX_GAIN;
-      Tone.connect(sfx, dest);
-      const rand = mulberry32(Date.now()), echo = echoSend(ctx, sfx);
-      kit = { ctx, rand, buf: noiseBuffer(ctx, rand), echo: echo.input, echoDelay: echo.delay };
-      music = new Tone.Gain(MUSIC_GAIN).connect(dest);
-      startMusic();
-      getContext().transport.scheduleRepeat((time) => current.play(time), '16n');
-      getContext().transport.start();
+      // Tone's package entry creates an AudioContext on import, before the autoplay unlock, so its modules are imported directly.
+      Promise.all([import('tone/build/esm/classes.js'), import('tone/build/esm/core/Global.js')]).then(start);
     }
     applyPaused();
   },
@@ -886,15 +892,15 @@ export const audio = {
     if (!MOODS[next]) throw new Error(`audio: unknown music mood "${next}"`);
     if (next === mood) return;
     mood = next;
-    if (ctx) startMusic();
+    if (kit) startMusic();
   },
   play(name, opts = {}) {
     if (!FX[name]) throw new Error(`audio: unknown effect "${name}"`);
-    if (ctx && !paused) play(name, opts);
+    if (kit && !paused) play(name, opts);
   },
   setVolume(level) {
     volume = level;
-    if (ctx) getContext().destination.volume.rampTo(Tone.gainToDb(level), 0.02);
+    if (kit) getContext().destination.volume.rampTo(Tone.gainToDb(level), 0.02);
   },
   setPaused(value) {
     paused = value;

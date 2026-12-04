@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "node --max-semi-space-size=2 server.js"
+    "start": "node --max-semi-space-size=2 server.js",
+    "dev": "MOONLET_DEV=1 node server.js"
   },
   "engines": {
     "node": ">=24"

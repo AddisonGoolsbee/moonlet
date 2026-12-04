@@ -1,7 +1,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import sirv from 'sirv';
+import zlib from 'node:zlib';
 import { WebSocketServer } from 'ws';
 import {
   R, TICK_MS, JUMP_DODGE, PLAYER_RADIUS, LEVEL_CAP, EVOLVE_LEVELS, POPULATION, PROTECT_MS, RESPAWN_MS,
@@ -367,14 +367,10 @@ function gridCritters() {
   crittersMoved = false;
 }
 
-const STATIC_OPTIONS = { dev: true, etag: true, setHeaders: (res) => res.setHeader('X-Content-Type-Options', 'nosniff') };
-const STATIC = [
-  ['/build/', 'build'],
-  ['/vendor/fonts/', 'node_modules/@fontsource-variable/dynapuff/files'],
-  ['/vendor/fonts/', 'node_modules/@fontsource-variable/nunito/files'],
-  ['/shared/', 'shared'],
-  ['/', 'public'],
-].map(([prefix, dir]) => [prefix, sirv(path.join(ROOT, dir), STATIC_OPTIONS)]);
+const DEV = process.env.MOONLET_DEV === '1';
+const BUILD = path.join(ROOT, 'build');
+const BUNDLE = { entryPoints: ['public/main.js'], absWorkingDir: ROOT, bundle: true, format: 'esm', splitting: true, minify: true, logLevel: 'warning' };
+let STATIC = [];
 
 function notFound(res) {
   res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
@@ -3626,13 +3622,48 @@ function startWorld() {
   setInterval(upkeep, 1000);
 }
 
+function pack(file, data) {
+  fs.writeFileSync(file, data);
+  fs.writeFileSync(`${file}.br`, zlib.brotliCompressSync(data, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: data.length } }));
+  fs.writeFileSync(`${file}.gz`, zlib.gzipSync(data, { level: 9 }));
+}
+
+// Players get hashed, precompressed files from build/www and build/root; source maps go to build/maps, which is never served.
+async function bundle(esbuild) {
+  const [www, root, maps] = ['www', 'root', 'maps'].map((dir) => path.join(BUILD, dir));
+  for (const dir of [www, root, maps]) {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.mkdirSync(dir, { recursive: true });
+  }
+  const { outputFiles, metafile } = await esbuild.build({ ...BUNDLE, outdir: www, entryNames: '[name]-[hash]', sourcemap: 'external', write: false, metafile: true });
+  await esbuild.stop();
+  for (const file of outputFiles) {
+    if (file.path.endsWith('.map')) fs.writeFileSync(path.join(maps, path.basename(file.path)), file.contents);
+    else pack(file.path, file.contents);
+  }
+  const entry = Object.keys(metafile.outputs).find((out) => metafile.outputs[out].entryPoint === 'public/main.js');
+  const page = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+  if (!page.includes('"/build/main.js"')) throw new Error('public/index.html no longer loads /build/main.js');
+  const preloads = metafile.outputs[entry].imports.filter((dep) => dep.kind === 'import-statement').map((dep) => `<link rel="modulepreload" href="/build/${path.basename(dep.path)}">`);
+  pack(path.join(root, 'index.html'), Buffer.from(page.replace('"/build/main.js"', `"/build/${path.basename(entry)}"`).replace('</head>', `${preloads.join('')}</head>`)));
+  pack(path.join(root, 'style.css'), fs.readFileSync(path.join(ROOT, 'public', 'style.css')));
+}
+
 async function startServer() {
-  const { default: esbuild } = await import('esbuild');
-  const bundler = await esbuild.context({
-    entryPoints: [path.join(ROOT, 'public', 'main.js')], outdir: path.join(ROOT, 'build'),
-    bundle: true, format: 'esm', minify: true, sourcemap: 'linked', logLevel: 'warning',
+  const [{ default: esbuild }, { default: sirv }] = await Promise.all([import('esbuild'), import('sirv')]);
+  if (DEV) await (await esbuild.context({ ...BUNDLE, outdir: path.join(BUILD, 'dev'), sourcemap: 'linked' })).watch();
+  else await bundle(esbuild);
+  const serve = (dir, options = {}) => sirv(path.join(ROOT, dir), {
+    etag: true, ...(DEV ? { dev: true } : { brotli: true, gzip: true, maxAge: 0 }), ...options, setHeaders: (res) => res.setHeader('X-Content-Type-Options', 'nosniff'),
   });
-  await bundler.watch();
+  STATIC = [
+    ['/build/', DEV ? serve('build/dev') : serve('build/www', { maxAge: 31536000, immutable: true })],
+    ['/vendor/fonts/', serve('node_modules/@fontsource-variable/dynapuff/files')],
+    ['/vendor/fonts/', serve('node_modules/@fontsource-variable/nunito/files')],
+    ['/shared/', serve('shared')],
+    ...(DEV ? [] : [['/', serve('build/root')]]),
+    ['/', serve('public')],
+  ];
   const server = http.createServer(onRequest);
   server.on('upgrade', onUpgrade);
   server.listen(PORT, HOST, () => {
