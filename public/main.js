@@ -7,6 +7,7 @@ import {
 import { ROOM_CODE } from '../shared/rooms.js';
 import { toonMaterial, buildNodeGeometries, buildCritterGeometries, buildPlaceGeometries, Avatar, MoonBoss } from './models.js';
 import { hud } from './hud.js';
+import { coach } from './coach.js';
 import { lobby } from './lobby.js';
 import { audio as sound } from './audio.js';
 
@@ -813,6 +814,7 @@ const sfx = {
   },
 };
 
+const AUTO_KEY = 'moonlet.auto';
 const me = {
   id: 0,
   playing: false,
@@ -842,7 +844,7 @@ const me = {
   abilityAt: 0,
   dashUntil: 0,
   warpAt: 0,
-  auto: false,
+  auto: localStorage.getItem(AUTO_KEY) !== 'off',
   healing: false,
   ascend: false,
   charge: 0,
@@ -1032,7 +1034,7 @@ function addShot(r, confirmed) {
     lift: r[14] || 0,
     h0: r[15] || 0,
     reach: r[10], checked: 0, stop: Infinity, stopAt: 0, shown: false, target: null, skip: new Set(), passed: [], blocks: null, bi: 0,
-    damage: r[16], damage0: r[16], ct: -Infinity, cut: 0, shift: 0, fix: null, fixAt: 0, fixMs: 0, lag: 0, lagAt: 0,
+    damage: r[16], damage0: r[16], ct: -Infinity, cut: 0, shift: 0, fix: null, fixAt: 0, fixMs: 0, lag: 0, lagAt: 0, dodged: false,
   };
   s.blocks = s.owner > 0 && s.kind !== SHOT_KIND.shell ? nodeBlocks(s) : [];
   if (s.kind === SHOT_KIND.shell && !confirmed) shellWarning(s);
@@ -1104,7 +1106,11 @@ function predictHit(s, to) {
       }
     }
     for (const p of avatars.values()) {
-      if (p.id === s.owner || p.dead || p.prot || p.pilot || p.under || p.y > AIR_DODGE || s.skip.has(p)) continue;
+      if (p.id === s.owner || p.dead || p.prot || p.pilot || p.under || s.skip.has(p)) continue;
+      if (p.y > AIR_DODGE) {
+        if (p.id === me.id && !s.dodged && overlaps(s, alt, 0, PLAYER_HEIGHT * p.size) && shotPos.distanceTo(p.p) * R < (s.reach + PLAYER_RADIUS * p.size) * SURE) dodge(s, p);
+        continue;
+      }
       if (overlaps(s, alt, p.y, p.y + PLAYER_HEIGHT * p.size) && shotPos.distanceTo(p.p) * R < (s.reach + PLAYER_RADIUS * p.size) * SURE) hit = p;
     }
     if (hit) {
@@ -1127,6 +1133,17 @@ function predictHit(s, to) {
   s.stopAt = performance.now();
   s.target = target;
   s.shown = !target.av;
+}
+
+const DODGE_GAP_MS = 700;
+let dodgeAt = 0;
+function dodge(s, mine) {
+  s.dodged = true;
+  const now = performance.now();
+  if (now - dodgeAt < DODGE_GAP_MS) return;
+  dodgeAt = now;
+  const [x, y] = screenPoint(tmpA.copy(mine.av.group.position).addScaledVector(me.p, 3 * mine.size));
+  hud.floater('Dodged', x, y, 'dodge');
 }
 
 const gone = (t) => (t.av ? t.dead : t.node ? t.hp <= 0 : t.p0 ? false : t.dying || critters.get(t.id) !== t);
@@ -2209,6 +2226,7 @@ const handlers = {
     hud.hideStart();
     hud.setPlaying(true);
     play('joinGame');
+    coach.begin(performance.now());
     capturePointer();
     const info = roster.get(me.id);
     if (info && !avatars.has(me.id)) addAvatar(info);
@@ -2298,6 +2316,7 @@ const handlers = {
     }
   },
   xp(m) {
+    coach.did('shoot');
     const mine = avatars.get(me.id);
     if (!mine) return;
     const [x, y] = screenPoint(tmpA.copy(mine.av.group.position).addScaledVector(me.p, 3));
@@ -2334,7 +2353,7 @@ const handlers = {
       hud.clearPrompt();
       hud.setTag(null);
       document.exitPointerLock();
-      hud.showDeath(m.byName, RESPAWN_MS / 1000, Math.min(me.level, Math.max(1, Math.floor(me.level * DEATH_LEVEL_KEEP) + me.stats.keep)));
+      hud.showDeath(m.byName, RESPAWN_MS / 1000, Math.min(me.level, Math.max(1, Math.floor(me.level * DEATH_LEVEL_KEEP) + me.stats.keep)), coach.tip(m.byName));
       startKillcam(m.by, m.byName);
     }
   },
@@ -2349,6 +2368,7 @@ const handlers = {
       takeOff(0, GRAVITY, performance.now(), 7);
       hud.hideDeath();
       play('respawn');
+      coach.begin(performance.now());
       const mine = avatars.get(me.id);
       if (mine) Object.assign(mine, { dieAt: 0, dropping: true });
       capturePointer();
@@ -2377,18 +2397,18 @@ const handlers = {
       avatars.get(leaderId)?.av.setCrown(true);
     }
     if (!m.id) {
-      Object.assign(reign, { id: 0, stage: 0, mine: false });
+      Object.assign(reign, { id: 0, stage: 0, mine: false, resting: false });
       hud.setReign(null);
       return;
     }
     const mine = m.id === me.id, fresh = m.id !== reign.id;
     if (mine && (fresh || m.stage > reign.stage)) {
-      banner('Your reign', ['You hold the crown. Keep scoring.', 'Hunters are coming for you', 'Meteors are aimed at you', 'Sentinels are dropping on you', 'The moon is awake. Press G to become it.'][m.stage], 'reign');
+      banner('Your reign', [`You hold the crown. Fill ${REIGN.stages} stars to become the Moon.`, 'Hunters are coming for you', 'Meteors are aimed at you', 'Sentinels are dropping on you', 'The moon is awake. Press G to become it.'][m.stage], 'reign');
       if (m.stage > 0) play('bountyStart');
     } else if (!mine && me.playing && (fresh || m.stage > reign.stage)) {
       hud.killFeed(fresh ? `${m.name} took the crown` : `${m.name}'s reign reached stage ${m.stage}`);
     }
-    Object.assign(reign, { id: m.id, stage: m.stage, mine });
+    Object.assign(reign, { id: m.id, stage: m.stage, mine, resting: m.moonIn > 0 && m.into >= m.step });
     hud.setReign({ name: m.name, stage: m.stage, into: m.into, step: m.step, moonIn: m.moonIn, multiplier: REIGN.multiplier[m.stage], mine });
   },
   geyser(m) {
@@ -2820,7 +2840,8 @@ function press(code, repeat) {
   if (!e.repeat && e.code === 'KeyG' && me.ascend) send({ t: 'ascend' });
   if (!e.repeat && e.code === 'KeyE') {
     me.auto = !me.auto;
-    hud.toast(me.auto ? 'Auto fire on' : 'Auto fire off');
+    localStorage.setItem(AUTO_KEY, me.auto ? 'on' : 'off');
+    hud.toast(me.auto ? 'Auto fire on' : 'Auto fire off. Hold click to shoot');
   }
   keys.add(e.code);
 }
@@ -3009,7 +3030,7 @@ const banner = (title, subtitle, kind) => {
 };
 const moonPilot = () => me.pilot && boss.pilot === me.id;
 const adrenaline = () => me.stats.adrenaline && me.hp < ABILITY.adrenaline.below * me.maxHp;
-const reign = { id: 0, stage: 0, mine: false };
+const reign = { id: 0, stage: 0, mine: false, resting: false };
 
 const SLOWED_SHOT = new THREE.Color('#bfefff');
 const zips = new Map();
@@ -3242,6 +3263,7 @@ function updateMe(dt, now) {
       const pace = slow * (moonPilot() ? ASCEND.speed : me.pilot ? EVENTS.ship.speed : dashing ? ABILITY.dash.speed : stride);
       me.pace = pace * (1 + me.stats.momentum * me.flow);
       stepTo(moveDir, (run * pace * dt) / R);
+      coach.did('move', run * pace * dt);
       me.moving = true;
     }
     if (me.push) {
@@ -3279,6 +3301,7 @@ function updateMe(dt, now) {
       takeOff(me.stats.jump, JUMP_GRAVITY, performance.now());
       me.intent |= 1;
       play('jump', 0.6);
+      coach.did('jump');
     }
     if (!me.toldHole && places.holes.some((h) => inPlace(h, 9))) {
       me.toldHole = true;
@@ -3307,7 +3330,7 @@ function updateMe(dt, now) {
         burst(tmpA.copy(mine.av.group.position).addScaledVector(me.p, 0.6), me.p, '#6dff9a', 5, 2.4, 0.8);
       }
     }
-    hud.setTag(moonPilot() ? `You are the Moon: click to bombard, Shift calls a meteor storm, survive for ${ASCEND.surviveStars} stars` : me.pilot ? 'Piloting: fire calls strikes, Shift drops a ring of them' : avatars.get(me.id)?.prot ? 'Spawn shield' : soaking ? 'Hot springs: healing, no shooting' : me.diving ? 'Diving: nothing can hit you' : me.swimming ? 'Swimming: no shooting' : eventOn('gravity') ? 'Low gravity' : me.heat >= 1 ? 'Spun up: top fire rate, slow walk' : me.heat > 0 ? 'Spinning up' : me.auto ? 'Auto fire' : null);
+    hud.setTag(moonPilot() ? `You are the Moon: click to bombard, Shift calls a meteor storm, survive for ${ASCEND.surviveStars} stars` : me.pilot ? 'Piloting: fire calls strikes, Shift drops a ring of them' : avatars.get(me.id)?.prot ? 'Spawn shield' : soaking ? 'Hot springs: healing, no shooting' : me.diving ? 'Diving: nothing can hit you' : me.swimming ? 'Swimming: no shooting' : eventOn('gravity') ? 'Low gravity' : me.heat >= 1 ? 'Spun up: top fire rate, slow walk' : me.heat > 0 ? 'Spinning up' : me.auto ? null : 'Auto fire off');
     if (me.stats.ramp && held && now - me.lastFire < 500) me.heat = Math.min(1, me.heat + dt / ABILITY.ramp.time);
     else if (!held || now - me.lastFire > 600) me.heat = 0;
     const rate = (moonPilot() ? ASCEND.volley.rate : me.pilot ? EVENTS.ship.strikeRate : me.stats.fireRate * (me.stats.ramp ? 1 + (me.stats.ramp - 1) * me.heat : 1)) * 0.97;
@@ -3713,6 +3736,15 @@ function updateHud(now) {
   }
   hud.setEvents(list.slice(0, 3));
   hud.setCharge(me.charge > 0 ? me.charge : me.heat > 0 && !me.dead ? me.heat : null);
+  const free = me.playing && !me.dead && !me.pilot && !me.offer && !me.evo;
+  const lesson = coach.update(now, { active: free, touch: touch.on, auto: me.auto, level: me.level });
+  if (lesson?.cheered) play('cardPick', 0.6);
+  hud.setCoach(lesson);
+  const top = leaderId !== me.id && roster.get(leaderId), mine = roster.get(me.id);
+  hud.setGoal(free ? coach.goal({
+    tier: CLASSES[me.cls].tier, ascend: me.ascend, mine: reign.mine, stage: reign.stage, resting: reign.resting,
+    leader: top && mine ? top.name : null, gap: top && mine ? top.score - mine.score : 0,
+  }) : null);
   compass.classList.toggle('is-open', me.playing && !me.dead);
 }
 

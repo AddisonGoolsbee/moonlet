@@ -2,7 +2,7 @@ import { html, render, nothing } from 'lit-html';
 import { classMap } from 'lit-html/directives/class-map.js';
 import { keyed } from 'lit-html/directives/keyed.js';
 import { unsafeSVG } from 'lit-html/directives/unsafe-svg.js';
-import { LEVEL_CAP, RARITY_NAMES } from '../shared/world.js';
+import { LEVEL_CAP, RARITY_NAMES, REIGN } from '../shared/world.js';
 import { CARD_ICONS } from './icons.js';
 
 const NAME_KEY = 'moonlet.name';
@@ -71,6 +71,8 @@ const ability = $('ability');
 const toasts = $('toasts');
 const evolve = $('evolve');
 const offer = $('offer');
+const coach = $('coach');
+const goal = $('goal');
 const prompt = $('prompt');
 const promptKey = $('prompt-key');
 const promptText = $('prompt-text');
@@ -97,6 +99,8 @@ let lastBossHp = 0;
 let reignStage = 0;
 let abilityReady = false;
 let promptShown = '';
+let coachShown = '';
+let goalShown = '';
 let dead = false;
 let deathTimer = 0;
 let banners = 0;
@@ -253,7 +257,11 @@ const classView = (option, i) => html`<button class="class" type="button" style=
   <span class="class__desc">${option.desc}</span>
 </button>`;
 
-const deathView = (byName, left, levelNow) => html`
+const capView = (key) => (key === 'mouse' || key === 'click'
+  ? html`<i class=${key === 'click' ? 'mouse mouse--left' : 'mouse'}></i>`
+  : html`<kbd class=${key.length > 1 ? 'wide' : ''}>${key}</kbd>`);
+
+const deathView = (byName, left, levelNow, tip) => html`
   <div class="death__card panel">
     <div class="death__stars"><i class="star"></i><i class="star"></i><i class="star"></i></div>
     <h2 class="death__title">Knocked out!</h2>
@@ -264,6 +272,7 @@ const deathView = (byName, left, levelNow) => html`
     </div>
     <button class="respawn" type="button" tabindex="-1" @mousedown=${noFocus} @click=${respawn}>Jump back in<kbd>Enter</kbd></button>
     <p class="death__note">You come back at <b>level <span>${levelNow}</span></b></p>
+    <p class="death__tip"><b>Tip</b>${tip}</p>
     <button id="death-home" class="death__home" type="button" tabindex="-1" @mousedown=${noFocus} @click=${() => listeners.home()}>Home</button>
   </div>`;
 
@@ -313,7 +322,7 @@ export const hud = {
     if (state === 'wait') {
       health.waitMax = Math.max(health.waitMax, seconds);
       health.left = health.waitMax > 0 ? (seconds / health.waitMax).toFixed(3) : '0';
-      health.text = `Healing in ${seconds.toFixed(1)}s`;
+      health.text = `Heals after ${seconds.toFixed(1)}s without a hit`;
     }
     if (state === 'heal') health.text = 'Healing';
     drawHealth();
@@ -415,6 +424,36 @@ export const hud = {
     prompt.classList.remove('is-open');
   },
 
+  setCoach(view) {
+    const next = view ? `${view.id}\n${view.title}\n${view.note}\n${view.keys}` : '';
+    if (next === coachShown) return;
+    const entering = !view || !coachShown.startsWith(`${view.id}\n`);
+    coachShown = next;
+    coach.classList.toggle('is-open', view !== null);
+    if (!view) return;
+    coach.classList.toggle('is-cheer', view.cheer);
+    const caps = view.cheer ? html`<i class="coach__check"></i>` : view.icon ? html`<i class=${view.icon}></i>` : view.keys.map(capView);
+    render(html`
+      ${view.cheer || view.icon || view.keys.length ? html`<span class="coach__caps">${caps}</span>` : nothing}
+      <span class="coach__text"><b>${view.title}</b>${view.note ? html`<small>${view.note}</small>` : nothing}</span>
+      <span class="coach__steps">${Array.from({ length: view.steps }, (_, i) => html`<i class=${classMap({ 'is-done': i < view.step || (i === view.step && view.cheer), 'is-now': i === view.step && !view.cheer })}></i>`)}</span>`, coach);
+    if (view.cheer) pop(coach, 1.12);
+    else if (entering) {
+      coach.animate(
+        [{ transform: 'translateY(22px) scale(.5)', opacity: 0 }, { transform: 'translateY(0) scale(1)', opacity: 1 }],
+        { duration: 420, easing: SPRING },
+      );
+    }
+  },
+
+  setGoal(info) {
+    const next = info ? `${info.icon}\n${info.text}` : '';
+    if (next === goalShown) return;
+    goalShown = next;
+    goal.classList.toggle('is-open', info !== null);
+    if (info) render(html`<i class=${info.icon}></i><span>${info.text}</span>`, goal);
+  },
+
   setAbility(label, ready) {
     ability.classList.toggle('is-on', label !== null);
     const isReady = label !== null && ready >= 1;
@@ -457,7 +496,8 @@ export const hud = {
       <div class="reign__track">
         <div class="reign__fill" style="width: ${atTop ? '100%' : percent(info.into, info.step)}"></div>
         <span class="reign__text">${atTop ? (info.mine ? 'Ascend!' : 'Max') : resting ? `Moon in ${clock(info.moonIn)}` : `${fmt(info.into)} / ${fmt(info.step)}`}</span>
-      </div>`, reign);
+      </div>
+      <p class="reign__hint">Hold the crown for ${REIGN.stages} stars to become the Moon</p>`, reign);
     if (info.stage > reignStage) pop(reign.querySelectorAll('.reign__stars .star')[info.stage - 1], 1.7);
     reignStage = info.stage;
   },
@@ -489,7 +529,7 @@ export const hud = {
     owned = new Map(cards.map((card) => [card.id, card.count]));
   },
 
-  showDeath(byName, seconds, levelNow) {
+  showDeath(byName, seconds, levelNow, tip) {
     clearInterval(deathTimer);
     const endsAt = performance.now() + seconds * 1000;
     let shown = -1;
@@ -497,7 +537,7 @@ export const hud = {
       const left = Math.max(0, Math.ceil((endsAt - performance.now()) / 1000));
       if (left === shown) return;
       shown = left;
-      render(deathView(byName, left, levelNow), death);
+      render(deathView(byName, left, levelNow, tip), death);
       pop(death.querySelector('.death__count'), 1.4);
       if (left > 0) return;
       clearInterval(deathTimer);

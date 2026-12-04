@@ -634,6 +634,17 @@ body:has(.death.is-open) .aim {
   paint-order: stroke fill;
 }
 
+.reign__hint {
+  margin: 0;
+  overflow: hidden;
+  font-size: 10.5px;
+  line-height: 1.2;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: .7;
+}
+
 .reign.is-mine .reign__fill {
   background: linear-gradient(#ff8fa4 0 40%, var(--berry) 40%);
 }
@@ -1634,6 +1645,7 @@ body:not(.is-playing) .pointer {
 .k-hit { color: var(--paper); }
 .k-hurt { color: #ff3b3b; font-size: 22px; }
 .k-heal { color: var(--go); }
+.k-dodge { color: var(--go); font-size: 20px; }
 .k-bad { color: #ff3350; text-transform: uppercase; }
 .k-stand { color: var(--gold); font-size: 30px; -webkit-text-stroke-width: 6px; animation-name: rise-crit; }
 
@@ -2300,6 +2312,138 @@ body:not(.is-playing) .pointer {
   font: 700 21px/1 var(--display);
 }
 
+.coach {
+  display: none;
+  align-items: center;
+  gap: 12px;
+  max-width: min(560px, 92vw);
+  padding: 7px 14px 10px 12px;
+  background: var(--paper);
+  border: 3px solid var(--ink);
+  border-radius: 16px;
+  box-shadow: var(--drop), inset 0 2px 0 rgba(255, 255, 255, .85);
+}
+
+.is-playing .coach.is-open {
+  display: flex;
+}
+
+.coach.is-cheer {
+  background: #d3f6cf;
+}
+
+.coach__caps {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
+.coach kbd {
+  display: grid;
+  place-items: center;
+  min-width: 34px;
+  height: 32px;
+  padding: 0 9px 1px;
+  background: var(--gold);
+  border: 3px solid var(--ink);
+  border-radius: 10px;
+  box-shadow: 0 4px 0 var(--ink);
+  font: 700 15px/1 var(--display);
+  animation: press 1s ease-in-out infinite;
+}
+
+.coach kbd:nth-child(2) { animation-delay: -.75s; }
+.coach kbd:nth-child(3) { animation-delay: -.5s; }
+.coach kbd:nth-child(4) { animation-delay: -.25s; }
+
+.coach .crown {
+  margin: 0 2px;
+  font-size: 30px;
+}
+
+.coach__check {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  background: var(--go);
+  border: 3px solid var(--ink);
+  border-radius: 50%;
+  box-shadow: 0 3px 0 var(--ink);
+}
+
+.coach__check::before {
+  content: '';
+  position: absolute;
+  left: 9px;
+  top: 4px;
+  width: 9px;
+  height: 15px;
+  border: solid var(--ink);
+  border-width: 0 4px 4px 0;
+  rotate: 45deg;
+}
+
+.coach__text {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.coach__text b {
+  font: 700 19px/1.15 var(--display);
+}
+
+.coach__text small {
+  font-size: 13px;
+  line-height: 1.25;
+  opacity: .72;
+}
+
+.coach__steps {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  margin-left: 2px;
+}
+
+.coach__steps i {
+  width: 9px;
+  height: 9px;
+  background: var(--white);
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+}
+
+.coach__steps .is-done {
+  background: var(--go);
+}
+
+.coach__steps .is-now {
+  background: var(--gold);
+}
+
+.goal {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 -3px;
+  color: var(--paper);
+  font: 600 13.5px/1.2 var(--display);
+  letter-spacing: .02em;
+  white-space: nowrap;
+  -webkit-text-stroke: 4px var(--ink);
+  paint-order: stroke fill;
+}
+
+.is-playing .goal.is-open {
+  display: flex;
+}
+
+.goal i {
+  font-size: 14px;
+}
+
 .death {
   position: fixed;
   inset: 0;
@@ -2492,6 +2636,25 @@ body:not(.is-playing) .pointer {
   background: var(--crystal);
   font-size: 14px;
   rotate: -2deg;
+}
+
+.death__tip {
+  margin: 10px 0 0;
+  font-size: 13px;
+  line-height: 1.35;
+  text-wrap: balance;
+}
+
+.death__tip b {
+  margin-right: 6px;
+  padding: 1px 8px 2px;
+  background: var(--ink);
+  border-radius: 999px;
+  color: var(--paper);
+  font: 600 10.5px/1.4 var(--display);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  vertical-align: 1px;
 }
 
 .death__home {
@@ -2819,15 +2982,62 @@ body:not(.is-playing) .pointer {
   font: 700 11px/1 var(--display);
 }
 
+.howto {
+  display: grid;
+  gap: 11px;
+  width: 100%;
+  padding: 11px 18px 13px;
+}
+
+.loop,
 .keys {
   display: grid;
   grid-template-columns: repeat(3, auto);
   justify-content: space-between;
   gap: 11px 18px;
-  width: 100%;
   margin: 0;
-  padding: 12px 18px 13px;
+  padding: 0;
   list-style: none;
+}
+
+.loop {
+  padding-bottom: 11px;
+  border-bottom: 2.5px dashed rgba(26, 33, 56, .28);
+}
+
+.loop li {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.loop b {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 27px;
+  height: 27px;
+  padding-bottom: 1px;
+  background: var(--gold);
+  border: 2.5px solid var(--ink);
+  border-radius: 50%;
+  box-shadow: 0 3px 0 var(--ink);
+  font: 700 14px/1 var(--display);
+}
+
+.loop span,
+.keys__what {
+  display: grid;
+  font-size: 14px;
+  font-weight: 900;
+  line-height: 1.15;
+}
+
+.loop small,
+.keys__what small {
+  font-size: 11px;
+  font-weight: 700;
+  opacity: .65;
 }
 
 .keys li {
@@ -2851,19 +3061,6 @@ body:not(.is-playing) .pointer {
 
 .keys kbd.wide {
   padding-inline: 14px;
-}
-
-.keys__what {
-  display: grid;
-  font-size: 14px;
-  font-weight: 900;
-  line-height: 1.15;
-}
-
-.keys__what small {
-  font-size: 11px;
-  font-weight: 700;
-  opacity: .65;
 }
 
 .mouse {
@@ -3095,6 +3292,7 @@ body:not(.is-playing) .pointer {
   .pick__star,
   .death.is-ready .respawn,
   .prompt kbd,
+  .coach kbd,
   .reign.is-mine,
   .reign.is-mine .reign__mult,
   .charge.is-full,
@@ -3123,7 +3321,7 @@ body:not(.is-playing) .pointer {
 
 .is-touch .touch-help {
   display: block;
-  padding: 10px 16px;
+  margin: 0;
   font-weight: 800;
   text-align: center;
 }
