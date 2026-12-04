@@ -187,49 +187,40 @@ function palm() {
   return merge(parts);
 }
 
-const BUSH_BLOBS = [
-  [[0, 0.4, 0], [0.56, 0.46, 0.56], '#4fb04c'],
-  [[0.45, 0.27, 0.18], [0.4, 0.33, 0.4], '#66c659'],
-  [[-0.4, 0.25, -0.22], [0.36, 0.3, 0.36], '#409a45'],
-];
-const BUSH_BERRIES = [[0, 0.5, 0.9], [0, 2.2, 0.6], [0, 4.0, 1.1], [0, 5.4, 0.4], [1, 1.0, 0.7], [1, 2.6, 0.35], [2, 4.4, 0.6]];
-
-function bush() {
-  return merge([
-    ...BUSH_BLOBS.map(([center, radii, color], i) => blob(center, radii, color, 40 + i)),
-    ...BUSH_BERRIES.map(([b, azimuth, elevation]) => ({
-      geo: new THREE.IcosahedronGeometry(0.085, 0),
-      color: '#e8343c',
-      matrix: xf(onBlob(BUSH_BLOBS[b][0], BUSH_BLOBS[b][1], azimuth, elevation, 1.05)),
-    })),
-  ]);
-}
-
 const BOULDER = [[-0.08, 0.32, 0], [0.82, 0.55, 0.74]];
 const PEBBLE = [[0.6, 0.13, 0.5], [0.28, 0.21, 0.25]];
-const IRON_SPOTS = [[0.4, 1.0], [1.7, 0.45], [2.9, 0.75], [4.3, 0.4], [5.4, 0.7]];
-const GOLD_SPOTS = [[0.9, 0.9], [2.2, 0.5], [3.4, 0.85], [4.6, 0.45], [5.7, 0.65], [0.2, 0.3]];
-
 const boulder = (color, pebbleColor, seed) => [blob(...BOULDER, color, seed), blob(...PEBBLE, pebbleColor, seed + 1)];
 
-function iron() {
+const ELDER_CROWN = [[0, 3.3, 0], [1.62, 1.45, 1.62]];
+const ELDER_BLOSSOMS = [[0.3, 0.9], [1.4, 0.5], [2.4, 1.0], [3.5, 0.55], [4.6, 0.85], [5.6, 0.45], [0.9, 0.15], [3.0, 0.1], [4.9, 0.2], [2.0, 1.35]];
+const CRAG = [[-0.1, 0.52, 0], [1.22, 0.92, 1.12]];
+const CRAG_QUARTZ = [[0.5, 1.0], [1.6, 0.5], [2.8, 0.85], [4.0, 0.45], [5.2, 0.9], [0.1, 0.25], [3.3, 0.2]];
+
+function elder() {
   return merge([
-    ...boulder('#7b675b', '#6c594e', 20),
-    ...IRON_SPOTS.map(([azimuth, elevation], i) => ({
-      geo: new THREE.BoxGeometry(0.38, 0.28, 0.32),
-      color: i % 2 ? '#e67c3a' : '#c9632c',
-      matrix: xf(onBlob(...BOULDER, azimuth, elevation, 1), [azimuth * 1.7, elevation * 2.3, azimuth + elevation]),
+    trunk(0.36, 0.52, 2.1, '#6f472b'),
+    blob(...ELDER_CROWN, '#3f9a4c', 4),
+    blob([1.05, 2.75, 0.4], [1.08, 0.95, 1.08], '#57b45a', 5),
+    blob([-0.95, 2.6, -0.5], [1.0, 0.9, 1.0], '#2f8444', 6),
+    blob([0.1, 2.5, -1.0], [0.85, 0.75, 0.85], '#4aa651', 7),
+    blob([-0.2, 2.45, 1.0], [0.8, 0.7, 0.8], '#378f47', 8),
+    ...ELDER_BLOSSOMS.map(([azimuth, elevation], i) => ({
+      geo: new THREE.OctahedronGeometry(0.2 - (i % 3) * 0.03, 0),
+      color: i % 2 ? '#ffffff' : '#ffc4e1',
+      matrix: xf(onBlob(...ELDER_CROWN, azimuth, elevation, 1.02), [azimuth, elevation * 2, 0]),
     })),
   ]);
 }
 
-function gold() {
+function crag() {
   return merge([
-    ...boulder('#939ca8', '#848d99', 30),
-    ...GOLD_SPOTS.map(([azimuth, elevation], i) => ({
-      geo: new THREE.OctahedronGeometry(0.21 - (i % 3) * 0.03, 0),
-      color: i % 2 ? '#ffdd55' : '#ffc21f',
-      matrix: xf(onBlob(...BOULDER, azimuth, elevation, 1), [azimuth, elevation * 2, 0]),
+    blob(...CRAG, '#7c8693', 12),
+    blob([0.86, 0.3, 0.66], [0.6, 0.46, 0.56], '#8b95a2', 13),
+    blob([-0.82, 0.24, -0.62], [0.5, 0.38, 0.5], '#6f7986', 14),
+    ...CRAG_QUARTZ.map(([azimuth, elevation], i) => ({
+      geo: new THREE.BoxGeometry(0.46, 0.32, 0.36),
+      color: i % 2 ? '#ffffff' : '#dfe8f5',
+      matrix: xf(onBlob(...CRAG, azimuth, elevation, 1), [azimuth * 1.7, elevation * 2.3, azimuth + elevation]),
     })),
   ]);
 }
@@ -328,10 +319,9 @@ export function buildNodeGeometries() {
     pineSnow: pine(['#2a7a6a', '#35917c', SNOW], true),
     oak: oak(),
     palm: palm(),
-    bush: bush(),
+    elder: elder(),
     rock: merge(boulder('#9aa3ad', '#8a939e', 10)),
-    iron: iron(),
-    gold: gold(),
+    crag: crag(),
     crystal: crystal(),
     stump: stump(),
     obsidian: obsidian(),

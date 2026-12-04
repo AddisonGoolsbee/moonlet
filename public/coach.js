@@ -35,7 +35,7 @@ const TIPS = [
   `Golden trees and rocks give ${LUCKY.xp} times the xp.`,
   'Hot springs heal you fast, but you cannot shoot while you soak.',
   'Shoot a red pod next to an enemy. The blast hurts them, never you.',
-  'Crystals and gold rocks pay far more xp than trees.',
+  'Big trees and big rocks pay several times what small ones do.',
   'Critters get faster and meaner at night. Stay on the sunny side while you are small.',
   'The crown holder is worth a bigger bounty. Gang up on them.',
   `You heal after ${BASE_STATS.regenDelay} seconds without taking a hit. Break off and come back.`,

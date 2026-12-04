@@ -11,7 +11,7 @@ import { coach } from './coach.js';
 import { lobby } from './lobby.js';
 import { audio as sound } from './audio.js';
 
-const NODE_COLOR = { pine: '#3f9d4f', oak: '#6cc24a', palm: '#58b85a', bush: '#ff4d6d', rock: '#9aa3ad', iron: '#d98b5f', gold: '#ffcf3f', crystal: '#6fe9ff', mega: '#8ff3ff', obsidian: '#6a4a8c', boom: '#ff5a2e' };
+const NODE_COLOR = { pine: '#3f9d4f', oak: '#6cc24a', elder: '#4fa844', palm: '#58b85a', rock: '#9aa3ad', crag: '#8d96a1', crystal: '#6fe9ff', mega: '#8ff3ff', obsidian: '#6a4a8c', boom: '#ff5a2e' };
 const CONFETTI = ['#ff4d6d', '#ffd84a', '#5ff2d6', '#a26bff', '#6cc24a', '#ffffff'];
 const CRITTER_COLOR = { blob: '#35c7b0', hopper: '#ff8ad1', spitter: '#6fc04f', golem: '#8d939c', sentinel: '#bff6ff', golden: '#ffd23f', shard: '#fff3a6', turret: '#7ad155' };
 const BIOME_COLOR = { sand: '#f3e2a4', meadow: '#93d65c', forest: '#5cb04a', high: '#a59f93', snow: '#f6fbff', ash: '#4d4753' };
@@ -335,7 +335,7 @@ function buildPlanet() {
 }
 
 let ocean = null;
-const TREES = new Set(['pine', 'oak', 'palm']);
+const STUMP_SCALE = { pine: 1, oak: 1, elder: 1.7, palm: 1 };
 
 const ghostMaterial = toonMaterial({ vertexColors: true, transparent: true, depthWrite: false });
 ghostMaterial.onBeforeCompile = (shader) => {
@@ -371,7 +371,7 @@ function buildNodes() {
     ghosts[key].count = 0;
     scene.add(ghosts[key]);
   }
-  const trees = world.nodes.filter((n) => TREES.has(n.type));
+  const trees = world.nodes.filter((n) => n.type in STUMP_SCALE);
   const stumps = new THREE.InstancedMesh(nodeGeos.stump, propMaterial, trees.length);
   stumps.frustumCulled = false;
   scene.add(stumps);
@@ -381,7 +381,7 @@ function buildNodes() {
     const view = {
       node: n,
       type: NODE_TYPES[n.type],
-      tree: TREES.has(n.type),
+      tree: n.type in STUMP_SCALE,
       mesh: meshes[key],
       ghost: ghosts[key],
       index: next[key]++,
@@ -403,11 +403,11 @@ function buildNodes() {
     nodeViews.push(view);
     view.mesh.setColorAt(view.index, WHITE);
     writeNode(view);
-    if (view.tree) stumps.setMatrixAt(stumpIndex++, tmpM.compose(view.pos, view.quat, tmpS.setScalar(n.scale)));
+    if (view.tree) stumps.setMatrixAt(stumpIndex++, tmpM.compose(view.pos, view.quat, tmpS.setScalar(n.scale * STUMP_SCALE[n.type])));
   }
 }
 
-const STONY = new Set(['rock', 'iron', 'gold', 'obsidian']);
+const STONY = new Set(['rock', 'crag', 'obsidian']);
 const WHITE = new THREE.Color(1, 1, 1), GOLD = new THREE.Color(2.1, 1.6, 0.45);
 const luckyNodes = new Set();
 
@@ -853,8 +853,8 @@ const play = (name, volume = 1, pitch = 1) => {
   if (volume > 0.03) sound.play(name, { volume: Math.min(1, volume), pitch });
 };
 const SHOOT = { longshot: 'shootHeavy', skywire: 'shootHeavy', orbiter: 'shootHeavy', sprayer: 'shootSpray', hedgehog: 'shootSpray', gatling: 'shootSpray', lobber: 'shootLob', gloop: 'shootLob', bertha: 'boulder' };
-const BREAK = { pine: 'breakTree', oak: 'breakTree', palm: 'breakTree', bush: 'breakBush', boom: 'breakBush', crystal: 'breakCrystal', mega: 'breakCrystal' };
-const HIT = { pine: 'hitTree', oak: 'hitTree', palm: 'hitTree', bush: 'hitTree', boom: 'hitFlesh', crystal: 'hitCrystal', mega: 'hitCrystal' };
+const BREAK = { pine: 'breakTree', oak: 'breakTree', elder: 'breakTree', palm: 'breakTree', boom: 'breakBush', crystal: 'breakCrystal', mega: 'breakCrystal' };
+const HIT = { pine: 'hitTree', oak: 'hitTree', elder: 'hitTree', palm: 'hitTree', boom: 'hitFlesh', crystal: 'hitCrystal', mega: 'hitCrystal' };
 let xpAt = 0;
 const sfx = {
   fire: (v, cls) => play(SHOOT[cls] || 'shoot', v),
@@ -3887,4 +3887,4 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 
-window.__moonlet = { me, avatars, nodeViews, roster, shots, critters, boss, keys, tick, get R() { return R; } };
+window.__moonlet = { me, avatars, nodeViews, roster, shots, critters, boss, keys, tour, places, tick, get R() { return R; } };

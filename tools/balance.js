@@ -66,7 +66,7 @@ for (const id of ['spitter', 'golem', 'sentinel', 'warden']) {
 }
 
 const xpPerMinute = (p) => {
-  const mix = [['pine', 3], ['rock', 2], ['iron', 1], ['blob', 2]];
+  const mix = [['oak', 3], ['rock', 2], ['crag', 1], ['blob', 2]];
   let xp = 0, seconds = 0;
   for (const [id, n] of mix) {
     const def = NODE_TYPES[id] || CRITTERS[id];

@@ -87,10 +87,9 @@ export const NODE_TYPES = {
   pine: { hp: 42, xp: 6, respawn: 25, radius: 0.75, height: 5.25 },
   oak: { hp: 42, xp: 6, respawn: 25, radius: 0.825, height: 4.5 },
   palm: { hp: 34, xp: 6, respawn: 25, radius: 0.6, height: 4.2 },
-  bush: { hp: 20, xp: 4, respawn: 20, radius: 0.9, height: 1.35 },
   rock: { hp: 64, xp: 8, respawn: 30, radius: 1.275, height: 1.35 },
-  iron: { hp: 100, xp: 14, respawn: 45, radius: 1.275, height: 1.5 },
-  gold: { hp: 155, xp: 24, respawn: 60, radius: 1.275, height: 1.35 },
+  elder: { hp: 150, xp: 20, respawn: 50, radius: 1.3, height: 7.1 },
+  crag: { hp: 240, xp: 32, respawn: 60, radius: 1.8, height: 2.2 },
   crystal: { hp: 225, xp: 40, respawn: 80, radius: 1.05, height: 2.55 },
   mega: { hp: 600, xp: 130, respawn: 120, radius: 1.5, height: 4.0 },
   spire: { hp: 2400, xp: 900, respawn: 180, radius: 1.6, height: 9.0 },
@@ -324,11 +323,11 @@ function fbm(noise, x, y, z, octaves) {
 }
 
 const BIOME_NODES = {
-  sand: [['palm', 0.45], ['rock', 0.3], ['bush', 0.25]],
-  meadow: [['oak', 0.34], ['bush', 0.2], ['rock', 0.24], ['iron', 0.14], ['pine', 0.08]],
-  forest: [['pine', 0.42], ['oak', 0.3], ['bush', 0.1], ['rock', 0.08], ['iron', 0.1]],
-  high: [['rock', 0.3], ['iron', 0.3], ['gold', 0.28], ['pine', 0.12]],
-  snow: [['crystal', 0.36], ['pine', 0.26], ['gold', 0.18], ['rock', 0.2]],
+  sand: [['palm', 0.55], ['rock', 0.4], ['crag', 0.05]],
+  meadow: [['oak', 0.6], ['rock', 0.25], ['elder', 0.09], ['crag', 0.06]],
+  forest: [['oak', 0.72], ['elder', 0.16], ['rock', 0.08], ['crag', 0.04]],
+  high: [['rock', 0.5], ['crag', 0.28], ['oak', 0.17], ['elder', 0.05]],
+  snow: [['crystal', 0.36], ['pine', 0.3], ['rock', 0.22], ['crag', 0.12]],
 };
 
 const ramp = (from, to, x) => {
