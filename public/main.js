@@ -11,10 +11,10 @@ import { coach } from './coach.js';
 import { lobby } from './lobby.js';
 import { audio as sound } from './audio.js';
 
-const NODE_COLOR = { pine: '#3f9d4f', oak: '#6cc24a', elder: '#4fa844', palm: '#58b85a', rock: '#9aa3ad', crag: '#8d96a1', crystal: '#6fe9ff', mega: '#8ff3ff', obsidian: '#6a4a8c', boom: '#ff5a2e' };
+const NODE_COLOR = { pine: '#3f9d4f', oak: '#6cc24a', elder: '#4fa844', palm: '#58b85a', rock: '#9aa3ad', crag: '#8d96a1', crystal: '#6fe9ff', mega: '#8ff3ff', core: '#ff7a1f', obsidian: '#6a4a8c', boom: '#ff5a2e' };
 const CONFETTI = ['#ff4d6d', '#ffd84a', '#5ff2d6', '#a26bff', '#6cc24a', '#ffffff'];
 const CRITTER_COLOR = { blob: '#35c7b0', hopper: '#ff8ad1', spitter: '#6fc04f', golem: '#8d939c', sentinel: '#bff6ff', golden: '#ffd23f', shard: '#fff3a6', turret: '#7ad155' };
-const BIOME_COLOR = { sand: '#f3e2a4', meadow: '#93d65c', forest: '#5cb04a', high: '#a59f93', snow: '#f6fbff', ash: '#4d4753' };
+const BIOME_COLOR = { sand: '#f3e2a4', meadow: '#93d65c', forest: '#5cb04a', high: '#a59f93', snow: '#f6fbff', ash: '#4d4753', scorch: '#2b2430' };
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const SWIM_DEPTH = -1;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -407,7 +407,7 @@ function buildNodes() {
   }
 }
 
-const STONY = new Set(['rock', 'crag', 'obsidian']);
+const STONY = new Set(['rock', 'crag', 'obsidian', 'core']);
 const WHITE = new THREE.Color(1, 1, 1), GOLD = new THREE.Color(2.1, 1.6, 0.45);
 const luckyNodes = new Set();
 
@@ -538,7 +538,7 @@ function updateNodes(dt) {
 }
 
 let placeGeos = null;
-const places = { holes: [], holeGlows: [], holeRings: [], geysers: [], zones: new Map(), swirl: [], steamAt: 0, sprayAt: 0 };
+const places = { holes: [], holeGlows: [], holeRings: [], geysers: [], zones: new Map(), swirl: [], lava: null, vents: [], steamAt: 0, sprayAt: 0 };
 const sprayGeo = new THREE.CylinderGeometry(0.16, 0.3, 1, 10, 1, true).translate(0, 0.5, 0);
 const sprayMaterial = new THREE.MeshBasicMaterial({ color: '#a8ecff', transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide });
 
@@ -610,6 +610,35 @@ function flatDisc(dir, radius, altitude, color, opacity) {
   return mesh;
 }
 
+// A patch of a sphere of radius `altitude`, so a wide level surface hugs the planet instead of lifting off at its rim.
+function capMesh(dir, radius, altitude, material) {
+  const rings = Math.ceil(radius / 1.5), spokes = 48, spots = [altitude * dir.x, altitude * dir.y, altitude * dir.z], faces = [];
+  const u = anyTangent(dir, new THREE.Vector3()), v = new THREE.Vector3().crossVectors(dir, u);
+  for (let i = 1; i <= rings; i++) {
+    for (let j = 0; j < spokes; j++) {
+      const a = (radius * i) / rings / R, turn = (j / spokes) * Math.PI * 2;
+      tmpA.copy(dir).multiplyScalar(Math.cos(a)).addScaledVector(u, Math.sin(a) * Math.cos(turn)).addScaledVector(v, Math.sin(a) * Math.sin(turn)).multiplyScalar(altitude);
+      spots.push(tmpA.x, tmpA.y, tmpA.z);
+    }
+  }
+  for (let j = 0; j < spokes; j++) {
+    const next = (j + 1) % spokes;
+    faces.push(0, 1 + j, 1 + next);
+    for (let i = 1; i < rings; i++) {
+      const a = 1 + (i - 1) * spokes, b = a + spokes;
+      faces.push(a + j, b + j, b + next, a + j, b + next, a + next);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(spots, 3));
+  geo.setIndex(faces);
+  const mesh = new THREE.Mesh(geo, material);
+  scene.add(mesh);
+  return mesh;
+}
+
+const LAVA_HOT = new THREE.Color('#ff8a2a').multiplyScalar(1.5), LAVA_COOL = new THREE.Color('#ff4a12').multiplyScalar(1.2);
+
 function buildPlaces() {
   const geos = placeGeos = buildPlaceGeometries(), L = world.landmarks, vec = (p) => new THREE.Vector3(p[0], p[1], p[2]);
   places.crown = vec(L.crown);
@@ -620,9 +649,17 @@ function buildPlaces() {
   scene.add(ship.mesh);
   tour.mesh = saucer(false);
   tour.mesh.visible = false;
-  placeOn(new THREE.Mesh(geos.springRocks, propMaterial), places.springs, 0.25);
-  flatDisc(places.springs, 6.4, R + 0.08, '#5ff2d6', 0.75);
-  flatDisc(places.volcano, PLACES.volcano.crater - 0.3, R + world.height(L.volcano[0], L.volcano[1], L.volcano[2]) + 0.9, '#ff6a1f', 1);
+  const rocks = new THREE.InstancedMesh(geos.springRock, propMaterial, L.springRim.length);
+  L.springRim.forEach((p, i) => {
+    const dir = vec(p), size = 0.8 + hash(i * 7) * 0.5;
+    tmpQ.setFromUnitVectors(Y_AXIS, dir).multiply(tmpQ2.setFromAxisAngle(Y_AXIS, hash(i * 13) * 6));
+    rocks.setMatrixAt(i, tmpM.compose(dir.multiplyScalar(R + 0.2), tmpQ, tmpS.setScalar(size)));
+    rocks.setColorAt(i, i % 3 ? WHITE : tmpColor.set('#e4dac8'));
+  });
+  scene.add(rocks);
+  capMesh(places.springs, 8.6, R + 0.09, new THREE.MeshBasicMaterial({ color: '#5ff2d6', transparent: true, opacity: 0.86, depthWrite: false }));
+  places.lava = capMesh(places.volcano, PLACES.volcano.radius - PLACES.volcano.slope + 0.3, R + PLACES.volcano.floor - PLACES.volcano.lava, new THREE.MeshBasicMaterial({ color: LAVA_HOT }));
+  places.vents = L.lava.map((pool) => vec(pool.p));
   for (const p of L.holes) {
     const dir = vec(p);
     places.holes.push(dir);
@@ -653,21 +690,47 @@ function buildPlaces() {
   }
 }
 
-const hill = { ring: null, flag: null, dir: new THREE.Vector3() };
+// A disc laid over the terrain: every vertex sits `lift` above the ground under it.
+function drapedDisc(dir, radius, lift, color, opacity) {
+  const rings = Math.ceil(radius), spokes = 48, spots = [], faces = [];
+  const u = anyTangent(dir, new THREE.Vector3()), v = new THREE.Vector3().crossVectors(dir, u);
+  const put = (a, turn) => {
+    tmpA.copy(dir).multiplyScalar(Math.cos(a)).addScaledVector(u, Math.sin(a) * Math.cos(turn)).addScaledVector(v, Math.sin(a) * Math.sin(turn)).normalize();
+    tmpA.multiplyScalar(R + ground(tmpA) + lift);
+    spots.push(tmpA.x, tmpA.y, tmpA.z);
+  };
+  put(0, 0);
+  for (let i = 1; i <= rings; i++) for (let j = 0; j < spokes; j++) put((radius * i) / rings / R, (j / spokes) * Math.PI * 2);
+  for (let j = 0; j < spokes; j++) {
+    const next = (j + 1) % spokes;
+    faces.push(0, 1 + j, 1 + next);
+    for (let i = 1; i < rings; i++) {
+      const a = 1 + (i - 1) * spokes, b = a + spokes;
+      faces.push(a + j, b + j, b + next, a + j, b + next, a + next);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(spots, 3));
+  geo.setIndex(faces);
+  const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide }));
+  scene.add(mesh);
+  return mesh;
+}
+
+const hill = { ring: null, dir: new THREE.Vector3() };
 
 function startHill(p) {
   endHill();
   hill.dir.set(p[0], p[1], p[2]).normalize();
-  hill.ring = flatDisc(hill.dir, EVENTS.hill.radius, R + ground(hill.dir) + 0.25, '#6dff9a', 0.22);
-  hill.flag = placeOn(new THREE.Mesh(placeGeos.flag, new THREE.MeshToonMaterial({ color: '#6dff9a', vertexColors: true })), hill.dir, 0, 1.4);
+  hill.ring = drapedDisc(hill.dir, EVENTS.hill.radius, 0.3, '#6dff9a', 0.26);
 }
 
 function endHill() {
   if (!hill.ring) return;
-  scene.remove(hill.ring, hill.flag);
+  scene.remove(hill.ring);
+  hill.ring.geometry.dispose();
   hill.ring.material.dispose();
-  hill.flag.material.dispose();
-  hill.ring = hill.flag = null;
+  hill.ring = null;
 }
 
 const FLAME_MAX = 1600;
@@ -785,7 +848,9 @@ function updatePlaces(now) {
   burst(tmpB.copy(tmpA).multiplyScalar(R + 0.3), tmpA, '#e8fffb', 1, 1.6);
   const hole = places.holes[Math.floor(Math.random() * 2)];
   burst(tmpB.copy(hole).multiplyScalar(R + world.height(hole.x, hole.y, hole.z) + 1.5), hole, Math.random() < 0.5 ? '#a26bff' : '#5ff2ff', 2, 3.5, 0.8);
-  burst(tmpB.copy(places.volcano).multiplyScalar(R + world.height(places.volcano.x, places.volcano.y, places.volcano.z) + 2), places.volcano, Math.random() < 0.5 ? '#ff7a2e' : '#57505c', 2, 6, 1.4);
+  places.lava.material.color.lerpColors(LAVA_COOL, LAVA_HOT, 0.5 + 0.5 * Math.sin(t * 1.7));
+  const vent = places.vents[Math.floor(Math.random() * places.vents.length)];
+  burst(tmpB.copy(vent).multiplyScalar(R + PLACES.volcano.floor - PLACES.volcano.lava + 0.2), vent, Math.random() < 0.6 ? '#ff7a2e' : '#57505c', 2, 5, 1.2);
 }
 
 const P_MAX = 420;
@@ -1974,7 +2039,7 @@ makeGuide('crown', '#ffd84a', '♛');
 makeGuide('boss', '#ff7a6a', '☾');
 makeGuide('ship', '#fff1d0', '▲');
 makeGuide('gold', '#ffe066', '★');
-makeGuide('hill', '#6dff9a', '⚑');
+makeGuide('hill', '#6dff9a', '▲');
 makeGuide('blackhole', '#a26bff', '◉');
 makeGuide('giant', '#ff4d6d', '◆');
 
@@ -3840,7 +3905,7 @@ function updateHud(now) {
   hud.setHealth(me.hp, me.maxHp);
   const names = {
     swarm: (n) => `Swarm hunting ${n}`, gravity: () => 'Low gravity', eclipse: () => 'Eclipse', bounty: (n) => `Bounty on ${n}`, ship: (n) => `${n} is flying the ship`,
-    hill: () => 'Hold the hill', flood: () => 'Flood', rush: () => 'Gold rush', erupt: () => 'Eruption', ascend: (n) => `${n} is the Moon`,
+    hill: () => 'King of the hill', flood: () => 'Flood', rush: () => 'Gold rush', erupt: () => 'Eruption', ascend: (n) => `${n} is the Moon`,
     shuffle: () => 'Shuffle', fog: () => 'Fog', potato: (n) => `Hot potato: ${n}`, blackhole: () => 'Black hole', giant: (n) => `Giant: ${n}`,
   };
   const list = [];

@@ -191,37 +191,22 @@ const BOULDER = [[-0.08, 0.32, 0], [0.82, 0.55, 0.74]];
 const PEBBLE = [[0.6, 0.13, 0.5], [0.28, 0.21, 0.25]];
 const boulder = (color, pebbleColor, seed) => [blob(...BOULDER, color, seed), blob(...PEBBLE, pebbleColor, seed + 1)];
 
-const ELDER_CROWN = [[0, 3.3, 0], [1.62, 1.45, 1.62]];
-const ELDER_BLOSSOMS = [[0.3, 0.9], [1.4, 0.5], [2.4, 1.0], [3.5, 0.55], [4.6, 0.85], [5.6, 0.45], [0.9, 0.15], [3.0, 0.1], [4.9, 0.2], [2.0, 1.35]];
-const CRAG = [[-0.1, 0.52, 0], [1.22, 0.92, 1.12]];
-const CRAG_QUARTZ = [[0.5, 1.0], [1.6, 0.5], [2.8, 0.85], [4.0, 0.45], [5.2, 0.9], [0.1, 0.25], [3.3, 0.2]];
-
 function elder() {
   return merge([
-    trunk(0.36, 0.52, 2.1, '#6f472b'),
-    blob(...ELDER_CROWN, '#3f9a4c', 4),
-    blob([1.05, 2.75, 0.4], [1.08, 0.95, 1.08], '#57b45a', 5),
-    blob([-0.95, 2.6, -0.5], [1.0, 0.9, 1.0], '#2f8444', 6),
-    blob([0.1, 2.5, -1.0], [0.85, 0.75, 0.85], '#4aa651', 7),
-    blob([-0.2, 2.45, 1.0], [0.8, 0.7, 0.8], '#378f47', 8),
-    ...ELDER_BLOSSOMS.map(([azimuth, elevation], i) => ({
-      geo: new THREE.OctahedronGeometry(0.2 - (i % 3) * 0.03, 0),
-      color: i % 2 ? '#ffffff' : '#ffc4e1',
-      matrix: xf(onBlob(...ELDER_CROWN, azimuth, elevation, 1.02), [azimuth, elevation * 2, 0]),
-    })),
+    trunk(0.36, 0.52, 2.1, '#5c3a22'),
+    blob([0, 3.3, 0], [1.62, 1.45, 1.62], '#2f7d3c', 4),
+    blob([1.05, 2.75, 0.4], [1.08, 0.95, 1.08], '#3a8f46', 5),
+    blob([-0.95, 2.6, -0.5], [1.0, 0.9, 1.0], '#256b34', 6),
+    blob([0.1, 2.5, -1.0], [0.85, 0.75, 0.85], '#33853f', 7),
+    blob([-0.2, 2.45, 1.0], [0.8, 0.7, 0.8], '#2a7438', 8),
   ]);
 }
 
 function crag() {
   return merge([
-    blob(...CRAG, '#7c8693', 12),
-    blob([0.86, 0.3, 0.66], [0.6, 0.46, 0.56], '#8b95a2', 13),
-    blob([-0.82, 0.24, -0.62], [0.5, 0.38, 0.5], '#6f7986', 14),
-    ...CRAG_QUARTZ.map(([azimuth, elevation], i) => ({
-      geo: new THREE.BoxGeometry(0.46, 0.32, 0.36),
-      color: i % 2 ? '#ffffff' : '#dfe8f5',
-      matrix: xf(onBlob(...CRAG, azimuth, elevation, 1), [azimuth * 1.7, elevation * 2.3, azimuth + elevation]),
-    })),
+    blob([-0.1, 0.52, 0], [1.22, 0.92, 1.12], '#5f6874', 12),
+    blob([0.86, 0.3, 0.66], [0.6, 0.46, 0.56], '#6c7581', 13),
+    blob([-0.82, 0.24, -0.62], [0.5, 0.38, 0.5], '#535c68', 14),
   ]);
 }
 
@@ -328,7 +313,7 @@ export function buildNodeGeometries() {
     boom: boom(),
   };
   for (const geo of Object.values(geos)) geo.scale(RESOURCE_SCALE, RESOURCE_SCALE, RESOURCE_SCALE);
-  return { ...geos, shard: shard(), mega: mega(), spire: crownSpire() };
+  return { ...geos, shard: shard(), mega: mega(), spire: crownSpire(), core: obsidian().scale(2.4, 2.4, 2.4) };
 }
 
 const quill = (center, radii, azimuth, elevation, size, color) => ({
@@ -591,18 +576,8 @@ function geyser() {
   ]);
 }
 
-function springRocks() {
-  return merge(around(28, (a, i) => {
-    const size = 0.36 + hash(i, 4, 5, 6) * 0.22;
-    const reach = 5.1 + hash(i, 7, 8, 9) * 0.3;
-    const angle = a + hash(i, 1, 2, 3) * 0.12;
-    return blob(
-      [Math.sin(angle) * reach, size * 0.15, Math.cos(angle) * reach],
-      [size * 1.15, size * 0.6, size * 1.15],
-      i % 3 ? '#e9e3d7' : '#d6cdbd',
-      190 + i,
-    );
-  }));
+function springRock() {
+  return merge([blob([0, 0.06, 0], [0.5, 0.26, 0.5], '#e9e3d7', 190)]);
 }
 
 const SPIRE_SHARDS = [
@@ -656,39 +631,15 @@ function pod() {
   ]);
 }
 
-const PENNANT = [[0, 0], [0.75, 0.14], [1.5, -0.1], [2.25, 0.05]];
-
-function flag() {
-  const cloth = [];
-  for (let i = 0; i < PENNANT.length - 1; i++) {
-    const [[x0, z0], [x1, z1]] = [PENNANT[i], PENNANT[i + 1]];
-    const spread = (x) => 0.75 * (1 - x / 2.25);
-    const a = [x0, 5.05 + spread(x0), z0];
-    const b = [x0, 5.05 - spread(x0), z0];
-    const c = [x1, 5.05 + spread(x1), z1];
-    const d = [x1, 5.05 - spread(x1), z1];
-    cloth.push(...a, ...b, ...d, ...a, ...d, ...c, ...a, ...d, ...b, ...a, ...c, ...d);
-  }
-  const pennant = new THREE.BufferGeometry();
-  pennant.setAttribute('position', new THREE.Float32BufferAttribute(cloth, 3));
-  return merge([
-    blob([0, 0, 0], [0.4, 0.22, 0.4], '#3a3f4a', 210),
-    prism(0.06, 0.09, 6, 6, '#2a2f3a', [0, 3, 0]),
-    ball(0.13, '#2a2f3a', [0, 6, 0]),
-    { geo: pennant, color: '#f4f6fb', matrix: xf([0.05, 0, 0]) },
-  ]);
-}
-
 export function buildPlaceGeometries() {
   return {
     portal: portal(),
     geyser: geyser(),
-    springRocks: springRocks(),
+    springRock: springRock(),
     crownSpire: crownSpire(),
     ship: ship(),
     tour: ship('#8a5cff'),
     pod: pod(),
-    flag: flag(),
   };
 }
 

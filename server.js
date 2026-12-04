@@ -75,7 +75,8 @@ const ME_HP_MS = 250;
 const STOMP_GAP_MS = 1000;
 const HOLE_REACH = 3;
 const HOLE_EXIT = 2.5;
-const LAVA_CEILING = 3.6;
+const LAVA_CEILING = 0.8;
+const LAVA_MARGIN = 0.9;
 const SHELL_CEILING = 5.4;
 const HAZARD_S = HAZARD_TICKS * TICK_MS / 1000;
 
@@ -193,14 +194,14 @@ const nodes = world.nodes.map((n) => ({
   id: n.id, type: n.type, def: NODE_TYPES[n.type], p: [n.x, n.y, n.z], hp: NODE_TYPES[n.type].hp, respawnAt: 0,
   top: NODE_TYPES[n.type].height * n.scale, solid: NODE_TYPES[n.type].radius * n.scale + NODE_PAD, lucky: false, fuse: null,
 }));
-const PLAIN_NODES = new Set(['boom', 'mega', 'obsidian', 'spire']);
+const PLAIN_NODES = new Set(['boom', 'mega', 'obsidian', 'core', 'spire']);
 const rollLucky = (node) => !PLAIN_NODES.has(node.type) && Math.random() < LUCKY.chance;
 for (const node of nodes) node.lucky = rollLucky(node);
 const NODE_AT = Float64Array.from(nodes.flatMap((n) => n.p));
 const NODE_RATE = Float64Array.from(nodes, (n) => (n.def.blast ? -1 : n.def.xp / n.def.hp));
 const fuses = new Set();
-const CROWN_KEEPOUT = PLACES.crown.sentinelRing + CRITTERS.sentinel.sense * Math.min(1, R / 54) + 3;
-const LAVA_KEEPOUT = PLACES.volcano.crater + 1.5;
+const CROWN_KEEPOUT = PLACES.crown.sentinelRing[1] + CRITTERS.sentinel.sense * Math.min(1, R / 54) + 3;
+const LAVA_KEEPOUT = PLACES.volcano.moat.ring + PLACES.volcano.moat.r[1] + 1.5;
 
 const conns = new Set();
 const players = new Map();
@@ -315,7 +316,11 @@ function findPoints(what, fits) {
 const spawnPoints = findPoints('valid spawn point', (h) => h > 0.4 && h < 2.0);
 const highPoints = findPoints('high ground for golems', (h) => h > GOLEM_SPAWN_FLOOR);
 const CRITTER_HOME = { blob: spawnPoints, hopper: spawnPoints, spitter: spawnPoints, golem: highPoints, popper: spawnPoints, charger: spawnPoints };
-const sentinelPosts = lm.sentinels.map((p) => ({ p, left: 0, critter: null }));
+const posts = [
+  ...lm.sentinels.map((p) => ({ type: 'sentinel', p, wait: CRITTERS.sentinel.respawn, extra: {}, left: 0, critter: null })),
+  ...lm.lair.map((p, i) => ({ type: i < PLACES.volcano.lair.chargers ? 'charger' : 'golem', p, wait: PLACES.volcano.lair.respawn, extra: { temp: true, anchor: lm.volcano }, left: 0, critter: null })),
+];
+const manPost = (post) => { post.critter = spawnCritter(post.type, post.p.slice(), { ...post.extra, post }); };
 
 const GRID_N = 32;
 const GRID_REACH = 0.1 + Math.max(
@@ -1822,7 +1827,7 @@ function sweepShots(now) {
 }
 
 const newWalker = () => ({ side: Math.random() < 0.5 ? 1 : -1, detour: 0, detourLeft: 0 });
-const above = (floor) => (pos) => heightAt(pos) >= floor;
+const above = (floor) => (pos) => heightAt(pos) >= floor && world.lavaGap(pos[0], pos[1], pos[2]) > 0;
 const onLand = above(LAND_MIN);
 
 const NAV_N = Math.ceil((Math.PI * R) / (2 * NAV_STEP));
@@ -2002,7 +2007,7 @@ function populateCritters() {
       left -= n;
     }
   }
-  for (const post of sentinelPosts) post.critter = spawnCritter('sentinel', post.p.slice(), { post });
+  for (const post of posts) manPost(post);
 }
 
 function removeCritter(critter, by) {
@@ -2011,7 +2016,7 @@ function removeCritter(critter, by) {
   broadcast({ t: 'cx', id: critter.id, by });
   if (critter.post) {
     critter.post.critter = null;
-    critter.post.left = critter.def.respawn;
+    critter.post.left = critter.post.wait;
     return;
   }
   if (critter.owner !== 0 || critter.temp) return;
@@ -2319,10 +2324,10 @@ function refillCritters(dt) {
     for (const mate of mates) critterQueue.splice(critterQueue.indexOf(mate), 1);
     spawnPack('blob', mates.length + 1);
   }
-  for (const post of sentinelPosts) {
+  for (const post of posts) {
     if (post.critter) continue;
     post.left -= dt;
-    if (post.left <= 0) post.critter = spawnCritter('sentinel', post.p.slice(), { post });
+    if (post.left <= 0) manPost(post);
   }
 }
 
@@ -2344,9 +2349,7 @@ function hazards(now) {
   for (const zone of zones.values()) if (now >= zone.until) zones.delete(zone.id);
   for (const pl of players.values()) {
     if (pl.dead) continue;
-    if (pl.y < LAVA_CEILING && dist(pl.p, lm.volcano) <= PLACES.volcano.crater) {
-      hurtPlayer(pl, PLACES.volcano.lavaDps * HAZARD_S, LAVA, now);
-    }
+    if (pl.y < LAVA_CEILING && world.lavaGap(pl.p[0], pl.p[1], pl.p[2]) < 0) hurtPlayer(pl, PLACES.volcano.lavaDps * HAZARD_S, LAVA, now);
     if (timedIs('blackhole') && dist(pl.p, timed.p) <= EVENTS.blackhole.core) hurtPlayer(pl, EVENTS.blackhole.dps * HAZARD_S, HOLE, now);
     if (pl.dead || pl.y >= JUMP_DODGE) continue;
     for (const zone of zones.values()) {
@@ -2486,15 +2489,26 @@ function startTimed(k, target, extra) {
 function tickHill(now, dt) {
   timed.tickIn -= dt;
   if (timed.tickIn > 0) return;
-  timed.tickIn += 1;
+  const cfg = EVENTS.hill;
+  timed.tickIn += cfg.every;
   for (const pl of players.values()) {
-    if (!pl.dead && dist(pl.p, timed.p) <= EVENTS.hill.radius) gainXp(pl, EVENTS.hill.xp, 'hill');
+    if (!pl.dead && dist(pl.p, timed.p) <= cfg.radius) gainXp(pl, Math.max(cfg.xp, cfg.share * xpNeed(pl.level)), 'hill');
   }
 }
 
 function tickFlood() {
   const cfg = EVENTS.flood, elapsed = cfg.duration - timed.left;
   sea = r2(cfg.rise * Math.max(0, Math.min(1, elapsed / cfg.swell, timed.left / cfg.swell)));
+}
+
+let spitIn = PLACES.volcano.spit.every;
+function spitLava(now, dt) {
+  spitIn -= dt;
+  if (spitIn > 0) return;
+  const cfg = PLACES.volcano.spit;
+  spitIn = cfg.every;
+  const near = [...players.values()].filter((pl) => !pl.dead && !pl.piloting && dist(pl.p, lm.volcano) < PLACES.volcano.radius - PLACES.volcano.slope);
+  if (near.length) dropRock(scatter(pickOne(near).p, cfg.near), EVENTS.erupt.warn, 'fire', now);
 }
 
 function tickErupt(now, dt) {
@@ -3106,7 +3120,7 @@ const botStride = (bot, now) => runSpeed(bot, now) * firingPace(bot, now);
 // The bot's body: what it can sense and how an order turns into movement, jumps and shots. Every choice comes from its brain.
 
 function hazardAt(p) {
-  if (dist(p, lm.volcano) < LAVA_KEEPOUT) return lm.volcano;
+  if (world.lavaGap(p[0], p[1], p[2]) < LAVA_MARGIN) return lm.volcano;
   if (timedIs('blackhole') && dist(p, timed.p) < EVENTS.blackhole.core + BOT_HOLE_GAP) return timed.p;
   for (const zone of zones.values()) if (dist(p, zone.p) < zone.r + 0.5) return zone.p;
   for (const rock of falling) if (dist(p, rock.p) < rock.r + 0.5) return rock.p;
@@ -3640,6 +3654,7 @@ function simulate(now, dt) {
     refillCritters(dt);
     tickCritters(now, dt);
     tickEvents(now, dt);
+    spitLava(now, dt);
   } else if (CLI) {
     if (arena.wild) refillCritters(dt);
     tickCritters(now, dt);
@@ -3733,7 +3748,7 @@ function resetArena() {
   zones.clear();
   fuses.clear();
   critterQueue.length = 0;
-  for (const post of sentinelPosts) Object.assign(post, { critter: null, left: 0 });
+  for (const post of posts) Object.assign(post, { critter: null, left: 0 });
   for (const node of nodes) Object.assign(node, { hp: node.def.hp, lucky: arena.world && rollLucky(node), fuse: null, respawnAt: 0 });
   boss = null;
   moonFreeAt = 0;
