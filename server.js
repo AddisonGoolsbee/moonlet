@@ -1348,7 +1348,7 @@ function respawnNodes(now) {
 
 function addShot(spec) {
   const shot = {
-    lift: 0, h0: 0, split: false, blast: 0, slow: 1, fanned: false, ...spec, id: nextShotId++, p0: spec.p0.map(r5), d: spec.d.map(r5),
+    lift: 0, h0: 0, split: false, blast: 0, slow: 1, fanned: false, bounced: false, ...spec, id: nextShotId++, p0: spec.p0.map(r5), d: spec.d.map(r5),
     damage0: spec.damage, dist: 0, reach: 0, from: [0, 0, 0], to: [0, 0, 0], seen: null, done: false,
   };
   shot.u0 = unit(shot.p0);
@@ -1521,7 +1521,7 @@ function deflect(shot, pl, pos, travelled) {
   const origin = unit(pos), back = tangent(origin, flip(carry(shot.p0, shot.d, travelled / R)));
   const split = pl.stats.prism > 0 && !shot.fanned;
   const spec = {
-    owner: pl.id, p0: origin, sp: shot.sp, slow: shot.slow, rg: shot.rg, r: shot.r, t0: timeAt(shot, travelled), flags: shot.flags, pierce: 0, splash: 0, blast: shot.blast, fanned: shot.fanned || split,
+    owner: pl.id, p0: origin, sp: shot.sp, slow: shot.slow, rg: shot.rg, r: shot.r, t0: timeAt(shot, travelled), flags: shot.flags, pierce: 0, splash: 0, blast: shot.blast, fanned: shot.fanned || split, bounced: true,
     kind: shot.kind === SHOT_KIND.boulder ? SHOT_KIND.boulder : SHOT_KIND.normal, damage: shot.damage0 * (split ? PRISM_DAMAGE : 1),
   };
   const made = (split ? [-PRISM_FAN, 0, PRISM_FAN] : [0]).map((turn) => addShot({ ...spec, d: turn === 0 ? back : rotate(origin, back, turn) }));
@@ -1650,7 +1650,7 @@ function impact(shot, owner, { d, target, kind }, now) {
   const pos = shotPosition(shot.p0, shot.d, d, [0, 0, 0]);
   if (kind === 'node') hurtNode(target, shot.damage, owner, now);
   else if (kind === 'boss') leech(owner, hurtBoss(shot.damage, owner, now));
-  else if (kind === 'player' && shielded(target, now)) {
+  else if (kind === 'player' && shielded(target, now) && !shot.bounced) {
     deflect(shot, target, pos, d);
     return true;
   } else {
