@@ -34,7 +34,7 @@ function openRoom(settings) {
   const code = newCode();
   const env = { ...process.env, MOONLET_ROOM: JSON.stringify({ code, settings }) };
   delete env.SEED;
-  const child = fork(SERVER, [], { env, execArgv: [`--max-old-space-size=${ROOM_HEAP_MB}`], stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
+  const child = fork(SERVER, [], { env, execArgv: [`--max-old-space-size=${ROOM_HEAP_MB}`, '--max-semi-space-size=2'], stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
   const room = { code, settings, child, humans: 0, live: false, idle: null, ends: [] };
   rooms.set(code, room);
   return new Promise((resolve, reject) => {

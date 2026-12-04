@@ -1,7 +1,6 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import esbuild from 'esbuild';
 import sirv from 'sirv';
 import { WebSocketServer } from 'ws';
 import {
@@ -3628,6 +3627,7 @@ function startWorld() {
 }
 
 async function startServer() {
+  const { default: esbuild } = await import('esbuild');
   const bundler = await esbuild.context({
     entryPoints: [path.join(ROOT, 'public', 'main.js')], outdir: path.join(ROOT, 'build'),
     bundle: true, format: 'esm', minify: true, sourcemap: 'linked', logLevel: 'warning',
