@@ -98,19 +98,22 @@ export const NODE_TYPES = {
 };
 
 export const CRITTERS = {
-  blob: { hp: 68, speed: 4.4, radius: 0.8, height: 1.0, touch: 8, xp: 12, sense: 13, count: 24 },
-  hopper: { hp: 30, speed: 7, radius: 0.6, height: 1.0, touch: 0, xp: 16, sense: 10, count: 14 },
-  spitter: { hp: 82, speed: 2.6, radius: 0.8, height: 1.4, touch: 0, xp: 24, sense: 20, count: 6, shoot: { every: 1.6, damage: 24, speed: 13, range: 17, radius: 0.45, burst: 1 } },
-  golem: { hp: 480, speed: 3.4, radius: 1.7, height: 2.9, touch: 30, xp: 220, sense: 18, count: 6, slam: { reach: 4.5, wind: 0.75, radius: 5.5, damage: 50, knock: 7, every: 2.8, leap: { near: 7, far: 16, wind: 0.55, seconds: 0.75, every: 6 } } },
-  sentinel: { hp: 1050, speed: 0, radius: 1.5, height: 3.3, touch: 0, xp: 300, sense: 26, count: 0, respawn: 90, shoot: { every: 1.3, damage: 25, speed: 22, range: 28, radius: 0.5, burst: 3 } },
-  golden: { hp: 120, speed: 10, radius: 0.6, height: 1.1, touch: 0, xp: 400, sense: 18, count: 0 },
-  shard: { hp: 60, speed: 0, radius: 0.9, height: 1.6, touch: 0, xp: 150, sense: 0, count: 0 },
-  warden: { hp: 650, speed: 3.4, radius: 1.8, height: 3.3, touch: 45, xp: 400, sense: 22, count: 0, shoot: { every: 1.2, damage: 38, speed: 20, range: 24, radius: 0.6, burst: 3 } },
-  turret: { hp: 117, speed: 0, radius: 0.7, height: 1.0, touch: 0, xp: 20, sense: 16, count: 0, shoot: { every: 0.7, damage: 0.329, speed: 26, range: 16, radius: 0.35, burst: 1 } },
-  popper: { hp: 40, speed: 6, radius: 0.6, height: 1.0, touch: 0, xp: 18, sense: 16, count: 8, fuse: { range: 2.4, seconds: 0.8, radius: 3.6, damage: 60 } },
-  charger: { hp: 180, speed: 3, radius: 1.0, height: 1.5, touch: 0, xp: 45, sense: 18, count: 6, charge: { range: 11, wind: 0.7, speed: 18, seconds: 0.75, damage: 55, knock: 6, every: 3.5 } },
+  blob: { hp: 68, speed: 4.4, radius: 0.8, height: 1.3, touch: 8, xp: 12, sense: 13, count: 24 },
+  hopper: { hp: 30, speed: 7, radius: 0.4, height: 1.0, touch: 0, xp: 16, sense: 10, count: 14 },
+  spitter: { hp: 82, speed: 2.6, radius: 0.7, height: 1.6, touch: 0, xp: 24, sense: 20, count: 6, shoot: { every: 1.6, damage: 24, speed: 13, range: 17, radius: 0.45, burst: 1 } },
+  golem: { hp: 480, speed: 3.4, radius: 1.5, height: 2.9, touch: 30, xp: 220, sense: 18, count: 6, slam: { reach: 4.5, wind: 0.75, radius: 5.5, damage: 50, knock: 7, every: 2.8, leap: { near: 7, far: 16, wind: 0.55, seconds: 0.75, every: 6 } } },
+  sentinel: { hp: 1050, speed: 0, radius: 1.0, height: 3.3, lift: 0.9, touch: 0, xp: 300, sense: 26, count: 0, respawn: 90, shoot: { every: 1.3, damage: 25, speed: 22, range: 28, radius: 0.5, burst: 3 } },
+  golden: { hp: 120, speed: 10, radius: 0.45, height: 1.1, touch: 0, xp: 400, sense: 18, count: 0 },
+  shard: { hp: 60, speed: 0, radius: 0.75, height: 1.6, lift: 0.15, touch: 0, xp: 150, sense: 0, count: 0 },
+  warden: { hp: 650, speed: 3.4, radius: 1.7, height: 3.3, touch: 45, xp: 400, sense: 22, count: 0, shoot: { every: 1.2, damage: 38, speed: 20, range: 24, radius: 0.6, burst: 3 } },
+  turret: { hp: 117, speed: 0, radius: 0.4, height: 1.0, touch: 0, xp: 20, sense: 16, count: 0, shoot: { every: 0.7, damage: 0.329, speed: 26, range: 16, radius: 0.35, burst: 1 } },
+  popper: { hp: 40, speed: 6, radius: 0.6, height: 1.1, touch: 0, xp: 18, sense: 16, count: 8, fuse: { range: 2.4, seconds: 0.8, radius: 3.6, damage: 60 } },
+  charger: { hp: 180, speed: 3, radius: 1.0, height: 1.3, touch: 0, xp: 45, sense: 18, count: 6, charge: { range: 11, wind: 0.7, speed: 18, seconds: 0.75, damage: 55, knock: 6, every: 3.5 } },
 };
 export const CRITTER_KEYS = Object.keys(CRITTERS);
+export const LEAP_RISE = 5;
+export const leapHeight = (share) => (share > 0 && share < 1 ? Math.sin(share * Math.PI) * LEAP_RISE : 0);
+export const critterBase = (def, leapShare) => (def.lift ?? 0) + leapHeight(leapShare);
 export const ENRAGE = { speed: 1.35, touch: 1.5, sense: 1.4 };
 
 export const ABILITY = {

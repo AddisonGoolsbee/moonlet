@@ -9,7 +9,7 @@ import {
   DEATH_LEVEL_KEEP, RARITY_WEIGHTS, UNDERDOG, SHOT_CANCEL, REIGN, ASCEND, DEATH_SCORE_KEEP, STOMP_RADIUS, STOMP_FALLOFF, STOMP_HOP, SWIM, SPAWN_CLEARANCE, LUCKY, maxHpAt, xpNeed, xpTotal, bounty, sizeOf, paceOf, sunDirection, isNight, NODE_TYPES,
   CRITTERS, CRITTER_KEYS, ENRAGE, ABILITY, PLACES, EVENTS, SHOT_KIND, CLASSES, CLASS_KEYS, evolutionsOf,
   classForLevel, CARDS, deriveStats, MEND, shotRange, shotPosition, shotAltitude, spreadOf, LAUNCH_FADE, MAX_ELEVATION, PLAYER_HEIGHT, JUMP_GRAVITY, GRAVITY, JUMP_COOLDOWN, AIR_DODGE, mulberry32, makeWorld, configureWorld,
-  FIRE_CEILING, NODE_PAD, WARP, arc, arcY, arcV, arcLeft, diveY, noSlows, slowPace,
+  FIRE_CEILING, NODE_PAD, WARP, arc, arcY, arcV, arcLeft, diveY, noSlows, slowPace, critterBase,
 } from './shared/world.js';
 import { ROOM_CODE } from './shared/rooms.js';
 import { roomApi, enterRoom } from './rooms.js';
@@ -1580,6 +1580,7 @@ function spark(shot, hit, pos, owner, now) {
   if (points.length > 1) broadcast({ t: 'zap', p: points.map((p) => p.map(r4)), by: owner.id });
 }
 
+const leapShare = (critter, now) => (critter.smash?.up ? (now - critter.smash.at) / (critter.smash.until - critter.smash.at) : 0);
 const altitudeOf = (shot, travelled) => shotAltitude(travelled, shot.rg, shot.lift) + shot.h0 * Math.max(0, 1 - travelled / LAUNCH_FADE);
 const unseen = (shot, target) => shot.seen === null || !shot.seen.includes(target);
 const level = (shot, alt, bottom, top) => alt - shot.r <= top && alt + shot.r >= bottom;
@@ -1631,7 +1632,8 @@ function firstHit(shot, owner, from, to, now) {
     if (crittersMoved) gridCritters();
     for (const critter of critterGrid[cellOf(mid, CRITTER_N)]) {
       if (critters.get(critter.id) !== critter || critter.owner === shot.owner || !unseen(shot, critter)) continue;
-      consider(firstTouch(shot, from, to, critter.p, shot.r + critter.def.radius, 0, critter.def.height), critter, 'critter');
+      const base = critterBase(critter.def, leapShare(critter, now));
+      consider(firstTouch(shot, from, to, critter.p, shot.r + critter.def.radius, base, base + critter.def.height), critter, 'critter');
     }
     if (moonFoe(shot.owner) && unseen(shot, boss)) {
       consider(firstTouch(shot, from, to, boss.p, shot.r + EVENTS.moon.radius, 0, 2 * EVENTS.moon.radius + 3), boss, 'boss');
@@ -2276,7 +2278,8 @@ function smash(critter, prey, now) {
   const { leap } = cfg;
   if (now < critter.leapAt || gap < leap.near || gap > leap.far) return false;
   const ahead = (leap.wind + leap.seconds) * LEAP_LEAD;
-  const to = prey.vel ? unit(prey.p.map((v, i) => v + prey.vel[i] * ahead)) : prey.p.slice();
+  const aim = prey.vel ? unit(prey.p.map((v, i) => v + prey.vel[i] * ahead)) : prey.p.slice();
+  const to = aim && pushOutOfNodes(aim, critter.def.radius * CRITTER_BODY);
   const dir = to && onLand(to) && tangent(critter.p, to);
   if (!dir) return false;
   const at = now + leap.wind * 1000;

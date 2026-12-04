@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import {
   R, LEVEL_CAP, makeWorld, NODE_TYPES, CRITTER_KEYS, EVENTS, SHOT_KIND, BASE_STATS, CARD_BY_ID, CLASSES, PLACES, ABILITY, GRAVITY, SHOT_ALT,
   DEATH_LEVEL_KEEP, RESPAWN_MS, AIR_DODGE, PLAYER_HEIGHT, PLAYER_RADIUS, SWIM, CRITTERS, LAUNCH_FADE, MAX_ELEVATION, PROTECT_MS, JUMP_COOLDOWN, REIGN, ASCEND, SHOT_CANCEL, sizeOf, paceOf, cardText, shotRange, shotAltitude, spreadOf, sunDirection, configureWorld,
-  JUMP_GRAVITY, FIRE_CEILING, NODE_PAD, WARP, MEND, arc, arcY, arcV, diveY, noSlows, slowShare, slowLeft, slowPace,
+  JUMP_GRAVITY, FIRE_CEILING, NODE_PAD, WARP, MEND, arc, arcY, arcV, diveY, noSlows, slowShare, slowLeft, slowPace, leapHeight, critterBase,
 } from '../shared/world.js';
 import { ROOM_CODE } from '../shared/rooms.js';
 import { toonMaterial, buildNodeGeometries, buildCritterGeometries, buildPlaceGeometries, Avatar, MoonBoss } from './models.js';
@@ -1080,6 +1080,7 @@ function nodeBlocks(s) {
 }
 
 const shotPos = new THREE.Vector3(), SURE = 0.75, SHOT_STEP = 0.6;
+const leapShare = (c) => (performance.now() - c.leapAt) / c.leapMs;
 
 function shotAt(s, dist, out) {
   const a = dist / R;
@@ -1097,8 +1098,8 @@ function predictHit(s, to) {
     let hit = null;
     if (s.owner > 0) {
       for (const c of critters.values()) {
-        const def = CRITTERS[c.key];
-        if (c.owner === s.owner || c.dying || s.skip.has(c) || !overlaps(s, alt, 0, def.height)) continue;
+        const def = CRITTERS[c.key], base = critterBase(def, leapShare(c));
+        if (c.owner === s.owner || c.dying || s.skip.has(c) || !overlaps(s, alt, base, base + def.height)) continue;
         if (shotPos.distanceTo(c.p) * R < (s.reach + def.radius) * SURE) hit = c;
       }
     }
@@ -1384,7 +1385,6 @@ function buildCritters() {
   }
 }
 
-const LEAP_RISE = 5;
 const STONE_CRITTERS = new Set(['golem', 'sentinel', 'warden', 'shard', 'turret']);
 
 function applyCritters(rows) {
@@ -1462,11 +1462,11 @@ function updateCritters(dt) {
     } else if (c.key === 'spitter' || c.key === 'turret') {
       sy = 1 + Math.sin(c.t * 2.5) * 0.08 - c.spit * 0.35;
     } else {
-      hop = (c.key === 'sentinel' ? 0.9 : 0.15) + Math.sin(c.t * 2) * 0.15;
+      hop = CRITTERS[c.key].lift + Math.sin(c.t * 2) * 0.15;
     }
-    const flight = (performance.now() - c.leapAt) / c.leapMs;
-    if (flight >= 0 && flight < 1) {
-      hop = Math.sin(flight * Math.PI) * LEAP_RISE;
+    const flight = leapShare(c);
+    if (flight > 0 && flight < 1) {
+      hop = leapHeight(flight);
       sy = 1.15;
     }
     if (c.dying) sy *= 1 - c.dying * 0.8;
@@ -1690,7 +1690,7 @@ function updateBars() {
     if (c.key === 'shard' || c.key === 'golden' || c.dying || away > 34) continue;
     const hostile = !c.owner && (def.touch > 0 || def.shoot);
     if (c.hp >= max && !(hostile && away < 22)) continue;
-    drawBar(c.p, R + ground(c.p) + def.height + 0.9, clamp(c.hp / max, 0, 1), 0.9 + def.radius, c.owner === me.id ? '#5fe08a' : c.owner ? '#ffd84a' : '#ff4d6d');
+    drawBar(c.p, R + ground(c.p) + critterBase(def, leapShare(c)) + def.height + 0.9, clamp(c.hp / max, 0, 1), 0.9 + def.radius, c.owner === me.id ? '#5fe08a' : c.owner ? '#ffd84a' : '#ff4d6d');
   }
   for (const v of hurtNodes) {
     const mended = v.type.hp * MEND.rate * Math.max(0, (now - v.hurtAt) / 1000 - MEND.delay);
