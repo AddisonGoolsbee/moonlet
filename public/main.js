@@ -2415,9 +2415,9 @@ const handlers = {
   },
   zip(m) {
     const a = avatars.get(m.id);
-    if (!a) return;
-    zips.set(m.id, { to: new THREE.Vector3(m.to[0], m.to[1], m.to[2]), at: performance.now(), ms: m.ms });
-    if (m.id !== me.id) play('grapple', nearness(a.p));
+    if (!a || m.id === me.id) return;
+    setZip(m.id, new THREE.Vector3(m.to[0], m.to[1], m.to[2]), performance.now(), m.ms);
+    play('grapple', nearness(a.p));
   },
   push(m) {
     me.push = { d: new THREE.Vector3(m.d[0], m.d[1], m.d[2]), left: m.n };
@@ -2932,9 +2932,8 @@ const reign = { id: 0, stage: 0, mine: false };
 
 const SLOWED_SHOT = new THREE.Color('#bfefff');
 const zips = new Map();
-const ropeMaterial = new THREE.LineBasicMaterial({ color: '#2a2f45' });
+const ROPE_FADE_MS = 450;
 const hookGeo = new THREE.ConeGeometry(0.22, 0.6, 6).rotateX(Math.PI);
-const hookMaterial = new THREE.MeshBasicMaterial({ color: '#c9d3e8' });
 const hookMark = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: '#8fe9ff', transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide }));
 hookMark.visible = false;
 scene.add(hookMark);
@@ -2952,7 +2951,21 @@ function startZip(to, now) {
   me.air = null;
   me.vy = 0;
   if (me.diving) Object.assign(me, { diving: false, diveAt: now + SWIM.diveCooldown * 1000 });
-  zips.set(me.id, { to: to.clone(), at: now, ms: me.zip.ms });
+  setZip(me.id, to.clone(), now, me.zip.ms);
+}
+
+function setZip(id, to, at, ms) {
+  const old = zips.get(id);
+  if (old) dropRope(old);
+  zips.set(id, { to, at, ms, landed: false });
+}
+
+function dropRope(z) {
+  if (!z.rope) return;
+  scene.remove(z.rope, z.hook);
+  z.rope.geometry.dispose();
+  z.rope.material.dispose();
+  z.hook.material.dispose();
 }
 
 function zipStep(now) {
@@ -2972,26 +2985,30 @@ function zipStep(now) {
 
 function updateZips(now) {
   for (const [id, z] of zips) {
-    const a = avatars.get(id), t = (now - z.at) / z.ms;
-    if (!a || a.dead || t >= 1) {
-      if (a && !a.dead) {
-        tmpA.copy(z.to).multiplyScalar(R + ground(z.to) + 0.3);
-        burst(tmpA, z.to, '#d9cfb8', 16, 5, 1.1);
-        ringEffect(z.to, R + ground(z.to) + 0.2, 0.4, 2.6, 0.35, '#ffffff', false);
-        if (id === me.id) play('land', 0.8);
-      }
-      if (z.rope) scene.remove(z.rope, z.hook);
-      if (z.rope) z.rope.geometry.dispose();
+    const a = avatars.get(id), t = (now - z.at) / z.ms, fade = (now - z.at - z.ms) / ROPE_FADE_MS;
+    if (!a || a.dead || fade >= 1) {
+      dropRope(z);
       zips.delete(id);
       continue;
     }
+    if (t >= 1 && !z.landed) {
+      z.landed = true;
+      tmpA.copy(z.to).multiplyScalar(R + ground(z.to) + 0.3);
+      burst(tmpA, z.to, '#d9cfb8', 16, 5, 1.1);
+      ringEffect(z.to, R + ground(z.to) + 0.2, 0.4, 2.6, 0.35, '#ffffff', false);
+      if (id === me.id) play('land', 0.8);
+    }
     if (!z.rope) {
-      z.rope = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), ropeMaterial);
+      z.rope = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), new THREE.LineBasicMaterial({ color: '#2a2f45', transparent: true }));
       z.rope.frustumCulled = false;
-      z.hook = new THREE.Mesh(hookGeo, hookMaterial);
+      z.hook = new THREE.Mesh(hookGeo, new THREE.MeshBasicMaterial({ color: '#c9d3e8', transparent: true }));
       z.hook.position.copy(z.to).multiplyScalar(R + ground(z.to) + 0.3);
       z.hook.quaternion.setFromUnitVectors(tmpB.set(0, -1, 0), tmpC.copy(z.to).negate());
       scene.add(z.rope, z.hook);
+    }
+    if (z.landed) {
+      z.rope.material.opacity = z.hook.material.opacity = 1 - fade;
+      continue;
     }
     const ends = z.rope.geometry.attributes.position;
     tmpA.copy(a.av.group.position).addScaledVector(a.p, 1.1 * a.size);
