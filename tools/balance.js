@@ -61,7 +61,7 @@ const pack = (3 * CRITTERS.blob.touch) / 0.8;
 console.log(`\nEnemies vs a level 1 Sprout (${fresh.hp} hp, ${fresh.dps.toFixed(0)} dps)`);
 console.log(`  3 blobs biting an idle player: ${(fresh.hp / pack).toFixed(1)}s to knock out${flag(fresh.hp / pack, TARGETS.blobPackKillsIdle)}; killing one blob takes ${(CRITTERS.blob.hp / fresh.dps).toFixed(1)}s`);
 for (const id of ['spitter', 'golem', 'sentinel', 'warden']) {
-  const c = CRITTERS[id], hurt = (c.touch ? c.touch / 0.8 : 0) + (c.shoot ? (c.shoot.damage * c.shoot.burst) / c.shoot.every : 0);
+  const c = CRITTERS[id], hurt = (c.touch ? c.touch / 0.8 : 0) + (c.shoot ? (c.shoot.damage * c.shoot.burst) / c.shoot.every : 0) + (c.slam ? c.slam.damage / c.slam.every : 0);
   console.log(`  ${pad(id, 9)} ${hurt.toFixed(0)} dps to you (${(fresh.hp / hurt).toFixed(1)}s to knock out), ${(c.hp / fresh.dps).toFixed(1)}s for you to kill, ${c.xp} xp`);
 }
 

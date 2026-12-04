@@ -1359,6 +1359,7 @@ function buildCritters() {
   }
 }
 
+const LEAP_RISE = 5;
 const STONE_CRITTERS = new Set(['golem', 'sentinel', 'warden', 'shard', 'turret']);
 
 function applyCritters(rows) {
@@ -1367,7 +1368,7 @@ function applyCritters(rows) {
     seen.add(r[0]);
     let c = critters.get(r[0]);
     if (!c) {
-      c = { id: r[0], key: CRITTER_KEYS[r[1]], p: new THREE.Vector3(r[2], r[3], r[4]), f: new THREE.Vector3(r[5], r[6], r[7]), tp: new THREE.Vector3(), tf: new THREE.Vector3(), hp: r[8], owner: r[9], flash: 0, t: Math.random() * 10, grow: 0, dying: 0, spit: 0, warnAt: 0, warnMs: 0 };
+      c = { id: r[0], key: CRITTER_KEYS[r[1]], p: new THREE.Vector3(r[2], r[3], r[4]), f: new THREE.Vector3(r[5], r[6], r[7]), tp: new THREE.Vector3(), tf: new THREE.Vector3(), hp: r[8], owner: r[9], flash: 0, t: Math.random() * 10, grow: 0, dying: 0, spit: 0, warnAt: 0, warnMs: 0, leapAt: 0, leapMs: 0 };
       critters.set(c.id, c);
     }
     const at = performance.now();
@@ -1437,6 +1438,11 @@ function updateCritters(dt) {
       sy = 1 + Math.sin(c.t * 2.5) * 0.08 - c.spit * 0.35;
     } else {
       hop = (c.key === 'sentinel' ? 0.9 : 0.15) + Math.sin(c.t * 2) * 0.15;
+    }
+    const flight = (performance.now() - c.leapAt) / c.leapMs;
+    if (flight >= 0 && flight < 1) {
+      hop = Math.sin(flight * Math.PI) * LEAP_RISE;
+      sy = 1.15;
     }
     if (c.dying) sy *= 1 - c.dying * 0.8;
     const warn = performance.now() < c.warnAt + c.warnMs ? clamp((performance.now() - c.warnAt) / c.warnMs, 0, 1) : 0;
@@ -2359,6 +2365,22 @@ const handlers = {
     c.warnAt = performance.now();
     c.warnMs = m.ms;
     play(c.key === 'popper' ? 'sentinelZap' : 'stomp', nearness(c.p) * 0.6);
+  },
+  leap(m) {
+    const c = critters.get(m.id);
+    if (!c) return;
+    c.leapAt = performance.now();
+    c.leapMs = m.ms;
+    c.warnMs = 0;
+  },
+  slam(m) {
+    tmpB.set(m.p[0], m.p[1], m.p[2]).normalize();
+    ringEffect(tmpB, R + ground(tmpB) + 0.35, 0.8, m.r, 0.45, '#ffb0a0', false);
+    ringEffect(tmpB, R + ground(tmpB) + 0.3, 0.4, m.r * 0.75, 0.6, '#d9c9a0', false);
+    burst(tmpA.copy(tmpB).multiplyScalar(R + ground(tmpB) + 0.3), tmpB, '#8d939c', 22, 8, 1.5);
+    const v = nearness(tmpB);
+    play('stomp', v);
+    me.shake = Math.max(me.shake, v * 2.4);
   },
   pop(m) {
     const dir = tmpB.set(m.p[0], m.p[1], m.p[2]).normalize();

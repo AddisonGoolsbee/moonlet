@@ -99,13 +99,13 @@ const CRITTER_RESPAWN_S = [20, 40];
 const SHARD_LIFE = 60;
 const PACK = [3, 4];
 const PACK_SPREAD = 2.5;
-const GOLEM_FLOOR = 2.2;
 const GOLEM_SPAWN_FLOOR = 2.5;
 const TOUCH_GAP_S = 0.8;
 const JINK_S = 0.3;
 const BURST_GAP_S = 0.15;
 const SPIT_BAND = [10, 16];
 const CHARGER_GAP = 0.6;
+const LEAP_LEAD = 0.5;
 const MINION_LEASH = 8;
 const WARDEN_LEASH = 12;
 const WARDEN_GAP = 3.5;
@@ -1754,8 +1754,6 @@ function sweepShots(now) {
 const newWalker = () => ({ side: Math.random() < 0.5 ? 1 : -1, detour: 0, detourLeft: 0 });
 const above = (floor) => (pos) => heightAt(pos) >= floor;
 const onLand = above(LAND_MIN);
-const onHighGround = above(GOLEM_FLOOR);
-const footing = (critter) => (critter.type === 'golem' && critter.owner === 0 ? onHighGround : onLand);
 
 const NAV_N = Math.ceil((Math.PI * R) / (2 * NAV_STEP));
 const NAV_M = 6 * NAV_N * NAV_N;
@@ -1820,7 +1818,7 @@ function makeNav(floor) {
   return { ok, link, part, fields: new Map() };
 }
 
-const NAVS = new Map([[onLand, makeNav(LAND_MIN)], [onHighGround, makeNav(GOLEM_FLOOR)]]);
+const LAND_NAV = makeNav(LAND_MIN);
 
 function navField(nav, p, now) {
   const at = navAt(p), got = nav.fields.get(at);
@@ -1856,7 +1854,7 @@ function navClear(nav, p, line, gap) {
 }
 
 function steer(critter, prey, line, now) {
-  const nav = NAVS.get(footing(critter)), start = navAt(critter.p);
+  const nav = LAND_NAV, start = navAt(critter.p);
   if (navClear(nav, critter.p, line, dist(critter.p, prey.p)) || !nav.part[start] || nav.part[start] !== nav.part[navAt(prey.p)]) return line;
   if (critter.trail?.prey !== prey || now >= critter.trail.until) critter.trail = { prey, until: now + NAV_MS, d: navField(nav, prey.p, now) };
   const { d } = critter.trail;
@@ -1908,7 +1906,7 @@ function spawnCritter(type, p, extra) {
   const critter = {
     id: nextCritterId++, type, ti: CRITTER_KEYS.indexOf(type), def, p, f: randomTangent(p), hp: def.hp,
     owner: 0, minion: false, temp: false, frenzy: false, prey: 0, post: null, anchor: null, life: Infinity,
-    walker: newWalker(), trail: null, moving: false, phaseLeft: 0, fuseAt: 0, rush: null, rushAt: 0, jink: 0, touchIn: 0, burn: null, slowBy: 0, slowUntil: 0, hunt: false,
+    walker: newWalker(), trail: null, moving: false, phaseLeft: 0, fuseAt: 0, rush: null, rushAt: 0, smash: null, slamAt: 0, leapAt: 0, jink: 0, touchIn: 0, burn: null, slowBy: 0, slowUntil: 0, hunt: false,
     vel: [0, 0, 0], was: p,
     shootIn: def.shoot ? Math.random() * def.shoot.every : 0, burstLeft: 0, burstIn: 0,
     ...extra,
@@ -1968,14 +1966,14 @@ function hurtCritter(critter, damage, owner) {
   return dealt;
 }
 
-function nearestPlayer(p, range, now, ok) {
-  const nav = NAVS.get(ok), home = nav.part[navAt(p)];
+function nearestPlayer(p, range, now) {
+  const home = LAND_NAV.part[navAt(p)];
   let best = null, bestRank = Infinity;
   for (const pl of players.values()) {
     if (pl.dead || untouchable(pl, now)) continue;
     const gap = dist(p, pl.p);
     if (gap >= range) continue;
-    const rank = ok(pl.p) && nav.part[navAt(pl.p)] === home ? gap : gap + range;
+    const rank = onLand(pl.p) && LAND_NAV.part[navAt(pl.p)] === home ? gap : gap + range;
     if (rank < bestRank) {
       best = pl;
       bestRank = rank;
@@ -1986,7 +1984,7 @@ function nearestPlayer(p, range, now, ok) {
 
 function preyOf(critter, sense, now) {
   if (critter.owner > 0) return nearestFoe(players.get(critter.owner), critter.p, sense, now);
-  if (critter.prey === 0) return nearestPlayer(critter.p, sense, now, footing(critter));
+  if (critter.prey === 0) return nearestPlayer(critter.p, sense, now);
   const marked = players.get(critter.prey);
   return marked && !marked.dead && !untouchable(marked, now) ? marked : null;
 }
@@ -2052,7 +2050,8 @@ function critterTick(critter, now, dt) {
   let dir = critter.f, speed = def.speed * (mad ? ENRAGE.speed : 1) * slowed(critter, now);
   if (def.fuse && fuse(critter, prey, now)) return;
   if (def.charge && rush(critter, prey, now, dt)) return;
-  if (line && !footing(critter)(prey.p) && !footing(critter)(advance(critter.p, line, (speed * dt) / R))) {
+  if (def.slam && smash(critter, prey, now)) return;
+  if (line && !onLand(prey.p) && !onLand(advance(critter.p, line, (speed * dt) / R))) {
     critter.f = line;
     return;
   }
@@ -2093,7 +2092,7 @@ function critterTick(critter, now, dt) {
       speed *= habits.pace;
     }
   }
-  const step = walk(critter.walker, critter.p, dir, (speed * dt) / R, dt, footing(critter));
+  const step = walk(critter.walker, critter.p, dir, (speed * dt) / R, dt, onLand);
   if (!step || (critter.anchor && dist(step.pos, critter.anchor) > WARDEN_LEASH)) {
     if (!line) critter.f = flip(critter.f);
     return;
@@ -2117,7 +2116,7 @@ function drawIn(critter, now, dt) {
   }
   if (critter.def.speed === 0) return false;
   const to = holePull(critter.p, critter.def.speed * slowed(critter, now), dt);
-  if (footing(critter)(to)) critter.p = to;
+  if (onLand(to)) critter.p = to;
   return false;
 }
 
@@ -2179,6 +2178,60 @@ function rush(critter, prey, now, dt) {
     hurtCritter(other, cfg.damage, owner);
   }
   return true;
+}
+
+function smash(critter, prey, now) {
+  const cfg = critter.def.slam, move = critter.smash;
+  if (move) {
+    if (move.to) {
+      if (now < move.at) return true;
+      if (!move.up) {
+        move.up = true;
+        broadcast({ t: 'leap', id: critter.id, ms: cfg.leap.seconds * 1000 });
+      }
+      critter.p = advance(move.from, move.dir, Math.min(1, (now - move.at) / (cfg.leap.seconds * 1000)) * move.angle);
+      crittersMoved = true;
+    }
+    if (now < move.until) return true;
+    critter.smash = null;
+    critter.slamAt = now + cfg.every * 1000;
+    quake(critter, now);
+    return true;
+  }
+  if (!prey || now < critter.slamAt) return false;
+  const gap = dist(critter.p, prey.p), line = tangent(critter.p, prey.p);
+  if (!line) return false;
+  if (gap <= cfg.reach + radiusOf(prey)) {
+    critter.f = line;
+    critter.smash = { until: now + cfg.wind * 1000 };
+    broadcast({ t: 'warn', id: critter.id, ms: cfg.wind * 1000 });
+    return true;
+  }
+  const { leap } = cfg;
+  if (now < critter.leapAt || gap < leap.near || gap > leap.far) return false;
+  const ahead = (leap.wind + leap.seconds) * LEAP_LEAD;
+  const to = prey.vel ? unit(prey.p.map((v, i) => v + prey.vel[i] * ahead)) : prey.p.slice();
+  const dir = to && onLand(to) && tangent(critter.p, to);
+  if (!dir) return false;
+  const at = now + leap.wind * 1000;
+  critter.f = dir;
+  critter.leapAt = now + leap.every * 1000;
+  critter.smash = { from: critter.p, to, dir, angle: dist(critter.p, to) / R, at, until: at + leap.seconds * 1000, up: false };
+  broadcast({ t: 'warn', id: critter.id, ms: leap.wind * 1000 });
+  return true;
+}
+
+function quake(critter, now) {
+  const cfg = critter.def.slam, owner = players.get(critter.owner);
+  broadcast({ t: 'slam', p: critter.p.map(r4), r: cfg.radius });
+  if (owner) return blast(critter.p, cfg.radius, cfg.damage, owner, now, 0, critter);
+  const source = { id: -1, name: `a ${critter.type}` };
+  for (const pl of players.values()) {
+    if (pl.dead || pl.y >= JUMP_DODGE || dist(pl.p, critter.p) > cfg.radius + pl.radius) continue;
+    if (!hurtPlayer(pl, cfg.damage, source, now)) continue;
+    const away = tangent(critter.p, pl.p);
+    if (away) shove(pl, advance(pl.p, away, 1 / R), cfg.knock);
+  }
 }
 
 function refillCritters(dt) {
@@ -2977,7 +3030,7 @@ const botCanDive = (bot, now) => swimming(bot) && !bot.bot.diving && now - bot.s
 const botClears = (bot, threat) => bot.stats.jump * threat.tau - (JUMP_GRAVITY * threat.tau * threat.tau) / 2 > threat.alt + threat.r + BOT_CLEARANCE;
 const powers = new WeakMap();
 const critterPower = (def) => {
-  if (!powers.has(def)) powers.set(def, Math.max(def.touch, def.shoot?.damage ?? 0, def.fuse?.damage ?? 0, def.charge?.damage ?? 0));
+  if (!powers.has(def)) powers.set(def, Math.max(def.touch, def.shoot?.damage ?? 0, def.fuse?.damage ?? 0, def.charge?.damage ?? 0, def.slam?.damage ?? 0));
   return powers.get(def);
 };
 const runSpeed = (pl, now) => pl.stats.moveSpeed * paceOf(paceSize(pl)) * slowed(pl, now) * (swimming(pl) ? SWIM.speed : 1);
