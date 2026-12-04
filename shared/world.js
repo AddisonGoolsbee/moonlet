@@ -80,6 +80,8 @@ export function sunDirection(ms, out) {
 }
 export const isNight = (p, sun) => p[0] * sun[0] + p[1] * sun[1] + p[2] * sun[2] < -0.1;
 
+export const MEND = { delay: 8, rate: 0.08 };
+
 export const NODE_TYPES = {
   pine: { hp: 42, xp: 6, respawn: 25, radius: 0.75, height: 5.25 },
   oak: { hp: 42, xp: 6, respawn: 25, radius: 0.825, height: 4.5 },
@@ -128,6 +130,9 @@ export const ABILITY = {
   stasis: { seconds: 3.5, cooldown: 7.34, slow: 0.2 },
   charge: { time: 1, damage: 1, size: 0.6, speed: 1, run: 0.2 },
   adrenaline: { below: 0.3, run: 1.2 },
+  chain: { damage: 0.4, range: 5 },
+  lastStand: { protect: 1 },
+  momentum: { build: 2, run: 0.3 },
   execute: { below: 0.35 },
   pound: { slam: 28 },
   burn: { seconds: 3, ticks: 6 },
@@ -171,7 +176,7 @@ export const BASE_STATS = {
   damage: 22, fireRate: 2.4, shotSpeed: 28, range: 23, shotRadius: 0.38, pierce: 0, barrels: 1, rear: 0, split: 0, blast: 0,
   maxHp: 200, regenDelay: 15, regenRate: 0.15, moveSpeed: 7.5, jump: 16.7, view: 1,
   stomp: 0, stompBoost: 1, fragile: 1, pound: 0, execute: 0, adrenaline: 0, lifesteal: 0, xpGain: 1, resist: 0, crit: 0, keep: 0, overcharge: 0,
-  reflect: 0, prism: 0, stasis: 0, charge: 0, burn: 0, slow: 0, knock: 0,
+  reflect: 0, prism: 0, stasis: 0, charge: 0, burn: 0, slow: 0, knock: 0, chain: 0, lastStand: 0, momentum: 0,
   spread: 0, ring: 0, ramp: 0, fireSlow: 1, dash: 0, drones: 0, raise: 0, goo: 0, turrets: 0, lob: 0, splash: 0, lap: 0, grapple: 0, boulder: 0,
 };
 const MULTIPLIED = new Set(['damage', 'fireRate', 'shotSpeed', 'range', 'shotRadius', 'maxHp', 'moveSpeed', 'jump', 'view']);
@@ -230,6 +235,9 @@ export const CARDS = [
   { id: 'lucky', name: 'Lucky Shot', rarity: 2, max: 2, base: 0.2, step: 0.05, text: (v) => `${pct(v)} of your shots deal double damage`, apply: (s, v) => { s.crit += v; } },
   { id: 'execute', name: 'Executioner', rarity: 1, max: 1, base: 0, step: 0, text: () => '+50% damage to anything under 35% health', apply: (s) => { s.execute = 0.5; } },
   { id: 'glass', name: 'Glass Cannon', rarity: 2, max: 1, base: 0, step: 0, text: () => 'Deal 30% more damage, but take 30% more', apply: (s) => { s.damage *= 1.3; s.stompBoost *= 1.3; s.fragile *= 1.3; } },
+  { id: 'chain', name: 'Chain Spark', rarity: 2, max: 2, base: 0, step: 0, text: () => `A shot's last hit sparks to one more target nearby for ${pct(ABILITY.chain.damage)} damage`, apply: (s) => { s.chain += 1; } },
+  { id: 'stand', name: 'Last Stand', rarity: 2, max: 1, base: 0, step: 0, text: () => `A killing blow leaves you at 1 health, protected for ${ABILITY.lastStand.protect} s. Healing recharges it`, apply: (s) => { s.lastStand = 1; } },
+  { id: 'momentum', name: 'Momentum', rarity: 1, max: 1, base: 0, step: 0, text: () => `Keep running to build up to ${pct(ABILITY.momentum.run)} speed over ${ABILITY.momentum.build} s. Getting hit resets it`, apply: (s) => { s.momentum = ABILITY.momentum.run; } },
   { id: 'adrenaline', name: 'Adrenaline', rarity: 2, max: 1, base: 0, step: 0, text: () => 'Under 30% health you run 20% faster', apply: (s) => { s.adrenaline = 1; } },
 ];
 const REGEN_FLOOR = 7.5;

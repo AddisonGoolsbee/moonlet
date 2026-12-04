@@ -80,6 +80,7 @@ const bannerRoot = $('banner');
 const knockouts = $('knockouts');
 const floaters = $('floaters');
 const hurt = $('hurt');
+const stand = $('stand-flash');
 
 const pointers = {};
 for (const kind of ['crown', 'boss', 'swarm', 'ship']) {
@@ -88,7 +89,7 @@ for (const kind of ['crown', 'boss', 'swarm', 'ship']) {
 }
 
 const listeners = { play() {}, tour() {}, leaveTour() {}, pick() {}, evolve() {}, respawn() {}, home() {} };
-const health = { hp: 0, maxHp: 1, regen: null, waitMax: 0, left: '1', text: '', slowBy: 0, slowText: '' };
+const health = { hp: 0, maxHp: 1, regen: null, waitMax: 0, left: '1', text: '', slowBy: 0, slowText: '', stand: undefined };
 const level = { n: Infinity, xp: 0, need: 1, cls: '' };
 let owned = new Map();
 let lastRank = Infinity;
@@ -166,6 +167,8 @@ function drawHealth() {
   vitals.classList.toggle('is-waiting', regen === 'wait');
   vitals.classList.toggle('is-healing', regen === 'heal');
   vitals.classList.toggle('is-slowed', health.slowBy > 0);
+  vitals.classList.toggle('has-stand', health.stand !== undefined);
+  vitals.classList.toggle('is-stand-spent', health.stand === 0);
   const width = percent(hp, maxHp);
   render(html`
     <i class="heart"></i>
@@ -177,6 +180,7 @@ function drawHealth() {
       </div>
       <p class="regen"><i class="regen__ring" style="--left: ${health.left}"></i><span>${health.text}</span></p>
       <p class="slowed"><svg viewBox="0 0 24 24" aria-hidden="true">${unsafeSVG(CARD_ICONS.frost)}</svg><span>${health.slowText}</span></p>
+      <p class="stand"><svg viewBox="0 0 24 24" aria-hidden="true">${unsafeSVG(CARD_ICONS.stand)}</svg><span>${health.stand === 0 ? 'Last Stand used, heal to recharge' : 'Last Stand ready'}</span></p>
     </div>
     <span class="regen__plus">+</span><span class="regen__plus">+</span><span class="regen__plus">+</span>`, vitals);
 }
@@ -313,6 +317,19 @@ export const hud = {
     }
     if (state === 'heal') health.text = 'Healing';
     drawHealth();
+  },
+
+  setStand(state) {
+    if (state === health.stand) return;
+    health.stand = state;
+    drawHealth();
+  },
+
+  flashStand() {
+    stand.animate(
+      [{ opacity: 0 }, { opacity: 1, offset: 0.15 }, { opacity: 0 }],
+      { duration: 900, easing: 'ease-out' },
+    );
   },
 
   setSlowed(by, seconds) {

@@ -831,6 +831,39 @@ body:has(.death.is-open) .aim {
   box-shadow: 0 0 0 2px #5fc8ff;
 }
 
+.stand {
+  display: none;
+  align-items: center;
+  gap: 5px;
+  height: 12px;
+  margin: 2px 0 0;
+  padding-left: 13px;
+  color: #c99a12;
+  font-size: 9.5px;
+  font-weight: 900;
+  line-height: 12px;
+  white-space: nowrap;
+}
+
+.stand svg {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.vitals.has-stand .stand {
+  display: flex;
+}
+
+.vitals.is-stand-spent .stand {
+  color: #8a8f9c;
+}
+
 .regen__ring {
   --left: 1;
   flex: none;
@@ -1602,6 +1635,7 @@ body:not(.is-playing) .pointer {
 .k-hurt { color: #ff3b3b; font-size: 22px; }
 .k-heal { color: var(--go); }
 .k-bad { color: #ff3350; text-transform: uppercase; }
+.k-stand { color: var(--gold); font-size: 30px; -webkit-text-stroke-width: 6px; animation-name: rise-crit; }
 
 .k-crit {
   color: var(--gold);
@@ -1688,6 +1722,11 @@ body:not(.is-playing) .pointer {
   opacity: 0;
   background: radial-gradient(ellipse at center, transparent 48%, rgba(255, 51, 80, .6) 100%);
   box-shadow: inset 0 0 0 10px rgba(255, 51, 80, .85);
+}
+
+.hurt--stand {
+  background: radial-gradient(ellipse at center, transparent 42%, rgba(255, 216, 74, .65) 100%);
+  box-shadow: inset 0 0 0 10px rgba(255, 216, 74, .9);
 }
 
 .dock {

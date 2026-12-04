@@ -8,7 +8,7 @@ import {
   R, TICK_MS, JUMP_DODGE, PLAYER_RADIUS, LEVEL_CAP, EVOLVE_LEVELS, POPULATION, PROTECT_MS, RESPAWN_MS,
   DEATH_LEVEL_KEEP, RARITY_WEIGHTS, UNDERDOG, SHOT_CANCEL, REIGN, ASCEND, DEATH_SCORE_KEEP, STOMP_RADIUS, STOMP_FALLOFF, STOMP_HOP, SWIM, SPAWN_CLEARANCE, LUCKY, maxHpAt, xpNeed, xpTotal, bounty, sizeOf, paceOf, sunDirection, isNight, NODE_TYPES,
   CRITTERS, CRITTER_KEYS, ENRAGE, ABILITY, PLACES, EVENTS, SHOT_KIND, CLASSES, CLASS_KEYS, evolutionsOf,
-  classForLevel, CARDS, deriveStats, shotRange, shotPosition, shotAltitude, spreadOf, LAUNCH_FADE, MAX_ELEVATION, PLAYER_HEIGHT, JUMP_GRAVITY, GRAVITY, JUMP_COOLDOWN, AIR_DODGE, mulberry32, makeWorld, configureWorld,
+  classForLevel, CARDS, deriveStats, MEND, shotRange, shotPosition, shotAltitude, spreadOf, LAUNCH_FADE, MAX_ELEVATION, PLAYER_HEIGHT, JUMP_GRAVITY, GRAVITY, JUMP_COOLDOWN, AIR_DODGE, mulberry32, makeWorld, configureWorld,
   FIRE_CEILING, NODE_PAD, WARP, arc, arcY, arcV, arcLeft, diveY,
 } from './shared/world.js';
 import { ROOM_CODE } from './shared/rooms.js';
@@ -223,6 +223,7 @@ let meteor = null;
 let sea = 0;
 let goldenId = 0;
 let boss = null;
+const mending = new Set();
 let moonFreeAt = 0;
 const geyserRest = lm.geysers.map(() => 0);
 let ship = null;
@@ -569,7 +570,7 @@ const firingPace = (pl, now) => (now - pl.firedAt < FIRING_MS ? 1 - (1 - pl.stat
 
 function paceNow(pl, now) {
   const { stats } = pl;
-  const run = stats.moveSpeed * paceOf(paceSize(pl)) * slowed(pl, now) * (stats.charge > 0 ? 1 + ABILITY.charge.run : 1) * (adrenal(pl) ? ABILITY.adrenaline.run : 1);
+  const run = stats.moveSpeed * paceOf(paceSize(pl)) * slowed(pl, now) * (stats.charge > 0 ? 1 + ABILITY.charge.run : 1) * (adrenal(pl) ? ABILITY.adrenaline.run : 1) * surge(pl);
   const stride = (pl.diveUntil ? SWIM.diveSpeed : !pl.piloting && swimming(pl) ? SWIM.speed : 1) * firingPace(pl, now);
   const pace = pl.piloting === 'moon' ? ASCEND.speed : pl.piloting ? EVENTS.ship.speed : now < pl.dashUntil ? ABILITY.dash.speed : stride;
   return run * (pace + (timedIs('blackhole') && !pl.piloting ? stride * EVENTS.blackhole.pull * holeStrength() : 0));
@@ -748,7 +749,7 @@ function helloMessage() {
     now,
     seed: SEED,
     room: ROOM,
-    nodes: nodes.filter((n) => n.lucky || n.hp < n.def.hp).map((n) => [n.id, Math.ceil(n.hp), n.lucky ? 1 : 0]),
+    nodes: nodes.filter((n) => n.lucky || n.hp < n.def.hp).map((n) => [n.id, Math.ceil(n.hp), n.lucky ? 1 : 0, n.hp > 0 && n.hp < n.def.hp ? Math.round(now - n.hurtAt) : 0]),
     roster: roster(),
     shots: [...shots.values()].map(shotView),
     critters: [...critters.values()].map(critterView),
@@ -771,7 +772,7 @@ function sendMe(pl, now) {
   pl.hpDirty = false;
   pl.meAt = now;
   const { level, xp, score, maxHp, cards, stats, offer, cls, evo } = pl;
-  send(pl.conn, { t: 'me', level, xp, need: xpNeed(level), score, hp: Math.ceil(pl.hp), maxHp, cards, stats, offer, picks: pl.pending.length + (offer ? 1 : 0), cls, evo, ascend: canAscend(pl) });
+  send(pl.conn, { t: 'me', level, xp, need: xpNeed(level), score, hp: Math.ceil(pl.hp), maxHp, cards, stats, offer, picks: pl.pending.length + (offer ? 1 : 0), cls, evo, ascend: canAscend(pl), stand: pl.stats.lastStand > 0 ? (pl.standSpent ? 0 : 1) : undefined });
 }
 
 function flushMe(now) {
@@ -802,7 +803,7 @@ function snapshot(now) {
   for (const pl of players.values()) {
     const flags = (pl.dead ? 1 : 0) | (isProtected(pl, now) ? 2 : 0)
       | (isDiving(pl, now) ? 8 : 0) | (pl.piloting ? 16 : 0) | (regenerating(pl, now) ? 32 : 0)
-      | (shielded(pl, now) ? 64 : 0) | (now < pl.slowUntil ? 128 : 0) | (now < pl.stasisUntil ? 256 : 0);
+      | (shielded(pl, now) ? 64 : 0) | (now < pl.slowUntil ? 128 : 0) | (now < pl.stasisUntil ? 256 : 0) | (pl.flow >= 1 ? 512 : 0);
     p.push([pl.id, r4(pl.p[0]), r4(pl.p[1]), r4(pl.p[2]), r4(pl.f[0]), r4(pl.f[1]), r4(pl.f[2]), r4(pl.y), pl.mv, Math.ceil(pl.hp), flags]);
   }
   for (const critter of critters.values()) c.push(critterView(critter));
@@ -859,6 +860,8 @@ function place(pl, now) {
   pl.hp = pl.maxHp;
   pl.dead = false;
   pl.dashing = false;
+  pl.flow = 0;
+  pl.standSpent = false;
   pl.burn = null;
   pl.slowUntil = 0;
   pl.shieldUntil = 0;
@@ -876,7 +879,7 @@ function addPlayer(name, conn, now) {
     cls: 'sprout', evo: null, level: 1, xp: 0, score: 0, radius: PLAYER_RADIUS, tall: PLAYER_HEIGHT, cards: [], stats,
     maxHp: maxHpAt(stats, 1), hp: maxHpAt(stats, 1), offer: null, pending: [],
     p: null, f: null, y: 0, mv: 0, air: null, landAt: -Infinity, dead: false, protectedUntil: 0, respawnAt: 0, hits: [],
-    fireAt: 0, firedAt: 0, heat: 0, volleys: 0, lastHurt: -Infinity, lastStomp: -Infinity,
+    fireAt: 0, firedAt: 0, heat: 0, volleys: 0, lastHurt: -Infinity, lastStomp: -Infinity, flow: 0, standSpent: false,
     zip: null, stasisUntil: 0, chilled: false, dashUntil: 0, actAt: 0, warpAt: 0,
     stars: 0, drones: [], burn: null, slowBy: 0, slowUntil: 0, shieldUntil: 0, dashing: false, vel: [0, 0, 0], was: null, frozen: false, dealt: 0, kos: 0, at10: 0, at20: 0, under: false, diveAt: 0, diveUntil: 0, surfacedAt: -Infinity, piloting: false,
     meDirty: false, hpDirty: false, meAt: 0, stride: MOVE_BURST_MIN, strideAt: now, snapAt: 0,
@@ -1038,7 +1041,13 @@ function heal(pl, n) {
 const regenerating = (pl, now) => !pl.dead && pl.hp < pl.maxHp && now - pl.lastHurt >= pl.stats.regenDelay * 1000;
 
 function regenerate(pl, now, dt) {
-  if (regenerating(pl, now)) heal(pl, pl.stats.regenRate * pl.maxHp * dt);
+  if (regenerating(pl, now)) {
+    heal(pl, pl.stats.regenRate * pl.maxHp * dt);
+    if (pl.standSpent) {
+      pl.standSpent = false;
+      pl.meDirty = true;
+    }
+  }
   if (pl.hp < pl.maxHp && inSprings(pl.p)) heal(pl, PLACES.springs.heal * dt);
 }
 
@@ -1052,8 +1061,16 @@ function hurtPlayer(pl, damage, source, now, powered) {
   if (pl.dead || untouchable(pl, now)) return 0;
   if (source.stats?.execute && pl.hp < ABILITY.execute.below * pl.maxHp) damage *= 1 + source.stats.execute;
   if (source.stats) passPotato(source, pl, now);
-  const dealt = Math.min(pl.hp, damage * pl.stats.fragile * underdog(source, pl) * (1 - Math.min(pl.stats.resist, 0.5)));
+  let dealt = Math.min(pl.hp, damage * pl.stats.fragile * underdog(source, pl) * (1 - Math.min(pl.stats.resist, 0.5)));
+  if (dealt >= pl.hp && pl.stats.lastStand > 0 && !pl.standSpent) {
+    dealt = Math.max(0, pl.hp - 1);
+    pl.standSpent = true;
+    pl.meDirty = true;
+    pl.protectedUntil = Math.max(pl.protectedUntil, now + ABILITY.lastStand.protect * 1000);
+    broadcast({ t: 'stand', id: pl.id });
+  }
   pl.hp -= dealt;
+  if (dealt > 0) pl.flow = 0;
   if (source.stats && source !== pl) source.dealt += dealt;
   pl.lastHurt = now;
   if (pl.bot) pl.bot.rew -= (REWARD.taken * dealt) / pl.maxHp;
@@ -1263,12 +1280,21 @@ function warp(pl, now) {
 
 function hurtNode(node, damage, owner, now) {
   node.hp = Math.max(0, node.hp - damage);
+  node.hurtAt = now;
+  mending.add(node);
   broadcast({ t: 'n', id: node.id, hp: Math.ceil(node.hp), by: owner.id });
   if (node.hp > 0) return;
   node.respawnAt = regrowAt(node, now);
   gainXp(owner, node.def.xp * (node.lucky ? LUCKY.xp : 1), 'node');
   node.lucky = false;
   if (node.def.blast) detonate(node, owner, now);
+}
+
+function mendNodes(now, dt) {
+  for (const node of mending) {
+    if (node.hp <= 0 || node.hp >= node.def.hp) mending.delete(node);
+    else if (now - node.hurtAt >= MEND.delay * 1000) node.hp = Math.min(node.def.hp, node.hp + MEND.rate * node.def.hp * dt);
+  }
 }
 
 function detonate(pod, owner, now) {
@@ -1405,9 +1431,9 @@ function endShot(shot, travelled, hit, by) {
   broadcast({ t: 'sx', id: shot.id, dist: r2(travelled), hit, by: by?.id, left: by && r2(by.damage) });
 }
 
-function burst(shot, target, origin, travelled) {
+function burst(shot, target, origin, travelled, toward) {
   const { count, damage, range, angle } = ABILITY.split;
-  const heading = tangent(origin, carry(shot.p0, shot.d, travelled / R));
+  const heading = (toward && tangent(origin, toward.p)) || tangent(origin, carry(shot.p0, shot.d, travelled / R));
   const made = [];
   for (let i = 0; i < count; i++) {
     const child = addShot({
@@ -1496,10 +1522,11 @@ function deflect(shot, pl, pos, travelled) {
 }
 
 function strike(shot, target, pos, travelled, owner, now) {
-  const impact = shot.split || shot.blast > 0 ? unit(pos) : null;
+  const chains = shot.kind === SHOT_KIND.normal && owner.stats?.chain > 0;
+  const impact = shot.split || shot.blast > 0 || chains ? unit(pos) : null;
   if (shot.split) {
     shot.split = false;
-    burst(shot, target, impact, travelled);
+    burst(shot, target, impact, travelled, chains ? sparkTarget(impact, owner, [target, ...(shot.seen ?? [])], now) : null);
   }
   if (shot.blast > 0) {
     broadcast({ t: 'popcorn', p: impact.map(r4), r: shot.blast });
@@ -1507,12 +1534,43 @@ function strike(shot, target, pos, travelled, owner, now) {
   }
   if (shot.pierce === 0) {
     endShot(shot, travelled, 1);
+    if (chains) spark(shot, target, impact, owner, now);
     return true;
   }
   shot.pierce--;
   (shot.seen ??= []).push(target);
   broadcast({ t: 'sp', id: shot.id, dist: r2(travelled) });
   return false;
+}
+
+function sparkTarget(from, owner, skip, now) {
+  let best = null, bestGap = ABILITY.chain.range;
+  const consider = (target, radius) => {
+    const gap = dist(from, target.p) - radius;
+    if (gap < bestGap && !skip.includes(target)) {
+      best = target;
+      bestGap = gap;
+    }
+  };
+  for (const critter of critters.values()) if (critter.owner !== owner.id) consider(critter, critter.def.radius);
+  for (const pl of players.values()) if (pl !== owner && !pl.dead && !untouchable(pl, now) && !shielded(pl, now)) consider(pl, pl.radius);
+  if (moonFoe(owner.id)) consider(boss, EVENTS.moon.radius);
+  return best;
+}
+
+function spark(shot, hit, pos, owner, now) {
+  const seen = [hit, ...(shot.seen ?? [])], points = [pos], damage = shot.damage * ABILITY.chain.damage;
+  for (let n = 0, from = pos; n < owner.stats.chain; n++) {
+    const target = sparkTarget(from, owner, seen, now);
+    if (!target) break;
+    seen.push(target);
+    points.push(target.p);
+    const dealt = target === boss ? hurtBoss(damage, owner, now) : target.def ? hurtCritter(target, damage, owner) : hurtPlayer(target, damage, owner, now);
+    leech(owner, dealt);
+    if (target !== boss) afflict(owner, target, dealt, tangent(from, target.p) ?? target.p, now);
+    from = target.p;
+  }
+  if (points.length > 1) broadcast({ t: 'zap', p: points.map((p) => p.map(r4)), by: owner.id });
 }
 
 const altitudeOf = (shot, travelled) => shotAltitude(travelled, shot.rg, shot.lift) + shot.h0 * Math.max(0, 1 - travelled / LAUNCH_FADE);
@@ -3033,7 +3091,8 @@ const critterPower = (def) => {
   if (!powers.has(def)) powers.set(def, Math.max(def.touch, def.shoot?.damage ?? 0, def.fuse?.damage ?? 0, def.charge?.damage ?? 0, def.slam?.damage ?? 0));
   return powers.get(def);
 };
-const runSpeed = (pl, now) => pl.stats.moveSpeed * paceOf(paceSize(pl)) * slowed(pl, now) * (swimming(pl) ? SWIM.speed : 1);
+const surge = (pl) => 1 + pl.stats.momentum * pl.flow;
+const runSpeed = (pl, now) => pl.stats.moveSpeed * paceOf(paceSize(pl)) * slowed(pl, now) * surge(pl) * (swimming(pl) ? SWIM.speed : 1);
 const botStride = (bot, now) => runSpeed(bot, now) * firingPace(bot, now);
 
 // The bot's body: what it can sense and how an order turns into movement, jumps and shots. Every choice comes from its brain.
@@ -3547,6 +3606,7 @@ function botTick(bot, now, dt) {
 
 function simulate(now, dt) {
   respawnNodes(now);
+  mendNodes(now, dt);
   burnFuses(now);
   for (const pl of players.values()) {
     if (pl.dead && pl.bot && now >= pl.respawnAt) {
@@ -3555,6 +3615,7 @@ function simulate(now, dt) {
       pl.bot.mind.fill(0);
     }
     regenerate(pl, now, dt);
+    pl.flow = pl.stats.momentum > 0 && pl.mv && !pl.piloting && !pl.dead ? Math.min(1, pl.flow + dt / ABILITY.momentum.build) : 0;
     if (pl.burn && !pl.dead) smoulder(pl, dt, (owner, n) => hurtPlayer(pl, n, owner, now));
     if (pl.dead) continue;
     if (!pl.bot) bodyTick(pl, now);

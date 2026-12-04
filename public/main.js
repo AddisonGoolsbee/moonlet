@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import {
   R, LEVEL_CAP, makeWorld, NODE_TYPES, CRITTER_KEYS, EVENTS, SHOT_KIND, BASE_STATS, CARD_BY_ID, CLASSES, PLACES, ABILITY, GRAVITY, SHOT_ALT,
   DEATH_LEVEL_KEEP, RESPAWN_MS, AIR_DODGE, PLAYER_HEIGHT, PLAYER_RADIUS, SWIM, CRITTERS, LAUNCH_FADE, MAX_ELEVATION, PROTECT_MS, JUMP_COOLDOWN, REIGN, ASCEND, SHOT_CANCEL, sizeOf, paceOf, cardText, shotRange, shotAltitude, spreadOf, sunDirection, configureWorld,
-  JUMP_GRAVITY, FIRE_CEILING, NODE_PAD, WARP, arc, arcY, arcV, diveY,
+  JUMP_GRAVITY, FIRE_CEILING, NODE_PAD, WARP, MEND, arc, arcY, arcV, diveY,
 } from '../shared/world.js';
 import { ROOM_CODE } from '../shared/rooms.js';
 import { toonMaterial, buildNodeGeometries, buildCritterGeometries, buildPlaceGeometries, Avatar, MoonBoss } from './models.js';
@@ -520,6 +520,7 @@ function setNodeHp(v, hp, by, lucky) {
     } else {
       play(HIT[v.node.type] || 'hitRock', nearness(v.dir) * 0.35);
     }
+    v.hurtAt = performance.now();
     hurtNodes.add(v);
   }
   liveNodes.add(v);
@@ -760,6 +761,24 @@ function burst(pos, up, color, count, speed, size = 1) {
   particleMesh.instanceColor.needsUpdate = true;
 }
 
+function drift(pos, vel, color, size) {
+  const p = particles[pNext];
+  p.pos.copy(pos);
+  p.vel.copy(vel);
+  p.life = p.max = 0.3 + Math.random() * 0.15;
+  p.spin = Math.random() * 10;
+  p.size = size;
+  particleMesh.setColorAt(pNext, tmpColor.set(color));
+  particleMesh.instanceColor.needsUpdate = true;
+  pNext = (pNext + 1) % P_MAX;
+}
+
+function surgeBurst(a) {
+  if (!a) return;
+  ringEffect(a.p, R + ground(a.p) + 0.25, 0.6, 2.6, 0.35, '#ffe9a0', false);
+  play('dash', nearness(a.p) * 0.45, 1.3);
+}
+
 function updateParticles(dt) {
   for (let i = 0; i < P_MAX; i++) {
     const p = particles[i];
@@ -833,6 +852,7 @@ const me = {
   zip: null,
   landAt: 0,
   hurtAt: 0,
+  flow: 0,
   wet: false,
   base: 0,
   pace: 1,
@@ -927,6 +947,9 @@ function applySnapshot(m) {
     a.healing = (r[10] & 32) === 32;
     const shield = (r[10] & 64) === 64 ? 1 : 0;
     a.av.setChill((r[10] & 128) === 128 && !dead);
+    const surging = (r[10] & 512) === 512 && !dead;
+    if (surging && !a.surging && id !== me.id) surgeBurst(a);
+    a.surging = surging;
     if (shield !== a.shield) {
       a.shield = shield;
       a.av.setShield(shield);
@@ -950,7 +973,10 @@ function applySnapshot(m) {
     a.dead = dead;
     a.av.group.visible = !dead && !a.pilot;
     if (id === me.id) {
-      if (hp < me.hp) me.hurtAt = performance.now();
+      if (hp < me.hp) {
+        me.hurtAt = performance.now();
+        me.flow = 0;
+      }
       me.hp = hp;
       me.healing = a.healing;
       continue;
@@ -1575,6 +1601,8 @@ function updateMeteors() {
 }
 
 const rings = [];
+const bolts = [];
+const BOLT_KINKS = 5;
 
 function ringEffect(dir, altitude, from, to, seconds, color, hold) {
   const mesh = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide }));
@@ -1614,6 +1642,16 @@ function updateRings(dt) {
     scene.remove(r.mesh);
     r.mesh.material.dispose();
     rings.splice(i, 1);
+  }
+  for (let i = bolts.length - 1; i >= 0; i--) {
+    const b = bolts[i];
+    b.t += dt / 0.22;
+    b.mesh.material.opacity = Math.max(0, 1 - b.t) * (Math.random() < 0.3 ? 0.4 : 1);
+    if (b.t < 1) continue;
+    scene.remove(b.mesh);
+    b.mesh.geometry.dispose();
+    b.mesh.material.dispose();
+    bolts.splice(i, 1);
   }
 }
 
@@ -1656,11 +1694,12 @@ function updateBars() {
     drawBar(c.p, R + ground(c.p) + def.height + 0.9, clamp(c.hp / max, 0, 1), 0.9 + def.radius, c.owner === me.id ? '#5fe08a' : c.owner ? '#ffd84a' : '#ff4d6d');
   }
   for (const v of hurtNodes) {
-    if (v.hp <= 0 || v.hp >= v.type.hp) {
+    const mended = v.type.hp * MEND.rate * Math.max(0, (now - v.hurtAt) / 1000 - MEND.delay);
+    if (v.hp <= 0 || v.hp + mended >= v.type.hp) {
       hurtNodes.delete(v);
       continue;
     }
-    if (now < v.mineUntil) drawBar(v.dir, R + v.node.h + v.type.height * v.scale + 0.6, v.hp / v.type.hp, 1.1, '#ffd84a');
+    if (now < v.mineUntil || eye.distanceTo(v.dir) * R < 30) drawBar(v.dir, R + v.node.h + v.type.height * v.scale + 0.6, (v.hp + mended) / v.type.hp, 1.1, '#ffd84a');
   }
   barBack.count = barFill.count = barCount;
   barBack.instanceMatrix.needsUpdate = barFill.instanceMatrix.needsUpdate = true;
@@ -2076,6 +2115,7 @@ function applyMe(m) {
   const leveled = m.level > me.level;
   Object.assign(me, { level: m.level, hp: m.hp, maxHp: m.maxHp, stats: m.stats, offer: m.offer, evo: m.evo, cls: m.cls, ascend: Boolean(m.ascend) });
   hud.setHealth(m.hp, m.maxHp);
+  hud.setStand(m.stand);
   hud.setXp(m.level, m.xp, m.need);
   hud.setClass(CLASSES[m.cls].name);
   if (m.evo) hud.showEvolve(m.evo.map((id) => ({ id, name: CLASSES[id].name, desc: CLASSES[id].desc })));
@@ -2129,9 +2169,11 @@ const handlers = {
     buildPlanet();
     buildNodes();
     buildCritters();
-    for (const [id, hp, lucky] of m.nodes) {
+    for (const [id, hp, lucky, ago] of m.nodes) {
       const v = nodeViews[id];
       v.hp = hp;
+      v.hurtAt = performance.now() - ago;
+      if (hp > 0 && hp < v.type.hp) hurtNodes.add(v);
       if (lucky) setLucky(v, true);
       if (hp <= 0) {
         v.grow = v.growTo = 0;
@@ -2365,6 +2407,45 @@ const handlers = {
     c.warnAt = performance.now();
     c.warnMs = m.ms;
     play(c.key === 'popper' ? 'sentinelZap' : 'stomp', nearness(c.p) * 0.6);
+  },
+  zap(m) {
+    const pts = m.p.map((p) => tmpB.set(p[0], p[1], p[2]).normalize().clone());
+    const line = [];
+    for (let i = 0; i < pts.length; i++) {
+      const at = (dir) => dir.clone().multiplyScalar(R + ground(dir) + 1);
+      line.push(at(pts[i]));
+      if (i === pts.length - 1) break;
+      for (let j = 1; j < BOLT_KINKS; j++) {
+        const dir = pts[i].clone().lerp(pts[i + 1], j / BOLT_KINKS).normalize();
+        line.push(at(dir).add(tmpC.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(0.9)));
+      }
+    }
+    const bolt = new THREE.Line(new THREE.BufferGeometry().setFromPoints(line), new THREE.LineBasicMaterial({ color: '#fff7b0', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    scene.add(bolt);
+    bolts.push({ mesh: bolt, t: 0 });
+    for (const dir of pts.slice(1)) {
+      flashEffect(tmpA.copy(dir).multiplyScalar(R + ground(dir) + 1), 0.3, 1.2, 0.18, '#fff3a0');
+      burst(tmpA, dir, '#fff7b0', 5, 6, 0.6);
+    }
+    play('sentinelZap', nearness(pts[0]) * (m.by === me.id ? 0.5 : 0.3), 1.6);
+  },
+  stand(m) {
+    const a = avatars.get(m.id);
+    if (!a) return;
+    const at = tmpA.copy(a.av.group.position).addScaledVector(a.p, 1.2 * a.size);
+    flashEffect(at, 0.5, 3.2 * a.size, 0.4, '#ffd84a');
+    ringEffect(a.p, R + ground(a.p) + 0.3, 0.6, 5, 0.6, '#ffd84a', false);
+    ringEffect(a.p, R + ground(a.p) + 0.25, 0.4, 3.4, 0.8, '#ffffff', false);
+    burst(at, a.p, '#ffd84a', 26, 8, 1.2);
+    burst(at, a.p, '#ffffff', 10, 6, 0.8);
+    a.av.cheer();
+    play('respawn', nearness(a.p), 1.2);
+    const [x, y] = screenPoint(tmpB.copy(a.av.group.position).addScaledVector(a.p, 3 * a.size));
+    if (tmpB.z < 1) hud.floater('Last Stand!', x, y, 'stand');
+    if (m.id === me.id) {
+      me.shake = Math.max(me.shake, 1.2);
+      hud.flashStand();
+    }
   },
   leap(m) {
     const c = critters.get(m.id);
@@ -3148,14 +3229,18 @@ function updateMe(dt, now) {
     const slow = now < me.slowUntil ? 1 - me.slowBy : 1;
     const stride = (me.diving ? SWIM.diveSpeed : me.swimming ? SWIM.speed : 1) * (now - me.lastFire < 300 ? 1 - (1 - me.stats.fireSlow) * (me.stats.ramp ? me.heat : 1) : 1);
     const rush = (me.charge >= 1 ? 1 + ABILITY.charge.run : 1) * (adrenaline() ? ABILITY.adrenaline.run : 1);
-    const run = me.stats.moveSpeed * paceOf(sizeOf(me.level)) * rush;
+    const flowing = me.stats.momentum > 0 && (ix || iz) && !me.pilot && !me.zip;
+    const flow = flowing ? Math.min(1, me.flow + dt / ABILITY.momentum.build) : 0;
+    if (flow >= 1 && me.flow < 1) surgeBurst(avatars.get(me.id));
+    me.flow = flow;
+    const run = me.stats.moveSpeed * paceOf(sizeOf(me.level)) * rush * (1 + me.stats.momentum * me.flow);
     if (me.zip) {
       zipStep(now);
     } else if (ix || iz) {
       rightDir.crossVectors(me.c, me.p);
       moveDir.copy(me.c).multiplyScalar(iz).addScaledVector(rightDir, ix).normalize();
       const pace = slow * (moonPilot() ? ASCEND.speed : me.pilot ? EVENTS.ship.speed : dashing ? ABILITY.dash.speed : stride);
-      me.pace = pace;
+      me.pace = pace * (1 + me.stats.momentum * me.flow);
       stepTo(moveDir, (run * pace * dt) / R);
       me.moving = true;
     }
@@ -3268,6 +3353,11 @@ function updateAvatars(dt) {
     if (a.prot) {
       a.av.setFaded(Math.floor(performance.now() / 90) % 2 === 1);
       if (Math.random() < dt * 10) burst(tmpA.copy(a.av.group.position).addScaledVector(a.p, 0.4 + Math.random() * 1.6), a.p, '#bff6ff', 1, 2.6, 0.7);
+    }
+    const surge = mine ? me.flow : a.surging ? 1 : 0;
+    if (surge > 0.35 && !a.dead && a.y > -0.5 && Math.random() < dt * 40 * surge) {
+      tmpB.copy(a.av.group.position).addScaledVector(a.f, -0.5 * a.size).addScaledVector(a.p, (0.2 + Math.random() * 0.9) * a.size);
+      drift(tmpB, tmpC.copy(a.f).multiplyScalar(-5 - Math.random() * 3).addScaledVector(a.p, 0.8), surge >= 1 ? '#ffe9a0' : '#e6f4ff', 0.55 + surge * 0.35);
     }
     if (a.healing && !a.dead && Math.random() < dt * 7) burst(tmpA.copy(a.av.group.position).addScaledVector(a.p, 1.4 * a.size), a.p, '#6dff9a', 1, 2.4, 0.9);
     a.av.setTagZoom(clamp(camera.position.distanceTo(a.av.group.position) / 16, 0.7, 3.2));
