@@ -99,7 +99,7 @@ export const NODE_TYPES = {
 
 export const CRITTERS = {
   blob: { hp: 68, speed: 4.4, radius: 0.8, height: 1.3, touch: 8, xp: 12, sense: 13, count: 24 },
-  hopper: { hp: 30, speed: 7, radius: 0.4, height: 1.0, touch: 0, xp: 40, sense: 10, count: 14 },
+  hopper: { hp: 30, speed: 9.5, radius: 0.4, height: 1.0, touch: 0, xp: 100, sense: 15, count: 14 },
   spitter: { hp: 82, speed: 2.6, radius: 0.7, height: 1.6, touch: 0, xp: 24, sense: 20, count: 6, shoot: { every: 1.6, damage: 24, speed: 13, range: 17, radius: 0.45, burst: 1 } },
   golem: { hp: 480, speed: 3.4, radius: 1.5, height: 2.9, touch: 30, xp: 220, sense: 18, count: 6, slam: { reach: 4.5, wind: 0.75, radius: 5.5, damage: 50, knock: 7, every: 2.8, leap: { near: 7, far: 16, wind: 0.55, seconds: 0.75, every: 6 } } },
   sentinel: { hp: 1050, speed: 0, radius: 1.0, height: 3.3, lift: 0.9, touch: 0, xp: 300, sense: 26, count: 0, respawn: 90, shoot: { every: 1.3, damage: 25, speed: 22, range: 28, radius: 0.5, burst: 3 } },

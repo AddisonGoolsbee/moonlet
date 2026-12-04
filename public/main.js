@@ -1466,7 +1466,7 @@ function applyCritters(rows) {
     seen.add(r[0]);
     let c = critters.get(r[0]);
     if (!c) {
-      c = { id: r[0], key: CRITTER_KEYS[r[1]], p: new THREE.Vector3(r[2], r[3], r[4]), f: new THREE.Vector3(r[5], r[6], r[7]), tp: new THREE.Vector3(), tf: new THREE.Vector3(), hp: r[8], owner: r[9], flash: 0, t: Math.random() * 10, grow: 0, dying: 0, spit: 0, warnAt: 0, warnMs: 0, leapAt: 0, leapMs: 0 };
+      c = { id: r[0], key: CRITTER_KEYS[r[1]], p: new THREE.Vector3(r[2], r[3], r[4]), f: new THREE.Vector3(r[5], r[6], r[7]), tp: new THREE.Vector3(), tf: new THREE.Vector3(), hp: r[8], owner: r[9], flash: 0, t: Math.random() * 10, grow: 0, dying: 0, spit: 0, warnAt: 0, warnMs: 0, leapAt: 0, leapMs: 0, hop: 0, sniff: 0 };
       critters.set(c.id, c);
     }
     const at = performance.now();
@@ -1484,6 +1484,9 @@ function applyCritters(rows) {
 }
 
 const CHARGER_DASH = CRITTERS.charger.charge.speed * 0.6, DASH_LEAD_S = 0.3;
+
+const HOP = { stride: 0.12, sprint: 0.6, slow: 0.4, fast: 0.3, push: 0.2, high: 0.95, low: 0.7, tilt: 0.55, look: 2.6 };
+const tmpE = new THREE.Euler();
 
 function updateCritters(dt) {
   const counts = {};
@@ -1515,14 +1518,30 @@ function updateCritters(dt) {
     c.grow = Math.min(1, c.grow + dt * 3);
     const i = counts[c.key];
     if (i >= CRITTER_MAX) continue;
-    let hop = 0, sy = 1;
+    let hop = 0, sy = 1, pitch = 0, turn = 0;
     const beat = Math.sin(c.t * 4), air = Math.abs(beat);
     if (c.key === 'blob') {
       hop = air * 0.35;
       sy = 0.78 + air * 0.5;
     } else if (c.key === 'hopper' || c.key === 'golden') {
-      hop = air * 0.9;
-      sy = 0.7 + air * 0.65;
+      const running = moved > HOP.stride;
+      if (running || c.hop > 0) c.hop += dt / (moved > HOP.sprint ? HOP.fast : HOP.slow);
+      if (c.hop >= 1) {
+        c.hop = running ? c.hop - 1 : 0;
+        if (nearness(c.p) > 0.3) burst(tmpC.copy(c.p).multiplyScalar(R + ground(c.p) + 0.1), c.p, '#efe6cf', 2, 1.4, 0.6);
+      }
+      if (c.hop > 0) {
+        const crouch = clamp(c.hop / HOP.push, 0, 1), fly = clamp((c.hop - HOP.push) / (1 - HOP.push), 0, 1);
+        hop = 4 * fly * (1 - fly) * (moved > HOP.sprint ? HOP.low : HOP.high);
+        pitch = fly > 0 ? (1 - 2 * fly) * HOP.tilt : -crouch * 0.2;
+        sy = fly > 0 ? 1.28 - 0.5 * fly * fly : 1 - 0.42 * Math.sin(crouch * Math.PI * 0.5) + 0.7 * Math.max(0, crouch - 0.7);
+        c.sniff = 0;
+      } else {
+        c.sniff += dt;
+        const look = c.sniff % HOP.look;
+        sy = 1 + Math.sin(c.t * 2.2) * 0.035 - (look < 0.24 ? Math.sin((look / 0.12) * Math.PI) * 0.09 : 0);
+        turn = Math.sin(Math.floor(c.sniff / HOP.look) * 2.4 + c.id) * 0.55 * smooth(0, 0.3, look);
+      }
     } else if (c.key === 'golem' || c.key === 'warden') {
       hop = Math.abs(Math.sin(c.t * 2)) * 0.3;
       sy = 0.9 + Math.abs(Math.sin(c.t * 2)) * 0.18;
@@ -1557,6 +1576,7 @@ function updateCritters(dt) {
     if (warn > 0 && c.key === 'charger') tmpC.addScaledVector(tmpD.set(Math.random() - 0.5, 0, Math.random() - 0.5), 0.12);
     tmpD.crossVectors(c.p, c.f);
     tmpQ.setFromRotationMatrix(tmpM.makeBasis(tmpD, c.p, c.f));
+    if (pitch || turn) tmpQ.multiply(tmpQ2.setFromEuler(tmpE.set(-pitch, turn, 0, 'YXZ')));
     const pop = c.grow < 1 ? 1 + 3.4 * Math.pow(c.grow - 1, 3) + 2.4 * Math.pow(c.grow - 1, 2) : 1;
     const g = pop * swell * (1 + c.flash * 0.25) * (1 + c.dying * 0.7);
     tmpS.set(g * (2 - sy), g * sy, g * (2 - sy));
