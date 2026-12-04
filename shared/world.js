@@ -80,6 +80,8 @@ export function sunDirection(ms, out) {
 }
 export const isNight = (p, sun) => p[0] * sun[0] + p[1] * sun[1] + p[2] * sun[2] < -0.1;
 
+export const MEND = { delay: 8, rate: 0.08 };
+
 export const NODE_TYPES = {
   pine: { hp: 42, xp: 6, respawn: 25, radius: 0.75, height: 5.25 },
   oak: { hp: 42, xp: 6, respawn: 25, radius: 0.825, height: 4.5 },
@@ -96,19 +98,22 @@ export const NODE_TYPES = {
 };
 
 export const CRITTERS = {
-  blob: { hp: 68, speed: 4.4, radius: 0.8, height: 1.0, touch: 8, xp: 12, sense: 13, count: 24 },
-  hopper: { hp: 30, speed: 7, radius: 0.6, height: 1.0, touch: 0, xp: 16, sense: 10, count: 14 },
-  spitter: { hp: 82, speed: 2.6, radius: 0.8, height: 1.4, touch: 0, xp: 24, sense: 20, count: 6, shoot: { every: 1.6, damage: 24, speed: 13, range: 17, radius: 0.45, burst: 1 } },
-  golem: { hp: 480, speed: 3.4, radius: 1.7, height: 2.9, touch: 30, xp: 220, sense: 18, count: 6, slam: { reach: 4.5, wind: 0.75, radius: 5.5, damage: 50, knock: 7, every: 2.8, leap: { near: 7, far: 16, wind: 0.55, seconds: 0.75, every: 6 } } },
-  sentinel: { hp: 1050, speed: 0, radius: 1.5, height: 3.3, touch: 0, xp: 300, sense: 26, count: 0, respawn: 90, shoot: { every: 1.3, damage: 25, speed: 22, range: 28, radius: 0.5, burst: 3 } },
-  golden: { hp: 120, speed: 10, radius: 0.6, height: 1.1, touch: 0, xp: 400, sense: 18, count: 0 },
-  shard: { hp: 60, speed: 0, radius: 0.9, height: 1.6, touch: 0, xp: 150, sense: 0, count: 0 },
-  warden: { hp: 650, speed: 3.4, radius: 1.8, height: 3.3, touch: 45, xp: 400, sense: 22, count: 0, shoot: { every: 1.2, damage: 38, speed: 20, range: 24, radius: 0.6, burst: 3 } },
-  turret: { hp: 117, speed: 0, radius: 0.7, height: 1.0, touch: 0, xp: 20, sense: 16, count: 0, shoot: { every: 0.7, damage: 0.329, speed: 26, range: 16, radius: 0.35, burst: 1 } },
-  popper: { hp: 40, speed: 6, radius: 0.6, height: 1.0, touch: 0, xp: 18, sense: 16, count: 8, fuse: { range: 2.4, seconds: 0.8, radius: 3.6, damage: 60 } },
-  charger: { hp: 180, speed: 3, radius: 1.0, height: 1.5, touch: 0, xp: 45, sense: 18, count: 6, charge: { range: 11, wind: 0.7, speed: 18, seconds: 0.75, damage: 55, knock: 6, every: 3.5 } },
+  blob: { hp: 68, speed: 4.4, radius: 0.8, height: 1.3, touch: 8, xp: 12, sense: 13, count: 24 },
+  hopper: { hp: 30, speed: 7, radius: 0.4, height: 1.0, touch: 0, xp: 40, sense: 10, count: 14 },
+  spitter: { hp: 82, speed: 2.6, radius: 0.7, height: 1.6, touch: 0, xp: 24, sense: 20, count: 6, shoot: { every: 1.6, damage: 24, speed: 13, range: 17, radius: 0.45, burst: 1 } },
+  golem: { hp: 480, speed: 3.4, radius: 1.5, height: 2.9, touch: 30, xp: 220, sense: 18, count: 6, slam: { reach: 4.5, wind: 0.75, radius: 5.5, damage: 50, knock: 7, every: 2.8, leap: { near: 7, far: 16, wind: 0.55, seconds: 0.75, every: 6 } } },
+  sentinel: { hp: 1050, speed: 0, radius: 1.0, height: 3.3, lift: 0.9, touch: 0, xp: 300, sense: 26, count: 0, respawn: 90, shoot: { every: 1.3, damage: 25, speed: 22, range: 28, radius: 0.5, burst: 3 } },
+  golden: { hp: 120, speed: 10, radius: 0.45, height: 1.1, touch: 0, xp: 400, sense: 18, count: 0 },
+  shard: { hp: 60, speed: 0, radius: 0.75, height: 1.6, lift: 0.15, touch: 0, xp: 150, sense: 0, count: 0 },
+  warden: { hp: 650, speed: 3.4, radius: 1.7, height: 3.3, touch: 45, xp: 400, sense: 22, count: 0, shoot: { every: 1.2, damage: 38, speed: 20, range: 24, radius: 0.6, burst: 3 } },
+  turret: { hp: 117, speed: 0, radius: 0.4, height: 1.0, touch: 0, xp: 20, sense: 16, count: 0, shoot: { every: 0.7, damage: 0.329, speed: 26, range: 16, radius: 0.35, burst: 1 } },
+  popper: { hp: 40, speed: 6, radius: 0.6, height: 1.1, touch: 0, xp: 18, sense: 16, count: 8, fuse: { range: 2.4, seconds: 0.8, radius: 3.6, damage: 60 } },
+  charger: { hp: 180, speed: 3, radius: 1.0, height: 1.3, touch: 0, xp: 45, sense: 18, count: 6, charge: { range: 11, wind: 0.7, speed: 18, seconds: 0.75, damage: 55, knock: 6, every: 3.5 } },
 };
 export const CRITTER_KEYS = Object.keys(CRITTERS);
+export const LEAP_RISE = 5;
+export const leapHeight = (share) => (share > 0 && share < 1 ? Math.sin(share * Math.PI) * LEAP_RISE : 0);
+export const critterBase = (def, leapShare) => (def.lift ?? 0) + leapHeight(leapShare);
 export const ENRAGE = { speed: 1.35, touch: 1.5, sense: 1.4 };
 
 export const ABILITY = {
@@ -128,11 +133,33 @@ export const ABILITY = {
   stasis: { seconds: 3.5, cooldown: 7.34, slow: 0.2 },
   charge: { time: 1, damage: 1, size: 0.6, speed: 1, run: 0.2 },
   adrenaline: { below: 0.3, run: 1.2 },
+  chain: { damage: 0.4, range: 5 },
+  lastStand: { protect: 1 },
+  momentum: { build: 2, run: 0.3 },
   execute: { below: 0.35 },
   pound: { slam: 28 },
   burn: { seconds: 3, ticks: 6 },
   slow: { by: 0.3 },
 };
+
+const SLOW_FLOOR = 0.2;
+const SLOW_SHARE = { frost: () => ABILITY.slow.by, goo: () => ABILITY.goo.slow, stasis: () => 1 - ABILITY.stasis.slow };
+export const noSlows = () => ({ frost: 0, goo: 0, stasis: 0 });
+
+export function slowShare(slows, now) {
+  let share = 0;
+  for (const k in SLOW_SHARE) if (now < slows[k]) share = Math.max(share, SLOW_SHARE[k]());
+  return share;
+}
+
+export function slowLeft(slows, now) {
+  const share = slowShare(slows, now);
+  let left = 0;
+  for (const k in SLOW_SHARE) if (now < slows[k] && SLOW_SHARE[k]() === share) left = Math.max(left, slows[k] - now);
+  return left;
+}
+
+export const slowPace = (slows, now) => Math.max(SLOW_FLOOR, 1 - slowShare(slows, now));
 
 export const PLACES = {
   crown: { radius: 12, megas: 10, megaRing: 8, sentinelRing: 11 },
@@ -152,7 +179,7 @@ export const EVENTS = {
   blackhole: { duration: 30, grow: 2.5, near: 14, pull: 0.5, core: 3, dps: 90, shake: 25 },
   giant: { duration: 40, scale: 2.5, damage: 2, hp: 3, xp: 700, survive: 900, camera: 1.6 },
   meteor: { duration: 22, every: 0.2, warn: 1.3, radius: 5.5, damage: 130, burn: 10, burnDps: 45, finaleWarn: 6, finaleRadius: 13, finaleDamage: 700, finaleShards: 5 },
-  swarm: { count: 24, duration: 45, near: 28, mix: [['blob', 0.4], ['popper', 0.25], ['charger', 0.15], ['spitter', 0.2]] },
+  swarm: { count: [30, 40], duration: 45, near: 28, mix: [['blob', 0.36], ['popper', 0.24], ['spitter', 0.21], ['charger', 0.19]], golems: 3 },
   gold: { life: 45 },
   gravity: { duration: 30, scale: 0.35 },
   moon: { duration: 110, descend: 6, radius: 5, baseHp: 4000, hpPerHuman: 800, ringEvery: 3, ringShots: 16, shotSpeed: 15, shotRange: 70, shotDamage: 45, shotRadius: 0.75, spawnEvery: 9, speed: 1.6, xp: 1500 },
@@ -168,10 +195,10 @@ export const EVENTS = {
 export const SHOT_KIND = { normal: 0, shell: 1, boss: 2, critter: 3, boulder: 4, ember: 5 };
 
 export const BASE_STATS = {
-  damage: 22, fireRate: 2.4, shotSpeed: 28, range: 23, shotRadius: 0.38, pierce: 0, barrels: 1, rear: 0, split: 0, blast: 0,
+  damage: 26.4, fireRate: 1.68, shotSpeed: 28, range: 23, shotRadius: 0.38, pierce: 0, barrels: 1, rear: 0, split: 0, blast: 0,
   maxHp: 200, regenDelay: 15, regenRate: 0.15, moveSpeed: 7.5, jump: 16.7, view: 1,
   stomp: 0, stompBoost: 1, fragile: 1, pound: 0, execute: 0, adrenaline: 0, lifesteal: 0, xpGain: 1, resist: 0, crit: 0, keep: 0, overcharge: 0,
-  reflect: 0, prism: 0, stasis: 0, charge: 0, burn: 0, slow: 0, knock: 0,
+  reflect: 0, prism: 0, stasis: 0, charge: 0, burn: 0, slow: 0, knock: 0, chain: 0, lastStand: 0, momentum: 0,
   spread: 0, ring: 0, ramp: 0, fireSlow: 1, dash: 0, drones: 0, raise: 0, goo: 0, turrets: 0, lob: 0, splash: 0, lap: 0, grapple: 0, boulder: 0,
 };
 const MULTIPLIED = new Set(['damage', 'fireRate', 'shotSpeed', 'range', 'shotRadius', 'maxHp', 'moveSpeed', 'jump', 'view']);
@@ -183,7 +210,7 @@ export const CLASSES = {
   orbiter: { name: 'Orbiter', tier: 2, from: 'longshot', desc: 'Your shots fly a full lap of the planet and pass through 2 targets.', mods: { maxHp: 0.901, damage: 3.23, fireRate: 0.193, shotSpeed: 2, view: 1.35, lap: 1, pierce: 2 } },
   sprayer: { name: 'Sprayer', tier: 1, from: 'sprout', desc: 'A fast, loose stream of small shots.', mods: { maxHp: 1.13, damage: 0.602, fireRate: 2.46, range: 0.8, spread: 0.08 } },
   hedgehog: { name: 'Hedgehog', tier: 2, from: 'sprayer', desc: 'Every volley fires in 8 directions at once.', mods: { damage: 1.25, fireRate: 1.05, range: 0.85, ring: 8, maxHp: 1.23 } },
-  gatling: { name: 'Gatling', tier: 2, from: 'sprayer', desc: 'Hold fire to spin up: fire rate climbs, but you walk slower. Auto fire (E) keeps a steady pace.', bans: ['charge'], mods: { maxHp: 1.13, damage: 0.53, fireRate: 1.72, range: 0.9, spread: 0.16, ramp: 2.5, fireSlow: 0.784 } },
+  gatling: { name: 'Gatling', tier: 2, from: 'sprayer', desc: 'Hold fire to spin up: fire rate climbs, but you walk slower. Let go for a steady pace.', bans: ['charge'], mods: { maxHp: 1.13, damage: 0.53, fireRate: 1.72, range: 0.9, spread: 0.16, ramp: 2.5, fireSlow: 0.784 } },
   bruiser: { name: 'Bruiser', tier: 1, from: 'sprout', desc: 'Tough and fast, with a short gun. Jump on things: your landing hits everything nearby.', mods: { maxHp: 1.23, moveSpeed: 0.954, damage: 0.614, range: 0.6, jump: 1.3, stomp: 53.1 } },
   comet: { name: 'Comet', tier: 2, from: 'bruiser', desc: 'Right mouse or Shift: a blazing dash that ends in a shockwave.', mods: { maxHp: 1.45, moveSpeed: 0.968, damage: 0.512, range: 0.5, jump: 1.3, stomp: 84.5, dash: 1 } },
   pogo: { name: 'Pogo', tier: 2, from: 'bruiser', desc: 'Leap sky-high. Shots pass under you and your landing shakes the ground.', mods: { maxHp: 1.19, moveSpeed: 1.05, damage: 0.582, range: 0.6, jump: 2.16, stomp: 92.3 } },
@@ -230,6 +257,9 @@ export const CARDS = [
   { id: 'lucky', name: 'Lucky Shot', rarity: 2, max: 2, base: 0.2, step: 0.05, text: (v) => `${pct(v)} of your shots deal double damage`, apply: (s, v) => { s.crit += v; } },
   { id: 'execute', name: 'Executioner', rarity: 1, max: 1, base: 0, step: 0, text: () => '+50% damage to anything under 35% health', apply: (s) => { s.execute = 0.5; } },
   { id: 'glass', name: 'Glass Cannon', rarity: 2, max: 1, base: 0, step: 0, text: () => 'Deal 30% more damage, but take 30% more', apply: (s) => { s.damage *= 1.3; s.stompBoost *= 1.3; s.fragile *= 1.3; } },
+  { id: 'chain', name: 'Chain Spark', rarity: 2, max: 2, base: 0, step: 0, text: () => `A shot's last hit sparks to one more target nearby for ${pct(ABILITY.chain.damage)} damage`, apply: (s) => { s.chain += 1; } },
+  { id: 'stand', name: 'Last Stand', rarity: 2, max: 1, base: 0, step: 0, text: () => `A killing blow leaves you at 1 health, protected for ${ABILITY.lastStand.protect} s. Healing recharges it`, apply: (s) => { s.lastStand = 1; } },
+  { id: 'momentum', name: 'Momentum', rarity: 1, max: 1, base: 0, step: 0, text: () => `Keep running to build up to ${pct(ABILITY.momentum.run)} speed over ${ABILITY.momentum.build} s. Getting hit resets it`, apply: (s) => { s.momentum = ABILITY.momentum.run; } },
   { id: 'adrenaline', name: 'Adrenaline', rarity: 2, max: 1, base: 0, step: 0, text: () => 'Under 30% health you run 20% faster', apply: (s) => { s.adrenaline = 1; } },
 ];
 const REGEN_FLOOR = 7.5;
