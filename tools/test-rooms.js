@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // End to end test of private games: the HTTP API, WebSocket rooms, limits, idle shutdown, and the start screen in headless Chrome.
-// usage: node tools/test-rooms.js [--url http://host:port] [--shots DIR]
+// usage: node tools/test-rooms.js [--url http://host:port | --port FIRST] [--shots DIR]
 // Without --url it starts its own servers, one of them with short room timeouts. With --url it skips the checks that need those.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { configureWorld, makeWorld, R } from '../shared/world.js';
+import { configureWorld, makeWorld, R, NODE_TYPES, NODE_PAD } from '../shared/world.js';
 import { ROOM_SETTINGS } from '../shared/rooms.js';
 
 const ROOT = path.join(import.meta.dirname, '..');
@@ -50,8 +50,9 @@ async function freePort() {
   return port;
 }
 
+let nextPort = Number(flag('port') ?? 0);
 async function startServer(env) {
-  const port = await freePort();
+  const port = nextPort ? nextPort++ : await freePort();
   const server = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', ...env }, stdio: ['ignore', 'pipe', 'inherit'] });
   children.push(server);
   server.stdout.on('data', (d) => process.env.VERBOSE && process.stdout.write(d));
@@ -84,12 +85,27 @@ function stepToward(p, to, size, f) {
   return { p: p.map((v, i) => v * Math.cos(a) + dir[i] * Math.sin(a)), f: dir };
 }
 
+// Pushes p out of solid nodes and a little way around them, so a walker heading straight at one goes past it.
+function clearOf(p, nodes, radius) {
+  for (const n of nodes) {
+    const solid = (NODE_TYPES[n.type].radius * n.scale + NODE_PAD + 0.05) / radius;
+    const d = p[0] * n.x + p[1] * n.y + p[2] * n.z;
+    if (Math.acos(Math.min(1, d)) >= solid) continue;
+    const away = [p[0] - d * n.x, p[1] - d * n.y, p[2] - d * n.z], len = Math.hypot(...away);
+    const out = away.map((v) => v / len), side = [n.y * out[2] - n.z * out[1], n.z * out[0] - n.x * out[2], n.x * out[1] - n.y * out[0]];
+    const q = [n.x, n.y, n.z].map((v, i) => v * Math.cos(solid) + out[i] * Math.sin(solid) + side[i] * (0.3 / radius)), size = Math.hypot(...q);
+    p = q.map((v) => v / size);
+  }
+  return p;
+}
+
 async function volcanoOf(code) {
   const c = connect(code);
   const hello = await c.next((m) => m.t === 'hello');
   c.close();
   configureWorld(hello.room.settings);
-  return { volcano: makeWorld(hello.seed).landmarks.volcano, R };
+  const world = makeWorld(hello.seed);
+  return { volcano: world.landmarks.volcano, nodes: world.nodes, R };
 }
 
 function connect(room, at = base) {
@@ -171,10 +187,14 @@ check('room is listed', (await api(`/api/rooms/${clamped.code}`)).status === 200
 
 // Events: frequency and the chosen list
 {
+  const { body: single } = await createRoom({ bots: 0, events: 0, critters: 1, size: 1 });
+  const one = connect(single.code);
+  const wild = (await one.next((m) => m.t === 'hello')).critters.length - 4;
+  one.close();
   const { body } = await createRoom({ bots: 0, events: 4, eventList: ['fog'], critters: 2, size: 1 });
   const c = connect(body.code);
   const hello = await c.next((m) => m.t === 'hello');
-  check('critters 2x doubles every wild critter', hello.critters.length === 70 * 2 + 4, `${hello.critters.length} critters`);
+  check('critters 2x doubles every wild critter', hello.critters.length === wild * 2 + 4, `${hello.critters.length} critters, ${wild} wild at 1x`);
   c.send({ t: 'join', name: 'Eventful' });
   const ev = await c.next((m) => m.t === 'ev', 12000).catch(() => null);
   check('4x events start the first event within 7.5 s and only from the list', ev?.k === 'fog', JSON.stringify(ev));
@@ -208,9 +228,9 @@ check('room is listed', (await api(`/api/rooms/${clamped.code}`)).status === 200
 
 // Dying and going home
 {
-  const { body } = await createRoom({ bots: 0, critters: 0, events: 0, water: -3 });
+  const { body } = await createRoom({ bots: 0, critters: 0, events: 0, water: -3, resources: 0.25 });
   check('water goes down to 0', body.settings.water === 0, JSON.stringify(body.settings));
-  const { volcano, R: radius } = await volcanoOf(body.code);
+  const { volcano, nodes, R: radius } = await volcanoOf(body.code);
   const c = connect(body.code);
   await c.next((m) => m.t === 'hello');
   c.send({ t: 'join', name: 'Diver' });
@@ -219,10 +239,16 @@ check('room is listed', (await api(`/api/rooms/${clamped.code}`)).status === 200
   check('going home is ignored while alive', (await humansIn(body.code, 1)) === 1 && !c.inbox.some((m) => m.t === 'roster' && !m.r.some((r) => r.id === you.id)));
   let step = { p: you.p, f: null };
   const walk = setInterval(() => {
-    step = stepToward(step.p, volcano, 6 / radius, step.f);
+    const snap = c.inbox.findLast((m) => m.t === 'pos');
+    if (snap) {
+      c.inbox.splice(c.inbox.indexOf(snap), 1);
+      step.p = snap.p;
+    }
+    step = stepToward(step.p, volcano, 0.8 / radius, step.f);
+    step.p = clearOf(step.p, nodes, radius);
     if (step.f) c.send({ t: 'm', d: [...step.p, ...step.f, 0, 1] });
   }, 130);
-  const died = await c.next((m) => m.t === 'dead' && m.id === you.id, 20000).catch(() => null);
+  const died = await c.next((m) => m.t === 'dead' && m.id === you.id, 40000).catch(() => null);
   clearInterval(walk);
   check('walking into the lava knocks the player out', died?.byName === 'the lava', JSON.stringify(died));
   c.send({ t: 'leave' });
@@ -242,13 +268,14 @@ check('room is listed', (await api(`/api/rooms/${clamped.code}`)).status === 200
 
 if (own) {
   const tight = await startServer({ ROOM_IDLE_MS: String(IDLE_MS), MAX_ROOMS: String(MAX_ROOMS) });
-  const made = [];
-  for (let i = 0; i <= MAX_ROOMS; i++) made.push(await createRoom({ bots: 0 }, tight));
-  check(`room cap of ${MAX_ROOMS} refuses another room`, made.map((r) => r.status).join(' ') === '201 201 201 503', made.map((r) => r.status).join(' '));
+  const made = [await createRoom({ bots: 0 }, tight)];
   const kept = connect(made[0].body.code, tight);
   await kept.next((m) => m.t === 'hello');
   kept.send({ t: 'join', name: 'Stayer' });
   await kept.next((m) => m.t === 'you');
+  await humansIn(made[0].body.code, 1, tight);
+  while (made.length <= MAX_ROOMS) made.push(await createRoom({ bots: 0 }, tight));
+  check(`room cap of ${MAX_ROOMS} refuses another room`, made.map((r) => r.status).join(' ') === '201 201 201 503', made.map((r) => r.status).join(' '));
   await sleep(IDLE_MS + 2500);
   check('an empty room shuts down after the idle timeout', (await api(`/api/rooms/${made[1].body.code}`, {}, tight)).status === 404);
   check('a room with a player stays open', (await api(`/api/rooms/${made[0].body.code}`, {}, tight)).status === 200);
