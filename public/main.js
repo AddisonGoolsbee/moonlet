@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import {
   R, LEVEL_CAP, makeWorld, NODE_TYPES, CRITTER_KEYS, EVENTS, SHOT_KIND, BASE_STATS, CARD_BY_ID, CLASSES, PLACES, ABILITY, GRAVITY, SHOT_ALT,
   DEATH_LEVEL_KEEP, RESPAWN_MS, AIR_DODGE, PLAYER_HEIGHT, PLAYER_RADIUS, SWIM, CRITTERS, LAUNCH_FADE, MAX_ELEVATION, PROTECT_MS, JUMP_COOLDOWN, REIGN, ASCEND, SHOT_CANCEL, sizeOf, paceOf, cardText, shotRange, shotAltitude, spreadOf, sunDirection, configureWorld,
-  JUMP_GRAVITY, FIRE_CEILING, NODE_PAD, WARP, MEND, LUCKY, arc, arcY, arcV, diveY, noSlows, slowShare, slowLeft, slowPace, leapHeight, critterBase,
+  JUMP_GRAVITY, FIRE_CEILING, NODE_PAD, WARP, MEND, LUCKY, arc, arcY, arcV, diveY, noSlows, slowShare, slowLeft, slowPace, leapHeight, critterBase, diveScale,
 } from '../shared/world.js';
 import { ROOM_CODE } from '../shared/rooms.js';
 import { toonMaterial, buildNodeGeometries, buildCritterGeometries, buildPlaceGeometries, Avatar, MoonBoss } from './models.js';
@@ -947,8 +947,7 @@ function orient(object, up, forward) {
 }
 
 function addAvatar(info) {
-  const av = new Avatar({ hue: info.hue, name: info.name });
-  av.setTint(tmpColor.setHSL(info.hue / 360, 0.85, 0.6));
+  const av = new Avatar({ hue: info.hue, name: info.name, tint: tmpColor.setHSL(info.hue / 360, 0.85, 0.6) });
   av.setClass(info.cls);
   av.setCrown(info.id === leaderId);
   scene.add(av.group);
@@ -1676,24 +1675,31 @@ function updateMeteors() {
 const rings = [];
 const bolts = [];
 const BOLT_KINKS = 5;
+const EFFECTS = {
+  ring: { geo: ringGeo, look: { side: THREE.DoubleSide } },
+  flash: { geo: new THREE.IcosahedronGeometry(1, 2), look: { blending: THREE.AdditiveBlending } },
+  ball: { geo: ballGeo, look: {} },
+};
+const effectPool = { ring: [], flash: [], ball: [] };
 
-function ringEffect(dir, altitude, from, to, seconds, color, hold) {
-  const mesh = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide }));
-  mesh.position.copy(dir).multiplyScalar(altitude);
-  mesh.quaternion.setFromUnitVectors(tmpA.set(0, 0, 1), dir);
+function effect(kind, from, to, seconds, color, hold) {
+  const mesh = effectPool[kind].pop() ?? new THREE.Mesh(EFFECTS[kind].geo, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, ...EFFECTS[kind].look }));
+  mesh.material.color.set(color);
+  mesh.material.opacity = 0.9;
   mesh.scale.setScalar(from);
   scene.add(mesh);
-  rings.push({ mesh, from, to, t: 0, seconds, hold });
+  rings.push({ mesh, kind, from, to, t: 0, seconds, hold });
+  return mesh;
 }
 
-const flashGeo = new THREE.IcosahedronGeometry(1, 2);
+function ringEffect(dir, altitude, from, to, seconds, color, hold) {
+  const mesh = effect('ring', from, to, seconds, color, hold);
+  mesh.position.copy(dir).multiplyScalar(altitude);
+  mesh.quaternion.setFromUnitVectors(tmpA.set(0, 0, 1), dir);
+}
 
 function flashEffect(pos, from, to, seconds, color) {
-  const mesh = new THREE.Mesh(flashGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending }));
-  mesh.position.copy(pos);
-  mesh.scale.setScalar(from);
-  scene.add(mesh);
-  rings.push({ mesh, from, to, t: 0, seconds, hold: false });
+  effect('flash', from, to, seconds, color, false).position.copy(pos);
 }
 
 function shellWarning(s) {
@@ -1713,7 +1719,7 @@ function updateRings(dt) {
     r.mesh.material.opacity = r.hold ? 0.45 + Math.sin(r.t * 40) * 0.25 : 0.9 * (1 - k);
     if (r.t < 1) continue;
     scene.remove(r.mesh);
-    r.mesh.material.dispose();
+    effectPool[r.kind].push(r.mesh);
     rings.splice(i, 1);
   }
   for (let i = bolts.length - 1; i >= 0; i--) {
@@ -2571,9 +2577,9 @@ const handlers = {
   },
   zip(m) {
     const a = avatars.get(m.id);
-    if (!a) return;
-    zips.set(m.id, { to: new THREE.Vector3(m.to[0], m.to[1], m.to[2]), at: performance.now(), ms: m.ms });
-    if (m.id !== me.id) play('grapple', nearness(a.p));
+    if (!a || m.id === me.id) return;
+    setZip(m.id, new THREE.Vector3(m.to[0], m.to[1], m.to[2]), performance.now(), m.ms);
+    play('grapple', nearness(a.p));
   },
   push(m) {
     me.push = { d: new THREE.Vector3(m.d[0], m.d[1], m.d[2]), left: m.n };
@@ -3091,9 +3097,8 @@ const reign = { id: 0, stage: 0, mine: false, resting: false };
 
 const SLOWED_SHOT = new THREE.Color('#bfefff');
 const zips = new Map();
-const ropeMaterial = new THREE.LineBasicMaterial({ color: '#2a2f45' });
+const ROPE_FADE_MS = 450;
 const hookGeo = new THREE.ConeGeometry(0.22, 0.6, 6).rotateX(Math.PI);
-const hookMaterial = new THREE.MeshBasicMaterial({ color: '#c9d3e8' });
 const hookMark = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: '#8fe9ff', transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide }));
 hookMark.visible = false;
 scene.add(hookMark);
@@ -3111,7 +3116,21 @@ function startZip(to, now) {
   me.air = null;
   me.vy = 0;
   if (me.diving) Object.assign(me, { diving: false, diveAt: now + SWIM.diveCooldown * 1000 });
-  zips.set(me.id, { to: to.clone(), at: now, ms: me.zip.ms });
+  setZip(me.id, to.clone(), now, me.zip.ms);
+}
+
+function setZip(id, to, at, ms) {
+  const old = zips.get(id);
+  if (old) dropRope(old);
+  zips.set(id, { to, at, ms, landed: false });
+}
+
+function dropRope(z) {
+  if (!z.rope) return;
+  scene.remove(z.rope, z.hook);
+  z.rope.geometry.dispose();
+  z.rope.material.dispose();
+  z.hook.material.dispose();
 }
 
 function zipStep(now) {
@@ -3131,26 +3150,30 @@ function zipStep(now) {
 
 function updateZips(now) {
   for (const [id, z] of zips) {
-    const a = avatars.get(id), t = (now - z.at) / z.ms;
-    if (!a || a.dead || t >= 1) {
-      if (a && !a.dead) {
-        tmpA.copy(z.to).multiplyScalar(R + ground(z.to) + 0.3);
-        burst(tmpA, z.to, '#d9cfb8', 16, 5, 1.1);
-        ringEffect(z.to, R + ground(z.to) + 0.2, 0.4, 2.6, 0.35, '#ffffff', false);
-        if (id === me.id) play('land', 0.8);
-      }
-      if (z.rope) scene.remove(z.rope, z.hook);
-      if (z.rope) z.rope.geometry.dispose();
+    const a = avatars.get(id), t = (now - z.at) / z.ms, fade = (now - z.at - z.ms) / ROPE_FADE_MS;
+    if (!a || a.dead || fade >= 1) {
+      dropRope(z);
       zips.delete(id);
       continue;
     }
+    if (t >= 1 && !z.landed) {
+      z.landed = true;
+      tmpA.copy(z.to).multiplyScalar(R + ground(z.to) + 0.3);
+      burst(tmpA, z.to, '#d9cfb8', 16, 5, 1.1);
+      ringEffect(z.to, R + ground(z.to) + 0.2, 0.4, 2.6, 0.35, '#ffffff', false);
+      if (id === me.id) play('land', 0.8);
+    }
     if (!z.rope) {
-      z.rope = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), ropeMaterial);
+      z.rope = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), new THREE.LineBasicMaterial({ color: '#2a2f45', transparent: true }));
       z.rope.frustumCulled = false;
-      z.hook = new THREE.Mesh(hookGeo, hookMaterial);
+      z.hook = new THREE.Mesh(hookGeo, new THREE.MeshBasicMaterial({ color: '#c9d3e8', transparent: true }));
       z.hook.position.copy(z.to).multiplyScalar(R + ground(z.to) + 0.3);
       z.hook.quaternion.setFromUnitVectors(tmpB.set(0, -1, 0), tmpC.copy(z.to).negate());
       scene.add(z.rope, z.hook);
+    }
+    if (z.landed) {
+      z.rope.material.opacity = z.hook.material.opacity = 1 - fade;
+      continue;
     }
     const ends = z.rope.geometry.attributes.position;
     tmpA.copy(a.av.group.position).addScaledVector(a.p, 1.1 * a.size);
@@ -3307,7 +3330,7 @@ function updateMe(dt, now) {
     else if (canDive && !me.diving) hud.setPrompt('Space', 'Dive');
     else hud.clearPrompt();
     if (wasDiving && !me.diving) me.diveAt = now + SWIM.diveCooldown * 1000;
-    if (me.diving) me.y = diveY(Math.max(0, now - me.diveStart));
+    if (me.diving) me.y = diveY(Math.max(0, now - me.diveStart), avatars.get(me.id).size);
     else if (wasDiving) takeOff(SWIM.pop, GRAVITY, now);
     else if (me.y < 0) me.y = 0;
     const iz = dashing ? 1 : clamp((keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0) + touch.z, -1, 1);
@@ -3456,8 +3479,8 @@ function updateAvatars(dt) {
     const high = world.height(a.p.x, a.p.y, a.p.z), wet = high < SWIM.depth + sea, floor = wet ? SWIM_DEPTH + sea : high;
     a.base = a.base === undefined ? floor : a.base + (floor - a.base) * Math.min(1, dt * 9);
     if (mine) me.base = a.base;
-    if (wet && a.y > -0.5 && Math.random() < dt * 5) burst(tmpA.copy(a.p).multiplyScalar(R + 0.15), a.p, '#dff4ff', 1, 2.2, 0.8);
-    const under = wet && a.y <= -0.5;
+    const under = wet && a.y <= -0.5 * diveScale(a.size);
+    if (wet && !under && Math.random() < dt * 5) burst(tmpA.copy(a.p).multiplyScalar(R + 0.15), a.p, '#dff4ff', 1, 2.2, 0.8);
     if (under !== Boolean(a.under)) {
       a.under = under;
       a.av.splash(under);
@@ -3494,7 +3517,7 @@ function updateAvatars(dt) {
     if (mine && me.warp) a.av.group.scale.setScalar(a.size * Math.max(0.03, me.warp === 1 ? 1 - me.warpT / 0.65 : me.warpT / 0.5));
     else if (dying) a.av.group.scale.setScalar(a.shown * (dying < 0.6 ? 1 + dying * 0.6 : 1.36 * (1 - (dying - 0.6) / 0.4) + 0.01));
     else a.av.group.scale.set(a.shown * (1 + 0.1 * q), a.shown * (1 - 0.12 * q), a.shown * (1 + 0.16 * q));
-    a.av.update(dt, { moving: mine ? me.moving : a.mv === 1, recoil: a.recoil, airborne: a.y > 0.05, dash: mine && performance.now() < me.dashUntil, swim: wet && a.y > -0.5, dive: wet && a.y <= -0.5, vy: a.vy ?? 0, speed: mine ? me.pace : 1, glide: mine ? me.air?.k === 0 : a.gliding });
+    a.av.update(dt, { moving: mine ? me.moving : a.mv === 1, recoil: a.recoil, airborne: a.y > 0.05, dash: mine && performance.now() < me.dashUntil, swim: wet && !under, dive: under, vy: a.vy ?? 0, speed: mine ? me.pace : 1, glide: mine ? me.air?.k === 0 : a.gliding });
     if (a.id === leaderId && !a.dead && !mine && a !== killcam.watched) {
       beam.visible = true;
       beam.position.copy(a.p).multiplyScalar(R + ground(a.p) + 36);
@@ -3730,11 +3753,7 @@ function updatePotato(dt, now) {
 }
 
 function fireball(pos, to, seconds, color) {
-  const mesh = new THREE.Mesh(ballGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, depthWrite: false }));
-  mesh.position.copy(pos);
-  mesh.scale.setScalar(0.4);
-  scene.add(mesh);
-  rings.push({ mesh, from: 0.4, to, t: 0, seconds, hold: false });
+  effect('ball', 0.4, to, seconds, color, false).position.copy(pos);
 }
 
 function potatoBlast(dir, r) {
@@ -3756,18 +3775,24 @@ function potatoBlast(dir, r) {
 
 const pipAbility = document.getElementById('pip-ability'), pipAbilityLabel = document.getElementById('pip-ability-label');
 let knownAbility = null;
+const pipShown = new Map();
+function pipSet(key, value, write) {
+  if (pipShown.get(key) === value) return;
+  pipShown.set(key, value);
+  write(value);
+}
 function updatePips(now) {
   const mine = me.playing && !me.dead ? avatars.get(me.id) : null;
-  pips.style.display = mine ? '' : 'none';
+  pipSet('display', mine ? '' : 'none', (v) => { pips.style.display = v; });
   if (!mine) return;
   const [x, y] = screenPoint(tmpA.copy(mine.av.group.position));
-  pips.style.left = `${x}px`;
-  pips.style.top = `${y + 14}px`;
+  pipSet('left', `${x}px`, (v) => { pips.style.left = v; });
+  pipSet('top', `${y + 14}px`, (v) => { pips.style.top = v; });
   const grounded = me.y === 0 && !me.pilot && !me.swimming, cooling = (now - me.landAt) / (JUMP_COOLDOWN * 1000);
   const popping = grounded && cooling >= 1 && now - me.landAt - JUMP_COOLDOWN * 1000 < 350;
   pipJump.classList.toggle('is-on', grounded && (cooling < 1 || popping));
   pipJump.classList.toggle('is-ready', popping);
-  pipJumpFill.setAttribute('stroke-dasharray', `${(clamp(cooling, 0, 1) * 100).toFixed(1)} 100`);
+  pipSet('dash', `${(clamp(cooling, 0, 1) * 100).toFixed(1)} 100`, (v) => pipJumpFill.setAttribute('stroke-dasharray', v));
   const { label, ready } = abilityState(now);
   pipAbility.classList.toggle('is-on', label !== null);
   if (label === null) return;
@@ -3776,7 +3801,7 @@ function updatePips(now) {
     knownAbility = label;
     banner(`New ability: ${label}`, touch.on ? `Tap the ${label} button to use it` : 'Press Shift or right click to use it', 'reign');
   }
-  pipAbility.style.setProperty('--p', ready.toFixed(3));
+  pipSet('ready', ready.toFixed(3), (v) => pipAbility.style.setProperty('--p', v));
   pipAbility.classList.toggle('is-ready', ready >= 1);
 }
 

@@ -69,7 +69,8 @@ export const arcY = (a, t) => {
 };
 export const arcV = (a, t) => a.v - (a.g * (t - a.t)) / 1000;
 export const arcLeft = (a, t) => (a.g ? (a.v + Math.sqrt(a.v * a.v + 2 * a.g * Math.max(0, a.y))) / a.g : Math.max(0, a.y) / -a.v) - (t - a.t) / 1000;
-export const diveY = (ms) => (ms < SWIM.hopMs ? Math.sin((ms / SWIM.hopMs) * Math.PI) * SWIM.hop : Math.max(SWIM.diveDepth, ((SWIM.hopMs - ms) / 1000) * SWIM.sink));
+export const diveScale = (size) => 2 * size - 1;
+export const diveY = (ms, size) => (ms < SWIM.hopMs ? Math.sin((ms / SWIM.hopMs) * Math.PI) * SWIM.hop : Math.max(SWIM.diveDepth, ((SWIM.hopMs - ms) / 1000) * SWIM.sink) * diveScale(size));
 
 export function sunDirection(ms, out) {
   const a = (ms / 1000) * ((Math.PI * 2) / DAY_SECONDS), len = Math.sqrt(1.09);
