@@ -99,7 +99,7 @@ export const NODE_TYPES = {
 
 export const CRITTERS = {
   blob: { hp: 68, speed: 4.4, radius: 0.8, height: 1.0, touch: 8, xp: 12, sense: 13, count: 24 },
-  hopper: { hp: 30, speed: 7, radius: 0.6, height: 1.0, touch: 0, xp: 16, sense: 10, count: 14 },
+  hopper: { hp: 30, speed: 7, radius: 0.6, height: 1.0, touch: 0, xp: 40, sense: 10, count: 14 },
   spitter: { hp: 82, speed: 2.6, radius: 0.8, height: 1.4, touch: 0, xp: 24, sense: 20, count: 6, shoot: { every: 1.6, damage: 24, speed: 13, range: 17, radius: 0.45, burst: 1 } },
   golem: { hp: 480, speed: 3.4, radius: 1.7, height: 2.9, touch: 30, xp: 220, sense: 18, count: 6, slam: { reach: 4.5, wind: 0.75, radius: 5.5, damage: 50, knock: 7, every: 2.8, leap: { near: 7, far: 16, wind: 0.55, seconds: 0.75, every: 6 } } },
   sentinel: { hp: 1050, speed: 0, radius: 1.5, height: 3.3, touch: 0, xp: 300, sense: 26, count: 0, respawn: 90, shoot: { every: 1.3, damage: 25, speed: 22, range: 28, radius: 0.5, burst: 3 } },
@@ -173,7 +173,7 @@ export const EVENTS = {
 export const SHOT_KIND = { normal: 0, shell: 1, boss: 2, critter: 3, boulder: 4, ember: 5 };
 
 export const BASE_STATS = {
-  damage: 22, fireRate: 2.4, shotSpeed: 28, range: 23, shotRadius: 0.38, pierce: 0, barrels: 1, rear: 0, split: 0, blast: 0,
+  damage: 26.4, fireRate: 1.68, shotSpeed: 28, range: 23, shotRadius: 0.38, pierce: 0, barrels: 1, rear: 0, split: 0, blast: 0,
   maxHp: 200, regenDelay: 15, regenRate: 0.15, moveSpeed: 7.5, jump: 16.7, view: 1,
   stomp: 0, stompBoost: 1, fragile: 1, pound: 0, execute: 0, adrenaline: 0, lifesteal: 0, xpGain: 1, resist: 0, crit: 0, keep: 0, overcharge: 0,
   reflect: 0, prism: 0, stasis: 0, charge: 0, burn: 0, slow: 0, knock: 0, chain: 0, lastStand: 0, momentum: 0,

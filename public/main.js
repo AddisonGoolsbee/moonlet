@@ -2353,7 +2353,7 @@ const handlers = {
       hud.clearPrompt();
       hud.setTag(null);
       document.exitPointerLock();
-      hud.showDeath(m.byName, RESPAWN_MS / 1000, Math.min(me.level, Math.max(1, Math.floor(me.level * DEATH_LEVEL_KEEP) + me.stats.keep)), coach.tip(m.byName));
+      hud.showDeath(m.byName, RESPAWN_MS / 1000, Math.min(me.level, Math.max(1, Math.floor(me.level * DEATH_LEVEL_KEEP) + me.stats.keep)), coach.tip());
       startKillcam(m.by, m.byName);
     }
   },

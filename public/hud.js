@@ -159,6 +159,7 @@ function respawn() {
 }
 
 window.addEventListener('keydown', (e) => {
+  if (e.code === 'Escape' && death.classList.contains('is-open')) return listeners.home();
   if (!death.classList.contains('is-ready') || e.repeat) return;
   if (e.code !== 'Enter' && e.code !== 'NumpadEnter' && e.code !== 'Space') return;
   e.preventDefault();
@@ -273,7 +274,7 @@ const deathView = (byName, left, levelNow, tip) => html`
     <button class="respawn" type="button" tabindex="-1" @mousedown=${noFocus} @click=${respawn}>Jump back in<kbd>Enter</kbd></button>
     <p class="death__note">You come back at <b>level <span>${levelNow}</span></b></p>
     <p class="death__tip"><b>Tip</b>${tip}</p>
-    <button id="death-home" class="death__home" type="button" tabindex="-1" @mousedown=${noFocus} @click=${() => listeners.home()}>Home</button>
+    <button id="death-home" class="death__home" type="button" tabindex="-1" @mousedown=${noFocus} @click=${() => listeners.home()}>Home<kbd>Esc</kbd></button>
   </div>`;
 
 export const hud = {
@@ -371,8 +372,8 @@ export const hud = {
     const want = cards.map((card) => card.id).join();
     choosers.cards.want = want;
     render(html`
-      <p class="choose">Level up! Press <kbd>1</kbd> <kbd>2</kbd> or <kbd>3</kbd><b class="choose__left">${left > 1 ? `${left} picks left` : 'last pick'}</b></p>
-      <div class="picks">${keyed(want, cards.map(pickView))}</div>`, offer);
+      <div class="picks">${keyed(want, cards.map(pickView))}</div>
+      ${left > 1 ? html`<b class="picks__left">${left} picks left</b>` : nothing}`, offer);
     refreshChoosers();
   },
 

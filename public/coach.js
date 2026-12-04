@@ -1,4 +1,4 @@
-import { EVOLVE_LEVELS, REIGN } from '../shared/world.js';
+import { BASE_STATS, EVOLVE_LEVELS, LUCKY, REIGN } from '../shared/world.js';
 
 const KEY = 'moonlet.coach';
 const SETTLE_MS = 1400, READ_MS = 2400, CHEER_MS = 2200, GAP_MS = 700;
@@ -26,24 +26,24 @@ const LESSONS = [
   },
 ];
 
-const KNOCKOUT_TIPS = {
-  'a charger': 'A charger rears back, then rams in a straight line. Step aside or jump over it.',
-  'a popper': 'Poppers blow up when they get close. Shoot them first, back away or jump.',
-  'a blob': 'Blobs only hurt when they touch you. Keep your distance.',
-  'a meteor': 'A red ring on the ground shows where each meteor lands. Get out of it.',
-  'the lava': 'Lava burns fast. Stay out of the volcano crater.',
-  'the fire': 'Fire lingers where meteors and fireballs land. Walk around it.',
-};
 const TIPS = [
-  'Jump when shots come in. They pass under you in the air.',
-  'Trees and rocks never fight back. They are the safest xp.',
-  'Stay out of fights for a while and your health comes back.',
-  'Dive while you swim and nothing can hit you.',
+  'Jump to dodge. Shots pass under you while you are in the air.',
+  'Dive in water for a quick escape. Nothing can hit you under, but you are exposed when you surface.',
+  'Pink hoppers are hard to hit and pay well for it.',
+  'A geyser throws you sky high, out of reach of every shot.',
+  'A wormhole drops you through the planet to the far side. A clean getaway.',
+  `Golden trees and rocks give ${LUCKY.xp} times the xp.`,
   'Hot springs heal you fast, but you cannot shoot while you soak.',
+  'Shoot a red pod next to an enemy. The blast hurts them, never you.',
+  'Crystals and gold rocks pay far more xp than trees.',
+  'Critters get faster and meaner at night. Stay on the sunny side while you are small.',
+  'The crown holder is worth a bigger bounty. Gang up on them.',
+  `You heal after ${BASE_STATS.regenDelay} seconds without taking a hit. Break off and come back.`,
+  'Your hits do more damage to explorers above your level.',
 ];
 
 const learned = new Set(JSON.parse(localStorage.getItem(KEY) || '[]'));
-let current = null, progress = 0, shown = 0, cheerUntil = 0, waitUntil = 0, last = 0, tips = 0;
+let current = null, progress = 0, shown = 0, cheerUntil = 0, waitUntil = 0, last = 0, bag = [];
 
 function learn(lesson) {
   learned.add(lesson.id);
@@ -118,7 +118,8 @@ export const coach = {
     return { icon: 'crown', text: 'Score first to take the crown' };
   },
 
-  tip(byName) {
-    return KNOCKOUT_TIPS[byName] || TIPS[tips++ % TIPS.length];
+  tip() {
+    if (!bag.length) bag = TIPS.map((text) => [Math.random(), text]).sort((a, b) => a[0] - b[0]).map(([, text]) => text);
+    return bag.pop();
   },
 };
