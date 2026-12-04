@@ -3207,7 +3207,8 @@ function updateMe(dt, now) {
       ringEffect(me.p, R + 0.12, 0.4, 2.6, 0.45, '#ffffff', false);
       play('swimEnter');
     }
-    if (me.swimming && keys.has('Space') && !me.diving && now >= me.diveAt) {
+    const canDive = me.swimming && !me.diving && now >= me.diveAt && potato.id !== me.id;
+    if (canDive && keys.has('Space')) {
       me.diving = true;
       me.diveStart = performance.now();
       me.air = null;
@@ -3218,7 +3219,7 @@ function updateMe(dt, now) {
     }
     if (me.diving && (!me.swimming || now >= me.diveUntil)) me.diving = false;
     if (me.ascend && !me.pilot) hud.setPrompt('G', 'Become the Moon');
-    else if (me.swimming && !me.diving && now >= me.diveAt) hud.setPrompt('Space', 'Dive');
+    else if (canDive && !me.diving) hud.setPrompt('Space', 'Dive');
     else hud.clearPrompt();
     if (wasDiving && !me.diving) me.diveAt = now + SWIM.diveCooldown * 1000;
     if (me.diving) me.y = diveY(Math.max(0, now - me.diveStart));

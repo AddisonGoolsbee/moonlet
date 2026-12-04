@@ -651,7 +651,7 @@ function slam(pl, now) {
 
 function dive(pl, was, now) {
   const wet = swimming(pl) || wetAt(was);
-  if (!pl.dead && !pl.piloting && !pl.zip && !pl.diveUntil && wet && now - pl.surfacedAt >= SWIM.diveCooldown * 1000 - INTENT_SLACK_MS) {
+  if (!pl.dead && !pl.piloting && !pl.zip && !pl.diveUntil && !hotHands(pl) && wet && now - pl.surfacedAt >= SWIM.diveCooldown * 1000 - INTENT_SLACK_MS) {
     Object.assign(pl, { air: null, diveAt: now, diveUntil: now + SWIM.diveTime * 1000 });
     return;
   }
@@ -661,6 +661,13 @@ function dive(pl, was, now) {
 function surface(pl, now, pop) {
   Object.assign(pl, { diveUntil: 0, under: false, surfacedAt: now, y: 0 });
   if (pop) fly(pl, SWIM.pop, GRAVITY, now);
+}
+
+function unDive(pl, now) {
+  if (pl.bot) pl.bot.diving = 0;
+  if (!pl.under && !pl.diveUntil) return;
+  surface(pl, now, false);
+  tellAir(pl, now);
 }
 
 function fall(pl, now) {
@@ -785,6 +792,7 @@ const swimming = (pl) => wetAt(pl.p);
 const isGiant = (pl) => timed !== null && timed.k === 'giant' && timed.target === pl.id;
 const paceSize = (pl) => sizeOf(pl.level);
 const sizeFor = (pl) => sizeOf(pl.level) * (pl.id === reign.id ? 1 + REIGN.giant * reign.stage : 1) * (isGiant(pl) ? EVENTS.giant.scale : 1);
+const hotHands = (pl) => timed !== null && timed.k === 'potato' && timed.target === pl.id;
 const marked = (pl) => timed !== null && (timed.k === 'giant' || timed.k === 'potato') && timed.target === pl.id;
 const canAscend = (pl) => !moonFreeAt && pl.id === reign.id && reign.stage >= REIGN.stages && !pl.piloting && !pl.dead && !marked(pl) && !(boss && boss.pilot);
 const rushing = () => timed !== null && timed.k === 'rush';
@@ -2953,7 +2961,8 @@ function endPotato() {
     hurtPlayer(pl, cfg.blast, potato, now);
   }
   holder.protectedUntil = 0;
-  holder.diveOk = false;
+  holder.standSpent = true;
+  unDive(holder, now);
   hurtPlayer(holder, holder.maxHp * 10, potato, now);
 }
 
@@ -3084,7 +3093,7 @@ const fairGame = (bot, pl, now) => (pl.level >= Math.max(BOT_FAIR_LEVEL, bot.lev
 const targetable = (pl, now) => !pl.dead && !untouchable(pl, now);
 const botLive = (thing, now) => (thing.def ? thing.hp > 0 : targetable(thing, now));
 const botCanJump = (bot, now) => bot.y === 0 && !bot.air && !bot.bot.diving && now - bot.landAt >= JUMP_COOLDOWN * 1000;
-const botCanDive = (bot, now) => swimming(bot) && !bot.bot.diving && now - bot.surfacedAt >= SWIM.diveCooldown * 1000;
+const botCanDive = (bot, now) => swimming(bot) && !bot.bot.diving && !hotHands(bot) && now - bot.surfacedAt >= SWIM.diveCooldown * 1000;
 const botClears = (bot, threat) => bot.stats.jump * threat.tau - (JUMP_GRAVITY * threat.tau * threat.tau) / 2 > threat.alt + threat.r + BOT_CLEARANCE;
 const powers = new WeakMap();
 const critterPower = (def) => {
