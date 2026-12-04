@@ -2526,21 +2526,20 @@ function runTimed(now, dt) {
   return false;
 }
 
-function swarmType() {
-  let roll = Math.random();
-  for (const [type, share] of EVENTS.swarm.mix) {
-    roll -= share;
-    if (roll < 0) return type;
-  }
-  return EVENTS.swarm.mix[0][0];
+function swarmPack() {
+  const { count: [low, high], mix, golems } = EVENTS.swarm;
+  const big = Math.floor(Math.random() * (golems + 1)), small = low + Math.floor(Math.random() * (high - low + 1)) - big;
+  const shares = mix.map(([type, share]) => [type, share * 2 * Math.random()]);
+  const total = shares.reduce((sum, [, share]) => sum + share, 0);
+  return [...shares.flatMap(([type, share]) => Array(Math.round((small * share) / total)).fill(type)), ...Array(big).fill('golem')];
 }
 
 function startSwarm() {
   const target = leader() ?? randomHuman();
   const clump = spawnPointNear(target.p, EVENTS.swarm.near);
-  for (let i = 0; i < EVENTS.swarm.count; i++) {
+  for (const type of swarmPack()) {
     const p = scatter(clump, SWARM_SPREAD);
-    spawnCritter(swarmType(), onLand(p) ? p : clump.slice(), { temp: true, frenzy: true, prey: target.id });
+    spawnCritter(type, onLand(p) ? p : clump.slice(), { temp: true, frenzy: true, prey: target.id });
   }
   startTimed('swarm', target);
 }
