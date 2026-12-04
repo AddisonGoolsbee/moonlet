@@ -2171,6 +2171,9 @@ const handlers = {
     const info = roster.get(me.id);
     if (info && !avatars.has(me.id)) addAvatar(info);
   },
+  closing(m) {
+    hud.toast(`This private game closes in ${Math.round(m.s / 60)} min`);
+  },
   full(m) {
     fullNote = `${roomCode ? 'This private game' : 'The planet'} is full (${m.max} players). Take a tour while a spot opens.`;
     hud.setStatus(fullNote);

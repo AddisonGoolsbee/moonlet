@@ -6,12 +6,17 @@ import { cleanSettings, ROOM_CODE } from './shared/rooms.js';
 const SERVER = path.join(import.meta.dirname, 'server.js');
 const MAX_ROOMS = Number(process.env.MAX_ROOMS || 12);
 const IDLE_MS = Number(process.env.ROOM_IDLE_MS || 10 * 60 * 1000);
+const LIFE_MS = Number(process.env.ROOM_LIFE_MS || 2 * 60 * 60 * 1000);
+const WARN_MS = Number(process.env.ROOM_WARN_MS || 5 * 60 * 1000);
+const PER_IP = Number(process.env.ROOMS_PER_IP || 3);
+const PER_IP_MS = 10 * 60 * 1000;
 const START_MS = 20000;
 const ROOM_HEAP_MB = Number(process.env.ROOM_HEAP_MB || 192);
 const MAX_BODY = 4096;
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 const rooms = new Map();
+const made = new Map();
 
 function newCode() {
   for (;;) {
@@ -30,7 +35,7 @@ function openRoom(settings) {
   const env = { ...process.env, MOONLET_ROOM: JSON.stringify({ code, settings }) };
   delete env.SEED;
   const child = fork(SERVER, [], { env, execArgv: [`--max-old-space-size=${ROOM_HEAP_MB}`], stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
-  const room = { code, settings, child, humans: 0, live: false, idle: null };
+  const room = { code, settings, child, humans: 0, live: false, idle: null, ends: [] };
   rooms.set(code, room);
   return new Promise((resolve, reject) => {
     const late = setTimeout(() => child.kill(), START_MS);
@@ -39,6 +44,7 @@ function openRoom(settings) {
         clearTimeout(late);
         room.live = true;
         idle(room);
+        room.ends = [setTimeout(() => child.connected && child.send({ t: 'closing', ms: WARN_MS }), LIFE_MS - WARN_MS), setTimeout(() => child.kill(), LIFE_MS)];
         console.log(`room ${code} open (seed ${m.seed}, ${rooms.size} rooms)`);
         resolve(room);
       } else if (m.t === 'humans') {
@@ -49,6 +55,7 @@ function openRoom(settings) {
     child.on('exit', (status, signal) => {
       clearTimeout(late);
       clearTimeout(room.idle);
+      room.ends.forEach(clearTimeout);
       rooms.delete(code);
       console.log(`room ${code} closed (${signal || `exit ${status}`}, ${rooms.size} rooms)`);
       reject(new Error(`room ${code} stopped before it opened`));
@@ -56,9 +63,9 @@ function openRoom(settings) {
   });
 }
 
-function reply(res, status, body) {
+function reply(res, status, body, headers = {}) {
   const data = Buffer.from(JSON.stringify(body));
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': data.length, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+  res.writeHead(status, { ...headers, 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': data.length, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
   res.end(data);
 }
 
@@ -91,6 +98,18 @@ async function create(req, res, sameOrigin) {
     return reply(res, 400, { error: 'Those settings did not make sense.' });
   }
   if ([...rooms.values()].length >= MAX_ROOMS) return reply(res, 503, { error: 'Every private world is taken right now. Try again in a few minutes.' });
+  const now = Date.now(), ip = req.socket.remoteAddress;
+  for (const [key, times] of made) {
+    const recent = times.filter((t) => t > now - PER_IP_MS);
+    if (recent.length) made.set(key, recent);
+    else made.delete(key);
+  }
+  const mine = made.get(ip) ?? [];
+  if (mine.length >= PER_IP) {
+    const wait = Math.ceil((mine[0] + PER_IP_MS - now) / 1000);
+    return reply(res, 429, { error: `You have made ${PER_IP} private games in the last 10 minutes. Try again in ${Math.ceil(wait / 60)} min.` }, { 'Retry-After': String(wait) });
+  }
+  made.set(ip, [...mine, now]);
   try {
     const room = await openRoom(cleanSettings(raw));
     reply(res, 201, describe(room));

@@ -3647,6 +3647,7 @@ function startRoom() {
   let reported = 0;
   process.on('message', (m, socket) => {
     if (m.t === 'upgrade' && socket) onUpgrade({ method: 'GET', url: m.url, headers: m.headers }, socket, Buffer.from(m.head, 'base64'));
+    if (m.t === 'closing') broadcast({ t: 'closing', s: Math.round(m.ms / 1000) });
   });
   process.on('disconnect', () => process.exit(0));
   startWorld();
