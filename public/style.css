@@ -747,10 +747,13 @@ body:has(.death.is-open) .aim {
   transform: translate(-28px, 28px);
 }
 
-.corner__row {
+.health {
+  top: var(--edge);
+  left: var(--edge);
   display: flex;
-  align-items: center;
-  gap: 12px;
+  flex-direction: column;
+  align-items: flex-start;
+  transform: translate(-28px, -28px);
 }
 
 .vitals {
