@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const TONES = [0.12, 0.12, 0.12, 0.12, 0.5, 0.78, 1, 1];
 const gradientMap = new THREE.DataTexture(
@@ -753,13 +754,17 @@ const SHAPES = {
   bubble: new THREE.SphereGeometry(1.25, 24, 16),
 };
 
-function put(parent, shape, material, position, scale, rotation = [0, 0, 0]) {
-  const mesh = new THREE.Mesh(SHAPES[shape], material);
-  mesh.position.set(...position);
-  mesh.scale.set(...scale);
-  mesh.rotation.set(...rotation);
-  parent.add(mesh);
-  return mesh;
+function paint(shape, color, unlit, matrix) {
+  const src = SHAPES[shape];
+  const count = src.attributes.position.count;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', src.attributes.position.clone());
+  geo.setAttribute('normal', src.attributes.normal.clone());
+  geo.setAttribute('color', color ? new THREE.Float32BufferAttribute(Array.from({ length: count }, () => [color.r, color.g, color.b]).flat(), 3) : src.attributes.color.clone());
+  geo.setAttribute('unlit', new THREE.Float32BufferAttribute(new Float32Array(count).fill(unlit ? 1 : 0), 1));
+  geo.setIndex(src.index ? src.index.clone() : Array.from({ length: count }, (_, i) => i));
+  if (matrix) geo.applyMatrix4(matrix);
+  return geo;
 }
 
 const GRIP = new THREE.Vector3(0, -0.02, 0);
@@ -1030,6 +1035,32 @@ const HIP = 0.3;
 const WAIST = 0.45;
 const ARM_LENGTH = 0.27;
 const ACCENT = '#ff8a2e';
+const TONE = Object.fromEntries(Object.entries({
+  shell: '#f6f7fb', visor: '#1c2547', metal: '#5b6685', dark: '#2a2f45', wood: '#a8713d', red: '#ff5a4f', gold: '#ffd23f',
+  eye: '#c9f8ff', shine: '#ffffff', lamp: '#ffe27a', fire: '#ff9a2e', spark: '#fff6c4', glass: '#dff6ff',
+}).map(([key, hex]) => [key, new THREE.Color(hex)]));
+const UNLIT = new Set(['eye', 'shine', 'lamp', 'fire', 'beacon', 'spark']);
+const FACE = xf([0, 0, 0], [0.1, 0, 0]);
+const EYE_BOUNDS = new THREE.Sphere(new THREE.Vector3(0, -0.01, 0.48), 0.4);
+const FLY_BOUNDS = new THREE.Sphere(new THREE.Vector3(0, 1.05, 0), 1.6);
+
+// Toon shading with an unlit attribute, so one material draws a whole avatar pivot, glowing parts included.
+function skinMaterial() {
+  const material = toonMaterial({ vertexColors: true });
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <color_pars_vertex>', '#include <color_pars_vertex>\nattribute float unlit;\nvarying float vUnlit;')
+      .replace('#include <color_vertex>', '#include <color_vertex>\nvUnlit = unlit;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <color_pars_fragment>', '#include <color_pars_fragment>\nvarying float vUnlit;')
+      .replace('#include <opaque_fragment>', 'outgoingLight = mix(outgoingLight, diffuseColor.rgb, vUnlit);\n#include <opaque_fragment>');
+  };
+  return material;
+}
+const SKIN = skinMaterial();
+const SHADOW = new THREE.MeshBasicMaterial({ map: shadowMap, transparent: true, opacity: 0.5, depthWrite: false });
+const BUBBLE = new THREE.MeshBasicMaterial({ color: '#d6f4ff', transparent: true, opacity: 0.12, depthWrite: false });
+const placed = new THREE.Matrix4();
 const WARD = new THREE.Color('#8fe9ff');
 const CHILL = new THREE.Color('#5fc8ff');
 const TIME = new THREE.Color('#a9e4ff');
@@ -1063,13 +1094,15 @@ function swing(arm, x, z) {
 }
 
 export class Avatar {
-  constructor({ hue, name }) {
+  constructor({ hue, name, tint = ACCENT }) {
     this.group = new THREE.Group();
     this.figure = new THREE.Group();
     this.group.add(this.figure);
-    this.toon = [];
-    this.flat = [];
-    this.gear = [];
+    this.skin = SKIN;
+    this.calm = 0;
+    this.statics = new Map();
+    this.baked = new Map();
+    this.geared = new Set();
     this.flames = [];
     this.name = name;
     this.hp = 1;
@@ -1108,50 +1141,21 @@ export class Avatar {
     this.guardUp = 0;
     this.wardHit = 0;
 
-    const toon = (color) => {
-      const material = toonMaterial({ color });
-      this.toon.push(material);
-      return material;
-    };
-    const flat = (color) => {
-      const material = new THREE.MeshBasicMaterial({ color });
-      this.flat.push(material);
-      return material;
-    };
+    const accent = new THREE.Color(tint);
+    this.palette = { ...TONE, suit: new THREE.Color(`hsl(${hue}, 70%, 58%)`), trim: new THREE.Color(`hsl(${hue}, 55%, 36%)`), accent, beacon: accent, rainbow: null };
     const pivot = (parent, x, y, z) => {
       const g = new THREE.Group();
       g.position.set(x, y, z);
       parent.add(g);
       return g;
     };
-
-    const m = {
-      suit: toon(`hsl(${hue}, 70%, 58%)`),
-      trim: toon(`hsl(${hue}, 55%, 36%)`),
-      shell: toon('#f6f7fb'),
-      visor: toon('#1c2547'),
-      metal: toon('#5b6685'),
-      dark: toon('#2a2f45'),
-      wood: toon('#a8713d'),
-      red: toon('#ff5a4f'),
-      gold: toon('#ffd23f'),
-      accent: toon(ACCENT),
-      eye: flat('#c9f8ff'),
-      shine: flat('#ffffff'),
-      lamp: flat('#ffe27a'),
-      fire: flat('#ff9a2e'),
-      beacon: flat(ACCENT),
-      spark: flat('#fff6c4'),
-      glass: toon('#dff6ff'),
-      rainbow: toonMaterial({ vertexColors: true }),
+    const put = (parent, shape, key, position, scale, rotation = [0, 0, 0], frame = null) => {
+      if (!this.statics.has(parent)) this.statics.set(parent, []);
+      const matrix = xf(position, rotation, scale);
+      this.statics.get(parent).push([shape, key, frame ? frame.clone().multiply(matrix) : matrix]);
     };
-    this.toon.push(m.rainbow);
-    this.materials = m;
 
-    this.shadow = new THREE.Mesh(
-      SHAPES.shadow,
-      new THREE.MeshBasicMaterial({ map: shadowMap, transparent: true, opacity: 0.5, depthWrite: false }),
-    );
+    this.shadow = new THREE.Mesh(SHAPES.shadow, SHADOW);
     this.shadow.position.y = 0.03;
     this.figure.add(this.shadow);
 
@@ -1161,59 +1165,60 @@ export class Avatar {
     this.legL = pivot(this.rise, 0.13, HIP, 0);
     this.legR = pivot(this.rise, -0.13, HIP, 0);
     for (const leg of [this.legL, this.legR]) {
-      put(leg, 'ball', m.trim, [0, -0.12, 0], [0.1, 0.15, 0.1]);
-      put(leg, 'ball', m.shell, [0, -0.23, 0.04], [0.12, 0.07, 0.17]);
+      put(leg, 'ball', 'trim', [0, -0.12, 0], [0.1, 0.15, 0.1]);
+      put(leg, 'ball', 'shell', [0, -0.23, 0.04], [0.12, 0.07, 0.17]);
     }
 
     this.body = pivot(this.rise, 0, HIP, 0);
-    put(this.body, 'ball', m.suit, [0, 0.2, 0], [0.29, 0.3, 0.26]);
+    put(this.body, 'ball', 'suit', [0, 0.2, 0], [0.29, 0.3, 0.26]);
     this.pack = pivot(this.body, 0, 0.36, -0.2);
-    put(this.pack, 'ball', m.trim, [0, -0.14, -0.04], [0.2, 0.2, 0.13]);
-    put(this.pack, 'ball', m.beacon, [0, -0.06, -0.16], [0.045, 0.045, 0.03]);
+    put(this.pack, 'ball', 'trim', [0, -0.14, -0.04], [0.2, 0.2, 0.13]);
+    put(this.pack, 'ball', 'beacon', [0, -0.06, -0.16], [0.045, 0.045, 0.03]);
 
     this.head = pivot(this.body, 0, 0.82, 0);
-    put(this.head, 'ball', m.shell, [0, 0, 0], [0.48, 0.48, 0.48]);
-    put(this.head, 'ball', m.suit, [0, 0, -0.01], [0.09, 0.492, 0.492]);
-    for (const side of [1, -1]) put(this.head, 'tube', m.suit, [side * 0.47, 0, 0], [0.12, 0.12, 0.1], [0, HALF, 0]);
+    put(this.head, 'ball', 'shell', [0, 0, 0], [0.48, 0.48, 0.48]);
+    put(this.head, 'ball', 'suit', [0, 0, -0.01], [0.09, 0.492, 0.492]);
+    for (const side of [1, -1]) put(this.head, 'tube', 'suit', [side * 0.47, 0, 0], [0.12, 0.12, 0.1], [0, HALF, 0]);
 
     const face = pivot(this.head, 0, 0, 0);
     face.rotation.x = 0.1;
-    put(face, 'visor', m.visor, [0, 0, 0], [1, 0.78, 1.04]);
-    this.eyes = [1, -1].map((side) => put(face, 'ball', m.eye, [side * 0.16, -0.01, 0.48], [0.085, 0.125, 0.035]));
-    put(face, 'ball', m.shine, [0.27, 0.12, 0.405], [0.06, 0.025, 0.02], [0, 0, 0.5]);
+    put(this.head, 'visor', 'visor', [0, 0, 0], [1, 0.78, 1.04], [0, 0, 0], FACE);
+    put(this.head, 'ball', 'shine', [0.27, 0.12, 0.405], [0.06, 0.025, 0.02], [0, 0, 0.5], FACE);
+    this.eyes = new THREE.InstancedMesh(paint('ball', this.palette.eye, true), this.skin, 2);
+    this.eyes.boundingSphere = EYE_BOUNDS;
+    face.add(this.eyes);
 
     this.antenna = pivot(this.head, 0, 0.46, -0.06);
-    put(this.antenna, 'rod', m.metal, [0, 0, 0], [0.018, 0.26, 0.018]);
-    this.beacon = put(this.antenna, 'ball', m.beacon, [0, 0.3, 0], [0.07, 0.07, 0.07]);
+    put(this.antenna, 'rod', 'metal', [0, 0, 0], [0.018, 0.26, 0.018]);
+    this.beacon = this.solo(this.antenna, 'ball', 'beacon', [0, 0.3, 0], [0.07, 0.07, 0.07]);
 
     this.crown = pivot(this.head, 0, 0.4, 0);
     this.crown.scale.setScalar(1.3);
     this.crown.rotation.set(-0.08, 0, 0.06);
     this.crown.visible = false;
-    put(this.crown, 'crownRing', m.gold, [0, 0, 0], [1, 1, 1]);
+    put(this.crown, 'crownRing', 'gold', [0, 0, 0], [1, 1, 1]);
     for (let i = 0; i < 5; i++) {
       const a = (i * Math.PI * 2) / 5;
-      put(this.crown, 'crownPoint', m.gold, [Math.sin(a) * 0.2, 0, Math.cos(a) * 0.2], [1, 1, 1]);
+      put(this.crown, 'crownPoint', 'gold', [Math.sin(a) * 0.2, 0, Math.cos(a) * 0.2], [1, 1, 1]);
     }
 
     this.armL = pivot(this.body, 0.27, 0.32, 0);
     this.armR = pivot(this.body, -0.27, 0.32, 0);
     for (const arm of [this.armL, this.armR]) {
-      put(arm, 'ball', m.suit, [0, -0.12, 0], [0.075, 0.14, 0.075]);
-      put(arm, 'ball', m.shell, [0, -0.27, 0], [0.1, 0.1, 0.1]);
+      put(arm, 'ball', 'suit', [0, -0.12, 0], [0.075, 0.14, 0.075]);
+      put(arm, 'ball', 'shell', [0, -0.27, 0], [0.1, 0.1, 0.1]);
     }
 
     this.held = pivot(this.body, 0, 0, 0);
     this.spin = pivot(this.held, 0, 0, 0);
-    this.orb = put(this.held, 'ball', m.spark, [0, 0, 0], [1, 1, 1]);
+    this.orb = this.solo(this.held, 'ball', 'spark', [0, 0, 0], [1, 1, 1]);
     this.guard = pivot(this.body, 0, 0, 0);
     this.flies = pivot(this.body, 0, 0, 0);
-    this.flyMeshes = [0, 1, 2, 3].map(() => put(this.flies, 'ball', m.lamp, [0, 0, 0], [0.17, 0.17, 0.17]));
+    this.swarm = new THREE.InstancedMesh(paint('ball', this.palette.lamp, true), this.skin, 4);
+    this.swarm.boundingSphere = FLY_BOUNDS;
+    this.flies.add(this.swarm);
 
-    this.bubble = new THREE.Mesh(
-      SHAPES.bubble,
-      new THREE.MeshBasicMaterial({ color: '#d6f4ff', transparent: true, opacity: 0.12, depthWrite: false }),
-    );
+    this.bubble = new THREE.Mesh(SHAPES.bubble, BUBBLE);
     this.bubble.position.y = 0.95;
     this.bubble.visible = false;
     this.figure.add(this.bubble);
@@ -1290,8 +1295,47 @@ export class Avatar {
     this.tagTexture.needsUpdate = true;
   }
 
+  solo(pivot, shape, key, position, scale, rotation = [0, 0, 0]) {
+    const mesh = new THREE.Mesh(paint(shape, this.palette[key], UNLIT.has(key)), this.skin);
+    mesh.position.set(...position);
+    mesh.scale.set(...scale);
+    mesh.rotation.set(...rotation);
+    pivot.add(mesh);
+    return mesh;
+  }
+
+  bake(pivot, parts) {
+    const old = this.baked.get(pivot);
+    if (old) {
+      old.removeFromParent();
+      old.geometry.dispose();
+      this.baked.delete(pivot);
+    }
+    if (!parts.length) return;
+    const mesh = new THREE.Mesh(mergeGeometries(parts.map(([shape, key, matrix]) => paint(shape, this.palette[key], UNLIT.has(key), matrix))), this.skin);
+    pivot.add(mesh);
+    this.baked.set(pivot, mesh);
+  }
+
+  swap(to) {
+    const from = this.skin;
+    this.figure.traverse((o) => {
+      if (o.material === from) o.material = to;
+    });
+    this.skin = to;
+  }
+
+  own() {
+    if (this.skin === SKIN) this.swap(skinMaterial());
+  }
+
+  release() {
+    const own = this.skin;
+    this.swap(SKIN);
+    own.dispose();
+  }
+
   setClass(classId) {
-    for (const mesh of this.gear) mesh.removeFromParent();
     const spec = GEAR[classId];
     if (this.spec) this.joy = 0;
     const anchors = {
@@ -1305,14 +1349,29 @@ export class Avatar {
       guard: this.guard,
     };
     this.spec = spec;
-    this.gear = spec.parts.map(([anchor, shape, material, position, scale, rotation]) =>
-      put(anchors[anchor], shape, this.materials[material], position, scale, rotation));
-    this.flames = this.gear.filter((mesh) => mesh.material === this.materials.fire).map((mesh) => [mesh, mesh.scale.z]);
-    this.flyMeshes.forEach((fly, i) => {
-      const a = (i / spec.flies) * Math.PI * 2;
-      fly.visible = i < spec.flies;
-      if (fly.visible) fly.position.set(Math.sin(a) * 1.15, 0, Math.cos(a) * 1.15);
-    });
+    for (const [flame] of this.flames) {
+      flame.removeFromParent();
+      flame.geometry.dispose();
+    }
+    this.flames = [];
+    const gear = new Map();
+    for (const [anchor, shape, key, position, scale, rotation = [0, 0, 0]] of spec.parts) {
+      const pivot = anchors[anchor];
+      if (key === 'fire') {
+        const flame = this.solo(pivot, shape, key, position, scale, rotation);
+        this.flames.push([flame, flame.scale.z]);
+        continue;
+      }
+      if (!gear.has(pivot)) gear.set(pivot, []);
+      gear.get(pivot).push([shape, key, xf(position, rotation, scale)]);
+    }
+    for (const pivot of new Set([...this.statics.keys(), ...this.geared, ...gear.keys()])) {
+      if (this.baked.has(pivot) && !this.geared.has(pivot) && !gear.has(pivot)) continue;
+      this.bake(pivot, [...(this.statics.get(pivot) ?? []), ...(gear.get(pivot) ?? [])]);
+    }
+    this.geared = new Set(gear.keys());
+    this.swarm.count = spec.flies;
+    this.swarm.visible = spec.flies > 0;
     this.spin.rotation.z = 0;
     this.orb.position.set(...spec.muzzle);
     this.update(0, { moving: false, recoil: 0, airborne: false, dash: false, swim: false, dive: false });
@@ -1321,18 +1380,11 @@ export class Avatar {
   setFaded(on) {
     if (on === this.faded) return;
     this.faded = on;
-    for (const material of [...this.toon, ...this.flat]) {
-      material.transparent = on;
-      material.opacity = on ? 0.35 : 1;
-      material.depthWrite = !on;
-      material.needsUpdate = true;
-    }
-  }
-
-  setTint(color) {
-    const tint = color === null ? ACCENT : color;
-    this.materials.accent.color.set(tint);
-    this.materials.beacon.color.set(tint);
+    if (on) this.own();
+    this.skin.transparent = on;
+    this.skin.opacity = on ? 0.35 : 1;
+    this.skin.depthWrite = !on;
+    this.skin.needsUpdate = true;
   }
 
   setName(name) {
@@ -1589,10 +1641,11 @@ export class Avatar {
     this.squint = Math.max(0, this.squint - dt * 3.2);
     const narrow = Math.max(this.squint, 0.7 * this.hurt, happy ? 0.5 : 0);
     const lids = (1 - 0.9 * Math.sin(Math.PI * this.blink)) * (1 - 0.8 * narrow) * (1 + 0.15 * this.air - 0.3 * this.rush);
-    this.eyes.forEach((eye, i) => {
-      eye.scale.set(0.085 * (1 + 0.3 * narrow), 0.125 * lids, 0.035);
-      eye.position.x = (i ? -0.16 : 0.16) + glance * 0.05;
-    });
+    for (let i = 0; i < 2; i++) {
+      placed.makeScale(0.085 * (1 + 0.3 * narrow), 0.125 * lids, 0.035).setPosition((i ? -0.16 : 0.16) + glance * 0.05, -0.01, 0.48);
+      this.eyes.setMatrixAt(i, placed);
+    }
+    this.eyes.instanceMatrix.needsUpdate = true;
     this.beacon.scale.setScalar(0.07 * (1 + 1.3 * this.squint + 1.5 * this.charged));
 
     const thrust = s.punch.x * 0.3;
@@ -1647,9 +1700,12 @@ export class Avatar {
 
     for (const [flame, length] of this.flames) flame.scale.z = length * (0.6 + 0.25 * Math.sin(t * 40) + this.rush * 2.4);
     this.flies.rotation.y = t * 2.4;
-    this.flyMeshes.forEach((fly, i) => {
-      fly.position.y = 1.05 + 0.3 * Math.sin(t * 3 + i * 2);
-    });
+    for (let i = 0; i < spec.flies; i++) {
+      const a = (i / spec.flies) * Math.PI * 2;
+      placed.makeScale(0.17, 0.17, 0.17).setPosition(Math.sin(a) * 1.15, 1.05 + 0.3 * Math.sin(t * 3 + i * 2), Math.cos(a) * 1.15);
+      this.swarm.setMatrixAt(i, placed);
+    }
+    if (spec.flies) this.swarm.instanceMatrix.needsUpdate = true;
 
     const level = this.group.scale.y;
     const zoom = this.tagZoom / level;
@@ -1665,21 +1721,29 @@ export class Avatar {
     }
 
     const glowing = this.hurt > 0 || this.heat > 0 || this.chill > 0;
+    if (glowing) this.own();
     if (glowing || this.glowing) {
       this.hurt = Math.max(0, this.hurt - dt * 2.5);
       const white = Math.max(0, (this.hurt - 0.7) / 0.3);
-      if (this.hurt > 0 || this.heat > 0) for (const material of this.toon) material.emissive.setRGB(Math.min(1, this.hurt * 1.1 + this.heat), white * 0.9 + this.heat * 0.1, white * 0.9);
-      else if (this.chill > 0) for (const material of this.toon) material.emissive.copy(CHILL).multiplyScalar(0.35 + 0.1 * pulse);
-      else for (const material of this.toon) material.emissive.setRGB(0, 0, 0);
+      if (this.hurt > 0 || this.heat > 0) this.skin.emissive.setRGB(Math.min(1, this.hurt * 1.1 + this.heat), white * 0.9 + this.heat * 0.1, white * 0.9);
+      else if (this.chill > 0) this.skin.emissive.copy(CHILL).multiplyScalar(0.35 + 0.1 * pulse);
+      else this.skin.emissive.setRGB(0, 0, 0);
     }
     this.glowing = glowing;
+    if (this.skin !== SKIN) {
+      this.calm = glowing || this.faded ? 0 : this.calm + dt;
+      if (this.calm > 0.5) this.release();
+    }
   }
 
   dispose() {
     this.group.removeFromParent();
-    for (const material of [...this.toon, ...this.flat]) material.dispose();
-    this.shadow.material.dispose();
-    this.bubble.material.dispose();
+    this.figure.traverse((o) => {
+      if (o.material === this.skin) o.geometry.dispose();
+    });
+    this.eyes.dispose();
+    this.swarm.dispose();
+    if (this.skin !== SKIN) this.skin.dispose();
     this.wardMaterial.dispose();
     this.timeMaterial.dispose();
     this.timeRim.dispose();
