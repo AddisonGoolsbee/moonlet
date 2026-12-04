@@ -88,7 +88,7 @@ function stepToward(p, to, size, f) {
 // Pushes p out of solid nodes and a little way around them, so a walker heading straight at one goes past it.
 function clearOf(p, nodes, radius) {
   for (const n of nodes) {
-    const solid = (NODE_TYPES[n.type].radius * n.scale + NODE_PAD + 0.05) / radius;
+    const solid = n.solid / radius;
     const d = p[0] * n.x + p[1] * n.y + p[2] * n.z;
     if (Math.acos(Math.min(1, d)) >= solid) continue;
     const away = [p[0] - d * n.x, p[1] - d * n.y, p[2] - d * n.z], len = Math.hypot(...away);
@@ -105,7 +105,8 @@ async function volcanoOf(code) {
   c.close();
   configureWorld(hello.room.settings);
   const world = makeWorld(hello.seed);
-  return { volcano: world.landmarks.volcano, nodes: world.nodes, R };
+  const nodes = world.nodes.map((n) => ({ x: n.x, y: n.y, z: n.z, solid: NODE_TYPES[n.type].radius * n.scale + NODE_PAD + 0.05 }));
+  return { volcano: world.landmarks.volcano, nodes, R };
 }
 
 function connect(room, at = base) {
@@ -431,9 +432,10 @@ async function browser() {
   await sleep(1500);
   await host.shot('room-playing');
 
-  const { volcano, R: radius } = await volcanoOf(code);
+  const { volcano, nodes, R: radius } = await volcanoOf(code);
   await host.run(`(() => {
     const stepToward = ${stepToward};
+    const clearOf = ${clearOf};
     const send = WebSocket.prototype.send;
     let step = null;
     WebSocket.prototype.send = function (data) {
@@ -442,13 +444,14 @@ async function browser() {
       const d = JSON.parse(data).d;
       step = { p: d.slice(0, 3), f: d.slice(3, 6) };
       const timer = setInterval(() => {
-        step = stepToward(step.p, ${JSON.stringify(volcano)}, ${6 / radius}, step.f);
+        step = stepToward(step.p, ${JSON.stringify(volcano)}, ${0.8 / radius}, step.f);
+        step.p = clearOf(step.p, ${JSON.stringify(nodes)}, ${radius});
         send.call(this, JSON.stringify({ t: 'm', d: [...step.p, ...step.f, 0, 1] }));
       }, 130);
       window.stopWalk = () => { clearInterval(timer); WebSocket.prototype.send = send; };
     };
   })()`);
-  check('host is knocked out in the lava', await host.until(`document.querySelector('#death').classList.contains('is-open')`, 25000));
+  check('host is knocked out', await host.until(`document.querySelector('#death').classList.contains('is-open')`, 40000));
   await host.run(`window.stopWalk()`);
   await host.shot('death');
   await host.run(`document.querySelector('#death-home').click()`);
