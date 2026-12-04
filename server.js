@@ -45,7 +45,8 @@ const XP_SCALE = Number(process.env.XP_SCALE || 1) * (SETTINGS ? SETTINGS.xp : 1
 const TEST_CLASS = process.env.TEST_CLASS;
 const BRAIN_DIR = option('brains') || process.env.BOT_BRAINS || path.join(import.meta.dirname, 'brains');
 
-const MAX_CONNS = 40;
+const MAX_PLAYERS = SETTINGS ? SETTINGS.players : 40;
+const MAX_SAUCERS = 40;
 const MAX_PAYLOAD = 16 * 1024;
 const MAX_MESSAGES_PER_S = 80;
 const MESSAGE_BURST_S = 10;
@@ -409,7 +410,6 @@ function onUpgrade(req, socket, head) {
   const code = new URLSearchParams(req.url.split('?')[1]).get('room');
   if (!ROOM && code !== null) return ROOM_CODE.test(code) && enterRoom(code, req, socket, head) ? undefined : reject('404 Not Found');
   if (!sameOrigin(req)) return reject('403 Forbidden');
-  if (conns.size >= MAX_CONNS) return reject('503 Service Unavailable');
   wss.handleUpgrade(req, socket, head, (ws) => {
     const now = performance.now();
     const conn = { ws, player: null, visitor: nextVisitorId++, tour: null, lastSeen: now, lastPing: now, allowance: MAX_MESSAGES_PER_S * MESSAGE_BURST_S, allowedAt: now };
@@ -538,7 +538,7 @@ function uniqueName(name) {
 }
 
 function join(conn, name, now) {
-  if (SETTINGS && humanCount() >= SETTINGS.players) return send(conn, { t: 'full' });
+  if (humanCount() >= MAX_PLAYERS) return send(conn, { t: 'full', max: MAX_PLAYERS });
   const pl = addPlayer(uniqueName(cleanName(name)), conn, now);
   conn.player = pl;
   conn.tour = null;
@@ -807,7 +807,7 @@ function snapshot(now) {
   }
   for (const critter of critters.values()) c.push(critterView(critter));
   const v = [];
-  for (const conn of conns) if (conn.tour) v.push([conn.visitor, ...conn.tour]);
+  for (const conn of conns) if (conn.tour && v.length < MAX_SAUCERS) v.push([conn.visitor, ...conn.tour]);
   return { t: 's', now, p, c, v, b: bossView(), ship: shipView(), sea };
 }
 

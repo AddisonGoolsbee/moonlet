@@ -222,7 +222,9 @@ check('room is listed', (await api(`/api/rooms/${clamped.code}`)).status === 200
   await d.next((m) => m.t === 'hello');
   d.send({ t: 'join', name: 'C' });
   const third = await d.next((m) => m.t === 'you' || m.t === 'full');
-  check('a full room turns the extra player away', third.t === 'full');
+  check('a full room turns the extra player away', third.t === 'full' && third.max === 2, JSON.stringify(third));
+  d.inbox.length = 0;
+  check('the turned away visitor keeps watching', Boolean(await d.next((m) => m.t === 's').catch(() => null)));
   for (const c of [a, b, d]) c.close();
 }
 
@@ -258,6 +260,20 @@ check('room is listed', (await api(`/api/rooms/${clamped.code}`)).status === 200
   const back = await c.next((m) => m.t === 'you' && m.id !== you.id).catch(() => null);
   check('the same connection can play again', Boolean(back) && (await humansIn(body.code, 1)) === 1);
   c.close();
+}
+
+// Public player cap: anyone can watch, 40 can play
+{
+  const crowd = Array.from({ length: 41 }, () => connect());
+  const answers = await Promise.all(crowd.map(async (c, i) => {
+    await c.next((m) => m.t === 'hello');
+    c.send({ t: 'join', name: `Crowd ${i}` });
+    return (await c.next((m) => m.t === 'you' || m.t === 'full')).t;
+  }));
+  check('the public world seats 40 players and turns the 41st away', answers.filter((t) => t === 'you').length === 40 && answers.filter((t) => t === 'full').length === 1, answers.join(' '));
+  const watchers = Array.from({ length: 20 }, () => connect());
+  check('visitors past the player cap can still connect', (await Promise.all(watchers.map((c) => c.opened))).every(Boolean));
+  for (const c of [...crowd, ...watchers]) c.close();
 }
 
 // Unknown room upgrade
@@ -448,12 +464,30 @@ async function browser() {
     await guest.run(`JSON.stringify(document.querySelector('#private').getBoundingClientRect())`));
   await guest.shot('creator-phone');
 
+  const { body: tiny } = await createRoom({ bots: 0, players: 2 });
+  const seated = [connect(tiny.code), connect(tiny.code)];
+  for (const [i, c] of seated.entries()) {
+    await c.next((m) => m.t === 'hello');
+    c.send({ t: 'join', name: `Seat ${i}` });
+    await c.next((m) => m.t === 'you');
+  }
+  const late = await page();
+  await late.go(`${base}/?room=${tiny.code}&lite`);
+  await late.until(`document.querySelector('#room-code').textContent === '${tiny.code}'`);
+  await late.run(`(() => { const i = document.querySelector('#name'); i.value = 'Late'; document.querySelector('.play').click(); })()`);
+  check('a full game says so and keeps the visitor on the start screen', await late.until(`document.querySelector('#status').textContent.includes('is full (2 players)')`)
+    && await late.run(`document.querySelector('#start').classList.contains('is-open') && !document.body.classList.contains('is-playing')`), await late.run(`document.querySelector('#status').textContent`));
+  await late.shot('room-full');
+  await late.run(`document.querySelector('#tour').click()`);
+  check('a turned away visitor can take the tour', await late.until(`document.body.classList.contains('is-touring')`));
+  for (const c of seated) c.close();
+
   const lost = await page();
   await lost.go(`${base}/?room=QQQQQ&lite`);
   check('a missing room shows the ended notice', await lost.until(`document.querySelector('.start__stack').classList.contains('is-gone')`));
   await lost.shot('room-gone');
 
-  for (const p of [host, guest, lost]) check(`no page errors`, p.errors.length === 0, p.errors.join(' | '));
+  for (const p of [host, guest, late, lost]) check(`no page errors`, p.errors.length === 0, p.errors.join(' | '));
   const closed = new Promise((r) => chrome.once('exit', r));
   const { webSocketDebuggerUrl } = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
   const control = new WebSocket(webSocketDebuggerUrl);
