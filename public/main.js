@@ -670,10 +670,58 @@ function endHill() {
   hill.ring = hill.flag = null;
 }
 
+const FLAME_MAX = 1600;
+const flameGeo = new THREE.LatheGeometry([[0, 0], [0.34, 0.1], [0.5, 0.36], [0.44, 0.66], [0.28, 1], [0.1, 1.38], [0, 1.6]].map(([x, y]) => new THREE.Vector2(x, y)), 7);
+const flameMesh = (color, opacity, order) => {
+  const mesh = new THREE.InstancedMesh(flameGeo, new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity, depthWrite: opacity === 1 }), FLAME_MAX);
+  mesh.frustumCulled = false;
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  mesh.count = 0;
+  mesh.renderOrder = order;
+  scene.add(mesh);
+  return mesh;
+};
+const flameCore = flameMesh('#ffe36a', 1, 0);
+const flameBody = flameMesh('#ff5a1f', 0.62, 1);
+
 function addZone(z) {
   const dir = new THREE.Vector3(z.p[0], z.p[1], z.p[2]).normalize();
   const goo = z.kind === 'goo';
-  places.zones.set(z.id, { dir, r: z.r, until: z.until, goo, mesh: flatDisc(dir, z.r, R + ground(dir) + 0.22, goo ? '#7dff4a' : '#ff5a1f', goo ? 0.5 : 0.4) });
+  const zone = { dir, r: z.r, until: z.until, start: serverNow(), goo, flames: [], mesh: flatDisc(dir, z.r, R + ground(dir) + 0.22, goo ? '#7dff4a' : '#3a1408', goo ? 0.5 : 0.55) };
+  if (!goo) {
+    const u = tmpA.set(dir.y, -dir.x, 0.3).cross(dir).normalize().clone(), v = tmpB.crossVectors(dir, u).clone();
+    for (let i = Math.min(24, Math.max(5, Math.round(z.r * 1.8))); i > 0; i--) {
+      const a = Math.random() * Math.PI * 2, d = z.r * Math.sqrt(Math.random()) * 0.9;
+      const at = dir.clone().multiplyScalar(R).addScaledVector(u, Math.cos(a) * d).addScaledVector(v, Math.sin(a) * d).normalize();
+      if (world.height(at.x, at.y, at.z) < sea) continue;
+      zone.flames.push({ dir: at, alt: R + ground(at) - 0.1, size: 0.7 + Math.random() * 0.7 * (1 - d / z.r) + 0.3, phase: Math.random() * 10 });
+    }
+  }
+  places.zones.set(z.id, zone);
+}
+
+function updateFlames(server) {
+  const t = server / 1000;
+  let n = 0;
+  for (const z of places.zones.values()) {
+    if (!z.flames.length) continue;
+    const fade = Math.min(1, (server - z.start) / 300, (z.until - server) / 1500);
+    if (fade <= 0) continue;
+    for (const f of z.flames) {
+      if (n >= FLAME_MAX) break;
+      const flick = 0.8 + 0.22 * Math.sin(t * 11 + f.phase) + 0.12 * Math.sin(t * 27 + f.phase * 2.3);
+      const h = f.size * fade * flick, w = f.size * fade * (0.85 + 0.15 * Math.sin(t * 7 + f.phase));
+      tmpQ.setFromUnitVectors(Y_AXIS, f.dir);
+      tmpQ2.setFromAxisAngle(tmpC.set(Math.cos(f.phase), 0, Math.sin(f.phase)), 0.12 * Math.sin(t * 5 + f.phase));
+      tmpQ.multiply(tmpQ2);
+      tmpB.copy(f.dir).multiplyScalar(f.alt);
+      flameBody.setMatrixAt(n, tmpM.compose(tmpB, tmpQ, tmpS.set(w, h, w)));
+      flameCore.setMatrixAt(n, tmpM.compose(tmpB, tmpQ, tmpS.set(w * 0.62, h * 0.72, w * 0.62)));
+      n++;
+    }
+  }
+  flameBody.count = flameCore.count = n;
+  flameBody.instanceMatrix.needsUpdate = flameCore.instanceMatrix.needsUpdate = true;
 }
 
 function updateGeysers(now, server) {
@@ -710,11 +758,17 @@ function updatePlaces(now) {
   for (const glow of places.holeGlows) glow.material.opacity = recharge > 0 ? 0.06 : 0.22;
   const server = serverNow();
   updateGeysers(now, server);
+  updateFlames(server);
   for (const [id, z] of places.zones) {
     if (server < z.until) {
-      if (Math.random() < 0.35) {
+      if (z.goo && Math.random() < 0.35) {
         tmpA.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar((z.r * 2) / R).add(z.dir).normalize();
-        burst(tmpB.copy(tmpA).multiplyScalar(R + ground(tmpA) + 0.3), tmpA, z.goo ? (Math.random() < 0.5 ? '#9dff6b' : '#4fd14a') : Math.random() < 0.5 ? '#ff9a3d' : '#ff5a1f', 1, z.goo ? 1.4 : 2.5);
+        burst(tmpB.copy(tmpA).multiplyScalar(R + ground(tmpA) + 0.3), tmpA, Math.random() < 0.5 ? '#9dff6b' : '#4fd14a', 1, 1.4);
+      } else if (z.flames.length && eye.distanceTo(z.dir) * R < 60) {
+        const f = z.flames[Math.floor(Math.random() * z.flames.length)];
+        const tip = tmpB.copy(f.dir).multiplyScalar(f.alt + f.size * 1.3);
+        if (Math.random() < 0.6) burst(tip, f.dir, Math.random() < 0.5 ? '#ffd34a' : '#ff8a2e', 1, 3.2, 0.55);
+        if (Math.random() < 0.15) burst(tip, f.dir, '#4a4048', 1, 2.2, 1.3);
       }
       continue;
     }
@@ -854,6 +908,8 @@ const me = {
   landAt: 0,
   hurtAt: 0,
   flow: 0,
+  glideHeld: false,
+  glideSent: false,
   wet: false,
   base: 0,
   pace: 1,
@@ -949,6 +1005,7 @@ function applySnapshot(m) {
     const shield = (r[10] & 64) === 64 ? 1 : 0;
     a.av.setChill((r[10] & 128) === 128 && !dead);
     const surging = (r[10] & 512) === 512 && !dead;
+    a.gliding = (r[10] & 1024) === 1024 && !dead;
     if (surging && !a.surging && id !== me.id) surgeBurst(a);
     a.surging = surging;
     if (shield !== a.shield) {
@@ -2832,7 +2889,7 @@ function press(code, repeat) {
   if (!e.repeat && e.code in PICK_KEYS) pick(PICK_KEYS[e.code]);
   if (!e.repeat && (e.code === 'ShiftLeft' || e.code === 'ShiftRight')) ability(performance.now());
   if (!e.repeat && e.code === 'Space' && me.stats.pound && me.air && me.y > 0.6 && !me.pounding && !me.pilot) {
-    takeOff(-ABILITY.pound.slam, me.air.k, performance.now(), me.y);
+    takeOff(-ABILITY.pound.slam, me.air.k || JUMP_GRAVITY, performance.now(), me.y);
     me.intent |= 4;
     me.pounding = true;
     play('jump', 0.8);
@@ -3194,9 +3251,16 @@ function takeOff(v, k, now, y = 0) {
 }
 
 function airStep(now) {
+  me.glideHeld = me.stats.glide > 0 && keys.has('Space') && !me.pounding && !me.pilot && !me.zip;
   if (!me.air) return;
   const low = eventOn('gravity');
   if (me.air.g !== me.air.k * (low ? EVENTS.gravity.scale : 1)) me.air = arc(arcY(me.air, now), arcV(me.air, now), me.air.k, now, low);
+  if (me.glideHeld && me.air.k !== 0 && arcV(me.air, now) < -ABILITY.glide.fall) {
+    me.air = arc(arcY(me.air, now), -ABILITY.glide.fall, 0, now);
+    play('jump', 0.4, 0.6);
+  } else if (!me.glideHeld && me.air.k === 0) {
+    me.air = arc(arcY(me.air, now), arcV(me.air, now), JUMP_GRAVITY, now, low);
+  }
   me.y = Math.max(0, arcY(me.air, now));
   me.vy = arcV(me.air, now);
   if (me.y > 0 || me.vy > 0) return;
@@ -3378,6 +3442,10 @@ function updateAvatars(dt) {
       a.av.setFaded(Math.floor(performance.now() / 90) % 2 === 1);
       if (Math.random() < dt * 10) burst(tmpA.copy(a.av.group.position).addScaledVector(a.p, 0.4 + Math.random() * 1.6), a.p, '#bff6ff', 1, 2.6, 0.7);
     }
+    if ((mine ? me.air?.k === 0 : a.gliding) && !a.dead && Math.random() < dt * 14) {
+      tmpB.copy(a.av.group.position).addScaledVector(a.p, 2.1 * a.size).addScaledVector(tmpC.crossVectors(a.p, a.f).normalize(), (Math.random() < 0.5 ? -1 : 1) * 0.9 * a.size);
+      drift(tmpB, tmpC.copy(a.p).multiplyScalar(3.5).addScaledVector(a.f, -1.5), '#ffffff', 0.45);
+    }
     const surge = mine ? me.flow : a.surging ? 1 : 0;
     if (surge > 0.35 && !a.dead && a.y > -0.5 && Math.random() < dt * 40 * surge) {
       tmpB.copy(a.av.group.position).addScaledVector(a.f, -0.5 * a.size).addScaledVector(a.p, (0.2 + Math.random() * 0.9) * a.size);
@@ -3426,7 +3494,7 @@ function updateAvatars(dt) {
     if (mine && me.warp) a.av.group.scale.setScalar(a.size * Math.max(0.03, me.warp === 1 ? 1 - me.warpT / 0.65 : me.warpT / 0.5));
     else if (dying) a.av.group.scale.setScalar(a.shown * (dying < 0.6 ? 1 + dying * 0.6 : 1.36 * (1 - (dying - 0.6) / 0.4) + 0.01));
     else a.av.group.scale.set(a.shown * (1 + 0.1 * q), a.shown * (1 - 0.12 * q), a.shown * (1 + 0.16 * q));
-    a.av.update(dt, { moving: mine ? me.moving : a.mv === 1, recoil: a.recoil, airborne: a.y > 0.05, dash: mine && performance.now() < me.dashUntil, swim: wet && a.y > -0.5, dive: wet && a.y <= -0.5, vy: a.vy ?? 0, speed: mine ? me.pace : 1 });
+    a.av.update(dt, { moving: mine ? me.moving : a.mv === 1, recoil: a.recoil, airborne: a.y > 0.05, dash: mine && performance.now() < me.dashUntil, swim: wet && a.y > -0.5, dive: wet && a.y <= -0.5, vy: a.vy ?? 0, speed: mine ? me.pace : 1, glide: mine ? me.air?.k === 0 : a.gliding });
     if (a.id === leaderId && !a.dead && !mine && a !== killcam.watched) {
       beam.visible = true;
       beam.position.copy(a.p).multiplyScalar(R + ground(a.p) + 36);
@@ -3580,11 +3648,12 @@ function updateSky(dt) {
 
 let lastSend = 0;
 function sendPosition(now, force) {
-  if (!me.playing || me.dead || me.warp === 1 || (!force && now - lastSend < 66 && !me.intent)) return;
+  if (!me.playing || me.dead || me.warp === 1 || (!force && now - lastSend < 66 && !me.intent && me.glideHeld === me.glideSent)) return;
   lastSend = now;
   const r = (v) => Math.round(v * 10000) / 10000;
-  send({ t: 'm', d: [r(me.p.x), r(me.p.y), r(me.p.z), r(me.f.x), r(me.f.y), r(me.f.z), me.intent, me.moving ? 1 : 0] });
+  send({ t: 'm', d: [r(me.p.x), r(me.p.y), r(me.p.z), r(me.f.x), r(me.f.y), r(me.f.z), me.intent | (me.glideHeld ? 8 : 0), me.moving ? 1 : 0] });
   me.intent = 0;
+  me.glideSent = me.glideHeld;
 }
 
 function abilityState(now) {

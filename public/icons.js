@@ -1,4 +1,5 @@
 export const CARD_ICONS = {
+  glide: '<path d="M3 10a9 6 0 0 1 18 0z"/><path d="M3 10l9 9 9-9M12 10v9"/>',
   chain: '<path d="M13 2 6 12h5l-2 6 4-4"/><path d="M15 14l3 4M18 18l3-2"/><circle cx="18" cy="18" r="1"/>',
   stand: '<path d="M12 21s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11"/><path d="M12 7v6M12 16v.5"/><path d="M16 15l2-2 2 2M18 13v8"/>',
   momentum: '<path d="M3 8h6M2 12h8M3 16h6"/><path d="M13 6l6 6-6 6"/><path d="M11 9l3 3-3 3"/>',

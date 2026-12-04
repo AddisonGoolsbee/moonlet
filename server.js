@@ -95,7 +95,6 @@ const STOMP_GUARD = 0.5;
 
 const CRITTER_BODY = 0.5;
 const CRITTER_RESPAWN_S = [20, 40];
-const SHARD_LIFE = 60;
 const PACK = [3, 4];
 const PACK_SPREAD = 2.5;
 const GOLEM_SPAWN_FLOOR = 2.5;
@@ -145,10 +144,9 @@ const WRECK = { id: 0, name: 'the ship' };
 const HOLE = { id: 0, name: 'the black hole' };
 
 const BOT_NAMES = [
-  'Botcrates', 'Aristobotle', 'Platobot', 'Botthagoras', 'Confubotius', 'Lao Botzu', 'Sun Botzu', 'M. Botrelius',
-  'Senebot', 'Zenobot', 'Machiabotli', 'Thomas Hobbot', 'Descabot', 'Spinobot', 'Botsseau', 'Voltbot', 'Kantbot',
-  'Botpenhauer', 'Botkegaard', 'Nietzbot', 'Botrand', 'Wittgenbot', 'J.P. Botre', 'de Botvoir', 'Albot Camus',
-];
+  'Bungus', 'Plorpy', 'Bimmle', 'Plumward', 'Wobbins', 'Snorf', 'Gloopy', 'Pibble', 'Muffle', 'Doodlet', 'Bloop', 'Squibby',
+  'Fennick', 'Noodle', 'Tumbles', 'Wumpo', 'Puddle', 'Bingle', 'Zibble', 'Flumph', 'Mopsy', 'Pockle', 'Snoot', 'Dibbit', 'Glimby',
+].map((name) => `${name} (bot)`);
 const BOT_BODY = 0.4;
 const DEGREE = Math.PI / 180;
 const BOT_THINK_S = 0.2;
@@ -523,7 +521,7 @@ function onTour(conn, d) {
 
 function cleanName(name) {
   if (typeof name !== 'string') return 'Wanderer';
-  const printable = name.replace(/[\p{C}\p{Zl}\p{Zp}<>&"']/gu, '').trim();
+  const printable = name.replace(/[\p{C}\p{Zl}\p{Zp}<>&"']/gu, '').replace(/\(\s*bot\s*\)/gi, '').trim();
   return [...printable].slice(0, MAX_NAME).join('').trim() || 'Wanderer';
 }
 
@@ -548,9 +546,9 @@ function join(conn, name, now) {
   broadcastRoster();
 }
 
-// d is [position, facing, intents, moving]. Intents are 1 jump, 2 dive, 4 slam, each sent once when the client starts it.
+// d is [position, facing, intents, moving]. Intents are 1 jump, 2 dive, 4 slam, each sent once when the client starts it, plus 8 while the glide key is held.
 function onMove(pl, d, now) {
-  if (pl.dead || !Array.isArray(d) || d.length !== 8 || !d.every((v) => Number.isFinite(v)) || !Number.isInteger(d[6]) || d[6] < 0 || d[6] > 7) return;
+  if (pl.dead || !Array.isArray(d) || d.length !== 8 || !d.every((v) => Number.isFinite(v)) || !Number.isInteger(d[6]) || d[6] < 0 || d[6] > 15) return;
   const p = unit([d[0], d[1], d[2]]);
   const f = p && tangent(p, [d[3], d[4], d[5]]);
   if (!f) return;
@@ -559,6 +557,7 @@ function onMove(pl, d, now) {
     pl.f = tangent(pl.p, f) ?? pl.f;
     pl.mv = d[7] === 0 ? 0 : 1;
   }
+  pl.glideHeld = (d[6] & 8) === 8;
   if (d[6] & 1) hop(pl, was, now);
   if (d[6] & 4) slam(pl, now);
   if (d[6] & 2) dive(pl, was, now);
@@ -644,7 +643,7 @@ function hop(pl, was, now) {
 }
 
 function slam(pl, now) {
-  if (!pl.dead && !pl.piloting && pl.stats.pound > 0 && pl.air && now >= pl.air.t) return fly(pl, -ABILITY.pound.slam, pl.air.k, now, Math.max(0, arcY(pl.air, now)));
+  if (!pl.dead && !pl.piloting && pl.stats.pound > 0 && pl.air && now >= pl.air.t) return fly(pl, -ABILITY.pound.slam, pl.air.k || JUMP_GRAVITY, now, Math.max(0, arcY(pl.air, now)));
   tellAir(pl, now);
 }
 
@@ -673,6 +672,9 @@ function fall(pl, now) {
   if (!pl.air || now < pl.air.t) return;
   const low = timedIs('gravity');
   if (pl.air.g !== pl.air.k * (low ? EVENTS.gravity.scale : 1)) pl.air = arc(arcY(pl.air, now), arcV(pl.air, now), pl.air.k, now, low);
+  const gliding = pl.glideHeld && pl.stats.glide > 0 && !pl.piloting;
+  if (gliding && pl.air.k !== 0 && arcV(pl.air, now) < -ABILITY.glide.fall) pl.air = arc(arcY(pl.air, now), -ABILITY.glide.fall, 0, now);
+  else if (!gliding && pl.air.k === 0) pl.air = arc(arcY(pl.air, now), arcV(pl.air, now), JUMP_GRAVITY, now, low);
   pl.y = Math.max(0, arcY(pl.air, now));
   if (pl.y === 0 && arcV(pl.air, now) <= 0) land(pl, now, now + arcLeft(pl.air, now) * 1000);
 }
@@ -810,7 +812,7 @@ function snapshot(now) {
   for (const pl of players.values()) {
     const flags = (pl.dead ? 1 : 0) | (isProtected(pl, now) ? 2 : 0)
       | (isDiving(pl, now) ? 8 : 0) | (pl.piloting ? 16 : 0) | (regenerating(pl, now) ? 32 : 0)
-      | (shielded(pl, now) ? 64 : 0) | (slowPace(pl.slows, now) < 1 ? 128 : 0) | (now < pl.stasisUntil ? 256 : 0) | (pl.flow >= 1 ? 512 : 0);
+      | (shielded(pl, now) ? 64 : 0) | (slowPace(pl.slows, now) < 1 ? 128 : 0) | (now < pl.stasisUntil ? 256 : 0) | (pl.flow >= 1 ? 512 : 0) | (pl.air?.k === 0 ? 1024 : 0);
     p.push([pl.id, r4(pl.p[0]), r4(pl.p[1]), r4(pl.p[2]), r4(pl.f[0]), r4(pl.f[1]), r4(pl.f[2]), r4(pl.y), pl.mv, Math.ceil(pl.hp), flags]);
   }
   for (const critter of critters.values()) c.push(critterView(critter));
@@ -2413,9 +2415,9 @@ function crowdSpot() {
 
 function rockSpec(kind) {
   const m = EVENTS.meteor, e = EVENTS.erupt;
-  if (kind === 'big') return { r: m.finaleRadius, damage: m.finaleDamage, shards: m.finaleShards, burn: FINALE_BURN_RADIUS, seconds: m.burn, source: METEOR };
-  if (kind === 'fire') return { r: e.radius, damage: e.damage, shards: 0, burn: e.radius, seconds: FIREBALL_BURN_S, source: FIREBALL };
-  return { r: m.radius, damage: m.damage, shards: 1, burn: m.radius, seconds: m.burn, source: METEOR };
+  if (kind === 'big') return { r: m.finaleRadius, damage: m.finaleDamage, smash: true, burn: FINALE_BURN_RADIUS, seconds: m.burn, source: METEOR };
+  if (kind === 'fire') return { r: e.radius, damage: e.damage, smash: false, burn: e.radius, seconds: FIREBALL_BURN_S, source: FIREBALL };
+  return { r: m.radius, damage: m.damage, smash: true, burn: m.radius, seconds: m.burn, source: METEOR };
 }
 
 function dropRock(p, warn, kind, now) {
@@ -2430,15 +2432,11 @@ function meteorImpact(rock, now) {
     if (!pl.dead && dist(pl.p, rock.p) <= spec.r) hurtPlayer(pl, spec.damage, spec.source, now);
   }
   for (const node of nodes) {
-    if (spec.shards === 0 || node.hp <= 0 || dist(node.p, rock.p) > spec.r) continue;
+    if (!spec.smash || node.hp <= 0 || dist(node.p, rock.p) > spec.r) continue;
     node.hp = 0;
     node.lucky = false;
     node.respawnAt = regrowAt(node, now);
     broadcast({ t: 'n', id: node.id, hp: 0, by: 0 });
-  }
-  for (let i = 0; i < spec.shards; i++) {
-    const p = spec.shards > 1 ? scatter(rock.p, spec.r * 0.8) : rock.p;
-    if (onLand(p)) spawnCritter('shard', p, { life: SHARD_LIFE, temp: true });
   }
   addZone(rock.p, spec.burn, now, spec.seconds);
 }

@@ -751,6 +751,7 @@ const SHAPES = {
   crownPoint: new THREE.ConeGeometry(0.05, 0.15, 8).translate(0, 0.085, 0),
   shadow: new THREE.CircleGeometry(0.62, 24).rotateX(-HALF),
   bubble: new THREE.SphereGeometry(1.25, 24, 16),
+  canopy: new THREE.SphereGeometry(1, 16, 5, 0, Math.PI * 2, 0, 1.05),
 };
 
 function put(parent, shape, material, position, scale, rotation = [0, 0, 0]) {
@@ -1107,6 +1108,7 @@ export class Avatar {
     this.shield = 0;
     this.guardUp = 0;
     this.wardHit = 0;
+    this.glide = 0;
 
     const toon = (color) => {
       const material = toonMaterial({ color });
@@ -1202,6 +1204,13 @@ export class Avatar {
       put(arm, 'ball', m.suit, [0, -0.12, 0], [0.075, 0.14, 0.075]);
       put(arm, 'ball', m.shell, [0, -0.27, 0], [0.1, 0.1, 0.1]);
     }
+
+    this.glider = pivot(this.pack, 0, 0, 0.2);
+    put(this.glider, 'canopy', m.suit, [0, 1.45, 0], [0.9, 0.36, 0.7]);
+    put(this.glider, 'canopy', m.shell, [0, 1.43, 0], [0.92, 0.17, 0.72]);
+    for (const side of [1, -1]) put(this.glider, 'rod', m.dark, [side * 0.05, 0, 0], [0.012, 1.62, 0.012], [0, 0, -side * 0.5]);
+    this.glider.scale.setScalar(0);
+    this.glider.visible = false;
 
     this.held = pivot(this.body, 0, 0, 0);
     this.spin = pivot(this.held, 0, 0, 0);
@@ -1422,7 +1431,7 @@ export class Avatar {
     this.s.squash.v -= 4.5;
   }
 
-  update(dt, { moving, recoil, airborne, dash, swim, dive, vy = 0, speed = 1 }) {
+  update(dt, { moving, recoil, airborne, dash, swim, dive, vy = 0, speed = 1, glide = false }) {
     const spec = this.spec;
     const s = this.s;
     const h = Math.min(dt, 0.05);
@@ -1636,6 +1645,16 @@ export class Avatar {
     if (spec.guard && afloat < 0.5) hold(this.armL, this.guard, GUARD_GRIP);
     else if (spec.gripL && afloat < 0.5) hold(this.armL, this.held, spec.gripL);
     else swing(this.armL, paddle(-1), splay);
+
+    const opening = glide && this.glide < 0.05;
+    this.glide += ((glide ? 1 : 0) - this.glide) * (1 - Math.exp(-dt * (glide ? 10 : 16)));
+    if (opening) s.pack.v += 8;
+    this.glider.visible = this.glide > 0.02;
+    if (this.glider.visible) {
+      const pop = this.glide * (1 + 0.25 * Math.sin(this.glide * Math.PI));
+      this.glider.scale.set(pop, this.glide, pop);
+      this.glider.rotation.set(-0.15 + 0.06 * Math.sin(t * 3.1), 0, 0.14 * Math.sin(t * 2.2));
+    }
 
     this.wardHit = Math.max(0, this.wardHit - dt * 4);
     const pulse = 0.5 + 0.5 * Math.sin(t * 5);
