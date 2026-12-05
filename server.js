@@ -104,7 +104,6 @@ const JINK_S = 0.3;
 const BURST_GAP_S = 0.15;
 const SPIT_BAND = [10, 16];
 const CHARGER_GAP = 0.6;
-const LEAP_LEAD = 0.5;
 const MINION_LEASH = 8;
 const WARDEN_LEASH = 12;
 const WARDEN_GAP = 3.5;
@@ -2279,10 +2278,8 @@ function smash(critter, prey, now) {
   }
   const { leap } = cfg;
   if (now < critter.leapAt || gap < leap.near || gap > leap.far) return false;
-  const ahead = (leap.wind + leap.seconds) * LEAP_LEAD;
-  const aim = prey.vel ? unit(prey.p.map((v, i) => v + prey.vel[i] * ahead)) : prey.p.slice();
-  const to = aim && pushOutOfNodes(aim, critter.def.radius * CRITTER_BODY);
-  const dir = to && onLand(to) && tangent(critter.p, to);
+  const to = pushOutOfNodes(advance(critter.p, line, leap.span / R), critter.def.radius * CRITTER_BODY);
+  const dir = onLand(to) && tangent(critter.p, to);
   if (!dir) return false;
   const at = now + leap.wind * 1000;
   critter.f = dir;
