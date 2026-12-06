@@ -15,4 +15,21 @@ Before moving code between files (splitting `server.js`, `public/main.js` or `pu
 
 ## Local server
 
-`.localhost/serve.sh` serves `main` on http://localhost:8790 and restarts when `main` moves, so Addison only sees work once it lands on `main`. Use your own port for test servers.
+`.localhost/serve.sh` serves `main` on http://localhost:8790 and restarts when `main` moves, so Addison only sees work once it lands on `main`. Use your own port for test servers. `npm run dev` (`MOONLET_DEV=1`) rebuilds the client on every change instead of bundling once at startup.
+
+## Testing
+
+`node tools/test-rooms.js` runs the end to end test of private games (HTTP API, WebSocket rooms, limits, idle shutdown, the start screen in headless Chrome) against servers it starts itself. Headless Chromium at full quality runs the game at a few frames a second, so time-based browser checks need `?lite`.
+
+Judge world or model art from player height on several sides before landing it, not from one overhead capture.
+
+In-game text (banners, tips, prompts) is a few words that say what to do. No jokes in place of an explanation and no long, specific sentences.
+
+## Production
+
+https://moonlet.csroom.org runs on iad0, CS Room's primary host (`ssh root@iad0.csroom.org -p 54234`). nyc0 is retired.
+
+- `moonlet.service` runs `/opt/moonlet/node/bin/node server.js` from `/opt/moonlet/app` as user `moonlet` on `127.0.0.1:8787`. Startup bundles the client into `build/`, the only writable path in the app.
+- `moonlet-pull.timer` runs `/usr/local/bin/moonlet-pull` every 10 seconds: it fetches `origin/main`, and when it moved, hard resets to it, runs `npm ci --omit=dev` if `package-lock.json` changed, and restarts `moonlet`. Its output is in `journalctl -u moonlet-pull`.
+- So every push to `main` is live within about 10 seconds, and each deploy restarts the server, which disconnects everyone playing.
+- Caddy on iad0 proxies `moonlet.csroom.org` to port 8787. That site is a `caddy_extra_sites` entry in the csroom repo's `infra/inventory/hosts.yml`; a hand edit to the live Caddyfile is lost on the next Ansible run. The two systemd units and the pull script are hand installed on iad0 and are not in any repo.
