@@ -2790,35 +2790,46 @@ body:not(.is-playing) .pointer {
   animation: blink 1.4s ease-in-out infinite;
 }
 
-.tour {
+.more {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px 12px;
+}
+
+.pill {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  height: 44px;
-  margin-top: -4px;
-  padding: 0 20px 2px 14px;
+  gap: 8px;
+  height: 40px;
+  padding: 0 18px 2px;
   background: var(--paper);
   border: 3px solid var(--ink);
   border-radius: 999px;
   box-shadow: var(--drop), inset 0 3px 0 rgba(255, 255, 255, .85);
   color: var(--ink);
-  font: 700 19px/1 var(--display);
+  font: 700 17px/1 var(--display);
   cursor: pointer;
   pointer-events: auto;
   transition: transform .12s, box-shadow .12s;
 }
 
-.tour:hover {
+.pill .ship {
+  margin-left: -6px;
+  font-size: 21px;
+}
+
+.pill:hover {
   transform: translate(-1px, -2px);
   box-shadow: 4px 6px 0 var(--ink), inset 0 3px 0 rgba(255, 255, 255, .85);
 }
 
-.tour:active {
+.pill:active {
   transform: translate(3px, 4px);
   box-shadow: 0 0 0 var(--ink), inset 0 3px 0 rgba(255, 255, 255, .85);
 }
 
-.tour:focus-visible {
+.pill:focus-visible {
   outline: 3px solid var(--ink);
   outline-offset: 3px;
 }
@@ -2917,85 +2928,42 @@ body:not(.is-playing) .pointer {
   font: 700 11px/1 var(--display);
 }
 
-.howto {
-  display: grid;
-  gap: 11px;
-  width: 100%;
-  padding: 11px 18px 13px;
-}
-
-.loop,
 .keys {
-  display: grid;
-  grid-template-columns: repeat(3, auto);
-  justify-content: space-between;
-  gap: 11px 18px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.loop {
-  padding-bottom: 11px;
-  border-bottom: 2.5px dashed rgba(26, 33, 56, .28);
-}
-
-.loop li {
   display: flex;
-  align-items: center;
-  gap: 9px;
-}
-
-.loop b {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 27px;
-  height: 27px;
-  padding-bottom: 1px;
-  background: var(--gold);
-  border: 2.5px solid var(--ink);
-  border-radius: 50%;
-  box-shadow: 0 3px 0 var(--ink);
-  font: 700 14px/1 var(--display);
-}
-
-.loop span,
-.keys__what {
-  display: grid;
-  font-size: 14px;
-  font-weight: 900;
-  line-height: 1.15;
-}
-
-.loop small,
-.keys__what small {
-  font-size: 11px;
-  font-weight: 700;
-  opacity: .65;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 10px;
+  margin: 4px 0 0;
+  padding: 10px 0 0;
+  border-top: 2.5px dashed rgba(26, 33, 56, .22);
+  list-style: none;
 }
 
 .keys li {
   display: flex;
   align-items: center;
-  gap: 9px;
-}
-
-.keys__caps {
-  display: flex;
-  align-items: center;
   gap: 3px;
+  font-size: 13.5px;
+  font-weight: 900;
 }
 
-.keys__caps em {
-  margin: 0 3px;
+.keys li > :last-child {
+  margin-right: 5px;
+}
+
+.keys kbd {
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px 1px;
+  border-radius: 7px;
+  box-shadow: 0 2px 0 var(--ink);
   font-size: 11px;
-  font-style: normal;
-  opacity: .55;
 }
 
-.keys kbd.wide {
-  padding-inline: 14px;
+.keys .mouse {
+  width: 16px;
+  height: 22px;
+  box-shadow: 0 2px 0 var(--ink);
 }
 
 .mouse {
@@ -3237,7 +3205,7 @@ body:not(.is-playing) .pointer {
 
 .is-touch .touch-help {
   display: block;
-  margin: 0;
+  margin: 4px 0 0;
   font-weight: 800;
   text-align: center;
 }
@@ -3377,19 +3345,9 @@ body:not(.is-playing) .pointer {
   }
 }
 
-.private-row,
 .room-bar,
 .private {
   pointer-events: auto;
-}
-
-.private-row {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  align-items: center;
-  gap: 10px 14px;
-  margin-top: -4px;
 }
 
 .chip {
@@ -3431,7 +3389,12 @@ body:not(.is-playing) .pointer {
 .code-form {
   position: relative;
   display: flex;
+  align-items: center;
   gap: 8px;
+}
+
+.code-form .private__label {
+  margin: 0 4px 0 0;
 }
 
 .code-form__input {
@@ -3533,7 +3496,7 @@ body:not(.is-playing) .pointer {
 }
 
 .start__stack.is-private > :not(#private),
-.start__stack.is-room .private-row,
+.start__stack.is-room #private-open,
 .start__stack.is-gone .join,
 .start__stack.is-gone #room-copy {
   display: none;

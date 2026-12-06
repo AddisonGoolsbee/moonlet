@@ -102,9 +102,15 @@
           <button class="play" type="submit">Play<i class="play__arrow"></i></button>
         </div>
         <p class="status"><i class="status__dot"></i><span id="status"></span></p>
+        <ul class="keys">
+          <li><kbd>WASD</kbd>Move</li>
+          <li><i class="mouse mouse--left"></i>Shoot</li>
+          <li><kbd>Space</kbd>Jump</li>
+          <li><kbd>Shift</kbd>Ability</li>
+        </ul>
+        <p class="touch-help">Left stick moves. Right stick aims and shoots.</p>
       </form>
 
-      <button id="tour" class="tour" type="button"><i class="ship"></i>Take a tour</button>
       <section id="room-bar" class="room-bar panel" hidden>
         <div class="room-bar__head">
           <span class="room-bar__id"><span class="room-bar__label">Private game</span><b id="room-code" class="room-bar__code"></b></span>
@@ -114,13 +120,9 @@
         <p id="room-summary" class="room-bar__summary"></p>
       </section>
 
-      <div class="private-row">
-        <button id="private-open" class="chip" type="button">Make a private game</button>
-        <form id="code-form" class="code-form" novalidate autocomplete="off">
-          <input id="code-input" class="code-form__input" maxlength="5" placeholder="CODE" spellcheck="false" autocomplete="off" aria-label="Private game code">
-          <button class="chip" type="submit">Join</button>
-          <span id="code-status" class="code-form__status" role="status"></span>
-        </form>
+      <div class="more">
+        <button id="tour" class="pill" type="button"><i class="ship"></i>Take a tour</button>
+        <button id="private-open" class="pill" type="button">Private game</button>
       </div>
 
       <section id="private" class="private panel" hidden>
@@ -128,6 +130,12 @@
           <h2 class="private__title">Private game</h2>
           <button id="private-reset" class="chip chip--quiet" type="button">Reset</button>
         </div>
+        <form id="code-form" class="code-form" novalidate autocomplete="off">
+          <label class="private__label" for="code-input">Have a code?</label>
+          <input id="code-input" class="code-form__input" maxlength="5" placeholder="CODE" spellcheck="false" autocomplete="off">
+          <button class="chip" type="submit">Join</button>
+          <span id="code-status" class="code-form__status" role="status"></span>
+        </form>
         <div class="private__body">
           <div id="private-sliders" class="private__grid"></div>
           <p class="private__label">Events</p>
@@ -138,41 +146,6 @@
           <button id="private-back" class="chip chip--quiet" type="button">Back</button>
           <button id="private-create" class="play" type="button">Create<i class="play__arrow"></i></button>
         </div>
-      </section>
-
-      <section class="howto panel">
-        <ol class="loop">
-          <li><b>1</b><span>Shoot everything <small>it all breaks into points</small></span></li>
-          <li><b>2</b><span>Level up <small>pick upgrades and evolve</small></span></li>
-          <li><b>3</b><span>Take the crown <small>hold first place, become the Moon</small></span></li>
-        </ol>
-        <p class="touch-help">Left stick moves. Right stick aims and shoots.</p>
-        <ul class="keys">
-          <li>
-            <span class="keys__caps"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>
-            <span class="keys__what">Move</span>
-          </li>
-          <li>
-            <span class="keys__caps"><i class="mouse mouse--left"></i></span>
-            <span class="keys__what">Shoot <small>aim with the mouse</small></span>
-          </li>
-          <li>
-            <span class="keys__caps"><kbd class="wide">Space</kbd></span>
-            <span class="keys__what">Jump <small>shots pass under you</small></span>
-          </li>
-          <li>
-            <span class="keys__caps"><kbd class="wide">Shift</kbd><em>or</em><i class="mouse mouse--right"></i></span>
-            <span class="keys__what">Ability <small>your class power</small></span>
-          </li>
-          <li>
-            <span class="keys__caps"><kbd>E</kbd></span>
-            <span class="keys__what">Auto fire <small>on and off</small></span>
-          </li>
-          <li>
-            <span class="keys__caps"><kbd class="wide">Esc</kbd></span>
-            <span class="keys__what">Free the mouse <small>click to grab it again</small></span>
-          </li>
-        </ul>
       </section>
     </div>
   </div>
