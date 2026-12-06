@@ -167,8 +167,8 @@ export const PLACES = {
   crown: { radius: 12, megas: 10, megaRing: [5.5, 10.5], sentinelRing: [9.8, 12.2], crystals: 12 },
   volcano: {
     radius: 19.5, rim: 10, crater: 8, floor: 2.6, lip: 5.2, jag: 1.6, breach: 0.3, dig: 0.55, bank: 0.9, lavaDps: 100, obsidian: 11,
-    lake: { r: 3.6, lobes: [[2, 0.7], [3, 0.5]] }, river: { count: [2, 3], width: [1, 1.4], step: 0.9, swing: 0.1, pool: 2.5 },
-    lair: { ring: 6.6, chargers: 3, golems: 1, respawn: 45 }, spit: { every: 3, near: 3.5 },
+    lake: { r: 4, lobes: [[2, 0.7], [3, 0.5]] }, river: { count: [2, 3], width: [1, 1.4], mouth: 0.7, step: 0.9, swing: 0.1, pool: 2.5 },
+    lair: { ring: 6.9, chargers: 3, golems: 1, respawn: 45 }, spit: { every: 3, near: 3.5 },
   },
   springs: { radius: 5.5, heal: 14 },
   hole: { radius: 1.4, mound: 6, cooldown: 4, safe: 1 },
@@ -365,7 +365,7 @@ function lavaField(rand, center) {
   const rivers = Array.from({ length: count }, (_, i) => {
     const turn = first + ((i + (rand() - 0.5) * 0.5) / count) * Math.PI * 2, wave = rand() * Math.PI * 2, width = pick(river.width), end = radius - river.pool - 0.5, path = [];
     const bend = (reach) => (reach > rim ? river.swing * Math.sin((reach - rim) * 0.55 + wave) * Math.min(1, (reach - rim) / 3) : 0);
-    for (let reach = shore(turn) - 0.5; reach < end - 0.5; reach += river.step) path.push({ p: ringPoint(center, reach, turn + bend(reach)), r: width });
+    for (let reach = shore(turn) - 1.2; reach < end - 0.5; reach += river.step) path.push({ p: ringPoint(center, reach, turn + bend(reach)), r: width * (1 + river.mouth * Math.max(0, 1 - path.length / 4)) });
     path.push({ p: ringPoint(center, end, turn + bend(end)), r: river.pool });
     return { turn, path };
   });

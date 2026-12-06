@@ -665,7 +665,7 @@ const lavaMaterial = new THREE.ShaderMaterial({
     void main() {
       float glow = vHeat + 0.06 * sin(uTime * (0.2 + vSeed * 0.4) + vSeed * 40.0);
       vec3 color = glow > 0.8 ? uTones[0] : glow > 0.55 ? uTones[1] : glow > 0.32 ? uTones[2] : glow > 0.16 ? uTones[3] : uTones[4];
-      if (vSeed > 0.95 && vHeat > 0.45) color = uTones[5];
+      if (vSeed > 0.97 && vHeat > 0.45) color = uTones[5];
       gl_FragColor = vec4(color, 1.0);
       #include <fog_fragment>
     }`,
@@ -719,7 +719,8 @@ function buildLava(L) {
     const path = river.map((station) => ({ dir: vec(station.p), r: station.r })), pool = path.pop(), rows = [];
     path.forEach((station, i) => {
       const side = tmpB.copy(path[Math.min(path.length - 1, i + 1)].dir).sub(path[Math.max(0, i - 1)].dir).cross(station.dir).normalize(), altitude = level(station.dir) + 0.03;
-      rows.push([[-station.r - LAVA_SKIRT, 1], [-station.r, 0.75], [-station.r * 0.4, 0.2], [station.r * 0.4, 0.2], [station.r, 0.75], [station.r + LAVA_SKIRT, 1]].map(([off, edge]) => put(tmpA.copy(station.dir).addScaledVector(side, off / R).normalize(), altitude, edge)));
+      const merge = 1 - 0.85 * Math.max(0, 1 - i / 2.5);
+      rows.push([[-station.r - LAVA_SKIRT, 1], [-station.r, 0.75], [-station.r * 0.4, 0.2], [station.r * 0.4, 0.2], [station.r, 0.75], [station.r + LAVA_SKIRT, 1]].map(([off, edge]) => put(tmpA.copy(station.dir).addScaledVector(side, off / R).normalize(), altitude, edge * merge)));
       if (i % 2) places.vents.push({ dir: station.dir, altitude, still: false });
     });
     for (let i = 0; i < rows.length - 1; i++) for (let j = 0; j < 5; j++) quad(rows[i][j], rows[i + 1][j], rows[i + 1][j + 1], rows[i][j + 1]);
