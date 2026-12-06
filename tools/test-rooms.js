@@ -7,8 +7,10 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { configureWorld, makeWorld, R, NODE_TYPES, NODE_PAD } from '../shared/world.js';
+import { configureWorld, makeWorld, R, NODE_TYPES, NODE_PAD, PLACES } from '../shared/world.js';
 import { ROOM_SETTINGS } from '../shared/rooms.js';
+
+const GUARDS = 4 + PLACES.volcano.lair.chargers + PLACES.volcano.lair.golems;
 
 const ROOT = path.join(import.meta.dirname, '..');
 const args = process.argv.slice(2);
@@ -173,7 +175,7 @@ check('room is listed', (await api(`/api/rooms/${clamped.code}`)).status === 200
   const c = connect(clamped.code);
   const hello = await c.next((m) => m.t === 'hello');
   check('room hello carries the code and settings', hello.room?.code === clamped.code && hello.room.settings.size === 0.5);
-  check('critters 0 leaves only the 4 crown sentinels', hello.critters.length === 4, `${hello.critters.length} critters`);
+  check('critters 0 leaves only the crown sentinels and volcano lair', hello.critters.length === GUARDS, `${hello.critters.length} critters`);
   configureWorld(hello.room.settings);
   const world = makeWorld(hello.seed);
   check('client builds the same small planet', R === 27 && hello.nodes.every(([id]) => id < world.nodes.length), `R ${R}, ${world.nodes.length} nodes`);
@@ -190,12 +192,12 @@ check('room is listed', (await api(`/api/rooms/${clamped.code}`)).status === 200
 {
   const { body: single } = await createRoom({ bots: 0, events: 0, critters: 1, size: 1 });
   const one = connect(single.code);
-  const wild = (await one.next((m) => m.t === 'hello')).critters.length - 4;
+  const wild = (await one.next((m) => m.t === 'hello')).critters.length - GUARDS;
   one.close();
   const { body } = await createRoom({ bots: 0, events: 4, eventList: ['fog'], critters: 2, size: 1 });
   const c = connect(body.code);
   const hello = await c.next((m) => m.t === 'hello');
-  check('critters 2x doubles every wild critter', hello.critters.length === wild * 2 + 4, `${hello.critters.length} critters, ${wild} wild at 1x`);
+  check('critters 2x doubles every wild critter', hello.critters.length === wild * 2 + GUARDS, `${hello.critters.length} critters, ${wild} wild at 1x`);
   c.send({ t: 'join', name: 'Eventful' });
   const ev = await c.next((m) => m.t === 'ev', 12000).catch(() => null);
   check('4x events start the first event within 7.5 s and only from the list', ev?.k === 'fog', JSON.stringify(ev));
