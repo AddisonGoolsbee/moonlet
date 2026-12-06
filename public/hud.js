@@ -321,6 +321,10 @@ export const hud = {
     document.body.classList.toggle('is-playing', playing);
   },
 
+  setRookie(rookie) {
+    document.body.classList.toggle('is-rookie', rookie);
+  },
+
   setTouring(touring) {
     document.body.classList.toggle('is-touring', touring);
   },
@@ -473,6 +477,7 @@ export const hud = {
     goalShown = next;
     goal.classList.toggle('is-open', info !== null);
     if (info) render(html`<i class=${info.icon}></i><span>${info.text}</span>`, goal);
+    if (info?.pop) pop(goal, 1.25);
   },
 
   setAbility(label, ready) {

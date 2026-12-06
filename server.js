@@ -106,6 +106,7 @@ const BURST_GAP_S = 0.15;
 const SPIT_BAND = [10, 16];
 const CHARGER_GAP = 0.6;
 const MINION_LEASH = 8;
+const ROOKIE_LEVEL = 3;
 const WARDEN_LEASH = 12;
 const WARDEN_GAP = 3.5;
 const RAISABLE = new Set(['blob', 'hopper', 'spitter', 'golem', 'sentinel', 'warden', 'popper', 'charger']);
@@ -2025,6 +2026,7 @@ function hurtCritter(critter, damage, owner) {
   if (owner?.stats?.execute && critter.hp < ABILITY.execute.below * critter.def.hp) damage *= 1 + owner.stats.execute;
   const dealt = Math.min(critter.hp, damage);
   critter.hp -= dealt;
+  if (owner?.level < ROOKIE_LEVEL) (critter.foes ??= new Set()).add(owner.id);
   if (critter.hp > 0) return dealt;
   removeCritter(critter, owner.id);
   if (critter.id === goldenId) owner.pending.unshift(true);
@@ -2037,11 +2039,14 @@ function hurtCritter(critter, damage, owner) {
   return dealt;
 }
 
-function nearestPlayer(p, range, now) {
-  const home = LAND_NAV.part[navAt(p)];
+const hostile = (def) => def.touch > 0 || Boolean(def.shoot || def.slam || def.fuse || def.charge);
+const spared = (critter, pl) => pl.level < ROOKIE_LEVEL && hostile(critter.def) && !critter.foes?.has(pl.id);
+
+function nearestPlayer(critter, range, now) {
+  const p = critter.p, home = LAND_NAV.part[navAt(p)];
   let best = null, bestRank = Infinity;
   for (const pl of players.values()) {
-    if (pl.dead || untouchable(pl, now)) continue;
+    if (pl.dead || untouchable(pl, now) || spared(critter, pl)) continue;
     const gap = dist(p, pl.p);
     if (gap >= range) continue;
     const rank = onLand(pl.p) && LAND_NAV.part[navAt(pl.p)] === home ? gap : gap + range;
@@ -2055,7 +2060,7 @@ function nearestPlayer(p, range, now) {
 
 function preyOf(critter, sense, now) {
   if (critter.owner > 0) return nearestFoe(players.get(critter.owner), critter.p, sense, now);
-  if (critter.prey === 0) return nearestPlayer(critter.p, sense, now);
+  if (critter.prey === 0) return nearestPlayer(critter, sense, now);
   const marked = players.get(critter.prey);
   return marked && !marked.dead && !untouchable(marked, now) ? marked : null;
 }

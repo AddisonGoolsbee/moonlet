@@ -1,9 +1,10 @@
-import { BASE_STATS, EVOLVE_LEVELS, LUCKY, REIGN } from '../shared/world.js';
+import { BASE_STATS, LUCKY, REIGN } from '../shared/world.js';
 
 const KEY = 'moonlet.coach';
 const TIPS_KEY = 'moonlet.tips';
-const WAIT_MS = 5000, CHEER_MS = 1100;
+const WAIT_MS = 5000, CHEER_MS = 1100, ROOKIE_LEVEL = 3;
 const fmt = (n) => n.toLocaleString('en-US');
+const ordinal = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
 
 const HINTS = [
   { id: 'move', need: 2, groups: [{ keys: ['W', 'A', 'S', 'D'], text: 'Move' }], touch: [{ keys: [], text: 'Left stick moves' }] },
@@ -80,6 +81,14 @@ export const coach = {
     return view(shown, s);
   },
 
+  rookie(level) {
+    if (level >= ROOKIE_LEVEL && !learned.has('grown')) {
+      learned.add('grown');
+      write(KEY, learned);
+    }
+    return !learned.has('grown');
+  },
+
   heard(id) {
     if (told.has(id)) return;
     told.add(id);
@@ -87,14 +96,14 @@ export const coach = {
   },
 
   goal(s) {
+    if (s.passed) return { icon: 'star', text: `Passed ${s.passed.name}. Now ${ordinal(s.passed.place)}`, pop: true };
     if (s.ascend) return { icon: 'moonface', text: 'You can become the Moon' };
     if (s.mine) {
       const left = REIGN.stages - s.stage;
       if (s.resting) return { icon: 'crown', text: 'Keep the crown until the Moon wakes' };
       return left > 0 ? { icon: 'crown', text: `Keep the crown: ${left} more ${left === 1 ? 'star' : 'stars'} and you become the Moon` } : null;
     }
-    if (s.tier < EVOLVE_LEVELS.length) return { icon: 'star', text: `${s.tier ? 'Evolve again' : 'Evolve'} at level ${EVOLVE_LEVELS[s.tier]}` };
-    if (s.leader) return { icon: 'crown', text: `Take the crown: ${fmt(s.gap)} to pass ${s.leader}` };
+    if (s.above) return { icon: s.place === 2 ? 'crown' : 'star', text: `Pass ${s.above}: ${fmt(s.gap)} more` };
     return { icon: 'crown', text: 'Score first to take the crown' };
   },
 

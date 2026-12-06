@@ -683,6 +683,12 @@ body:has(.death.is-open) .aim {
   background: var(--berry);
 }
 
+.is-rookie .boss,
+.is-rookie .events,
+.is-rookie .reign {
+  display: none;
+}
+
 .feed {
   display: grid;
   justify-items: end;

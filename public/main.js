@@ -1296,6 +1296,7 @@ const me = {
   score: 0,
 };
 const life = { at: 0, kills: 0, score: 0 };
+const rank = { place: 0, above: 0, passed: null };
 let topScore = 0;
 const timed = new Map();
 const eventOn = (k) => timed.has(k) && serverNow() < timed.get(k).until;
@@ -1356,9 +1357,13 @@ function applyRoster(list) {
       burst(tmpA.copy(a.av.group.position).addScaledVector(a.p, 1.5), a.p, '#ffffff', 24, 7);
     }
   }
-  hud.setLeaderboard(rows.filter((r) => !r.dead).map((r) => ({ id: r.id, name: r.name, score: r.score, hue: r.hue, stars: r.stars || 0 })), me.id);
+  const alive = rows.filter((r) => !r.dead);
+  hud.setLeaderboard(alive.map((r) => ({ id: r.id, name: r.name, score: r.score, hue: r.hue, stars: r.stars || 0 })), me.id);
   topScore = rows.length ? rows[0].score : 0;
   hud.setScore(me.score, topScore);
+  const place = alive.findIndex((r) => r.id === me.id), old = roster.get(rank.above);
+  if (old && place >= 0 && alive.indexOf(old) > place) rank.passed = { name: old.name, place: place + 1, until: performance.now() + 2600 };
+  Object.assign(rank, { place: place + 1, above: place > 0 ? alive[place - 1].id : 0 });
   if (!me.playing) hud.setStatus(fullNote || (list.length === 1 ? '1 explorer on the planet' : `${list.length} explorers on the planet`));
 }
 
@@ -2599,6 +2604,7 @@ function applyMe(m) {
   hud.setStand(m.stand);
   hud.setLevel(m.level, m.xp, m.need, CLASSES[m.cls].name);
   hud.setScore(m.score, topScore);
+  hud.setRookie(coach.rookie(m.level));
   if (m.evo) hud.showEvolve(m.evo.map((id) => ({ id, name: CLASSES[id].name, desc: CLASSES[id].desc })));
   else hud.hideEvolve();
   const counts = countCards(m.cards);
@@ -4255,10 +4261,11 @@ function updateHud(now) {
   const free = me.playing && !me.dead && !me.pilot && !me.offer && !me.evo;
   const lesson = coach.update(now, { active: free, touch: touch.on });
   hud.setCoach(lesson);
-  const top = leaderId !== me.id && roster.get(leaderId), mine = roster.get(me.id);
+  const above = roster.get(rank.above), mine = roster.get(me.id);
+  if (rank.passed && now > rank.passed.until) rank.passed = null;
   hud.setGoal(free ? coach.goal({
-    tier: CLASSES[me.cls].tier, ascend: me.ascend, mine: reign.mine, stage: reign.stage, resting: reign.resting,
-    leader: top && mine ? top.name : null, gap: top && mine ? top.score - mine.score : 0,
+    ascend: me.ascend, mine: reign.mine, stage: reign.stage, resting: reign.resting, passed: rank.passed, place: rank.place,
+    above: above && mine ? above.name : null, gap: above && mine ? above.score - mine.score + 1 : 0,
   }) : null);
   compass.classList.toggle('is-open', me.playing && !me.dead);
 }
