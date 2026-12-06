@@ -314,7 +314,7 @@ function findPoints(what, fits) {
 }
 
 const spawnPoints = findPoints('valid spawn point', (h) => h > 0.4 && h < 2.0);
-const highPoints = findPoints('high ground for golems', (h) => h > GOLEM_SPAWN_FLOOR);
+const highPoints = findPoints('land for golems', (h) => h > 0.4).sort((a, b) => heightAt(b) - heightAt(a)).slice(0, Math.ceil(spawnPoints.length / 4));
 const CRITTER_HOME = { blob: spawnPoints, hopper: spawnPoints, spitter: spawnPoints, golem: highPoints, popper: spawnPoints, charger: spawnPoints };
 const posts = [
   ...lm.sentinels.map((p) => ({ type: 'sentinel', p, wait: CRITTERS.sentinel.respawn, extra: {}, left: 0, critter: null })),
