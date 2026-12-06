@@ -663,9 +663,9 @@ const lavaMaterial = new THREE.ShaderMaterial({
     varying float vHeat;
     varying float vSeed;
     void main() {
-      float glow = vHeat + 0.11 * sin(uTime * (0.5 + vSeed * 1.3) + vSeed * 40.0);
+      float glow = vHeat + 0.06 * sin(uTime * (0.2 + vSeed * 0.4) + vSeed * 40.0);
       vec3 color = glow > 0.8 ? uTones[0] : glow > 0.55 ? uTones[1] : glow > 0.32 ? uTones[2] : glow > 0.16 ? uTones[3] : uTones[4];
-      if (vSeed > 0.94 && vHeat > 0.45 && sin(uTime * 0.22 + vSeed * 90.0) > 0.0) color = uTones[5];
+      if (vSeed > 0.95 && vHeat > 0.45) color = uTones[5];
       gl_FragColor = vec4(color, 1.0);
       #include <fog_fragment>
     }`,
@@ -1752,10 +1752,12 @@ function updateCritters(dt) {
         continue;
       }
     } else if (c.key === 'charger' && c.speed > CHARGER_DASH) {
-      const lead = (Math.min(DASH_LEAD_S, (performance.now() - c.tpAt + rtt / 2) / 1000) * c.speed) / R;
-      c.f.copy(c.tf);
-      tangentize(c.f, c.tp);
-      c.p.copy(c.tp).multiplyScalar(Math.cos(lead)).addScaledVector(c.f, Math.sin(lead)).normalize();
+      // Chase a point running ahead of the last report at the dash's own speed, so the charger glides instead of snapping to each report.
+      const lead = (Math.min(DASH_LEAD_S, (performance.now() - c.tpAt + rtt / 2) / 1000) * CRITTERS.charger.charge.speed) / R;
+      tangentize(tmpB.copy(c.tf), c.tp);
+      tmpA.copy(c.tp).multiplyScalar(Math.cos(lead)).addScaledVector(tmpB, Math.sin(lead));
+      c.p.lerp(tmpA, 1 - Math.exp(-24 * dt)).normalize();
+      tangentize(c.f.lerp(tmpB, 1 - Math.exp(-24 * dt)), c.p);
     } else {
       c.p.lerp(c.tp, k).normalize();
       c.f.lerp(c.tf, k);
@@ -1800,6 +1802,7 @@ function updateCritters(dt) {
     } else if (c.key === 'charger') {
       hop = Math.abs(Math.sin(c.t * 3)) * 0.18;
       sy = 0.92 + Math.abs(Math.sin(c.t * 3)) * 0.12;
+      if (c.speed > CHARGER_DASH) pitch = -0.22;
     } else if (c.key === 'spitter' || c.key === 'turret') {
       sy = 1 + Math.sin(c.t * 2.5) * 0.08 - c.spit * 0.35;
     } else {
@@ -1820,10 +1823,11 @@ function updateCritters(dt) {
         sy *= 0.8;
         hop = 0;
       }
+      if (c.key === 'charger') pitch = 0.4 * warn;
     }
     tmpC.copy(c.p).multiplyScalar(R + ground(c.p) + hop);
-    if (warn > 0 && c.key === 'charger') tmpC.addScaledVector(tmpD.set(Math.random() - 0.5, 0, Math.random() - 0.5), 0.12);
     tmpD.crossVectors(c.p, c.f);
+    if (warn > 0 && c.key === 'charger') tmpC.addScaledVector(tmpD, Math.sin(performance.now() / 18) * 0.07 * warn);
     tmpQ.setFromRotationMatrix(tmpM.makeBasis(tmpD, c.p, c.f));
     if (pitch || turn) tmpQ.multiply(tmpQ2.setFromEuler(tmpE.set(-pitch, turn, 0, 'YXZ')));
     const pop = c.grow < 1 ? 1 + 3.4 * Math.pow(c.grow - 1, 3) + 2.4 * Math.pow(c.grow - 1, 2) : 1;

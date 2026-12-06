@@ -94,8 +94,8 @@ export const NODE_TYPES = {
   mega: { hp: 600, xp: 130, respawn: 120, radius: 1.5, height: 4.0 },
   spire: { hp: 2400, xp: 900, respawn: 180, radius: 1.6, height: 9.0 },
   boom: { hp: 26, xp: 10, respawn: 40, radius: 0.9, height: 1.65, blast: { radius: 5, damage: 110, chain: 150 } },
-  obsidian: { hp: 170, xp: 60, respawn: 90, radius: 1.5, height: 2.4 },
-  core: { hp: 520, xp: 260, respawn: 150, radius: 1.7, height: 3.8 },
+  obsidian: { hp: 150, xp: 90, respawn: 90, radius: 1.5, height: 2.4 },
+  core: { hp: 450, xp: 320, respawn: 150, radius: 1.7, height: 3.8 },
 };
 
 export const CRITTERS = {
@@ -166,9 +166,9 @@ export const slowPace = (slows, now) => Math.max(SLOW_FLOOR, 1 - slowShare(slows
 export const PLACES = {
   crown: { radius: 12, megas: 10, megaRing: [5.5, 10.5], sentinelRing: [9.8, 12.2], crystals: 12 },
   volcano: {
-    radius: 19, rim: 9.5, crater: 7.4, floor: 2.6, lip: 5.2, jag: 1.6, breach: 0.3, dig: 0.55, bank: 0.9, lavaDps: 100, obsidian: [6, 5],
-    lake: { r: 3.1, lobes: [[2, 0.5], [3, 0.35]] }, river: { count: [1, 2], width: [0.8, 1.1], step: 0.9, swing: 0.1, pool: 2.1 },
-    lair: { ring: 5.9, chargers: 3, golems: 1, respawn: 45 }, spit: { every: 3, near: 3.5 },
+    radius: 19.5, rim: 10, crater: 8, floor: 2.6, lip: 5.2, jag: 1.6, breach: 0.3, dig: 0.55, bank: 0.9, lavaDps: 100, obsidian: 11,
+    lake: { r: 3.6, lobes: [[2, 0.7], [3, 0.5]] }, river: { count: [2, 3], width: [1, 1.4], step: 0.9, swing: 0.1, pool: 2.5 },
+    lair: { ring: 6.6, chargers: 3, golems: 1, respawn: 45 }, spit: { every: 3, near: 3.5 },
   },
   springs: { radius: 5.5, heal: 14 },
   hole: { radius: 1.4, mound: 6, cooldown: 4, safe: 1 },
@@ -363,7 +363,7 @@ function lavaField(rand, center) {
   const shore = (turn) => lobes.reduce((reach, [n, size, phase]) => reach + size * Math.sin(n * turn + phase), lake.r);
   const first = rand() * Math.PI * 2, count = Math.round(pick(river.count));
   const rivers = Array.from({ length: count }, (_, i) => {
-    const turn = first + i * (Math.PI + (rand() - 0.5) * 1.2), wave = rand() * Math.PI * 2, width = pick(river.width), end = radius - river.pool - 0.5, path = [];
+    const turn = first + ((i + (rand() - 0.5) * 0.5) / count) * Math.PI * 2, wave = rand() * Math.PI * 2, width = pick(river.width), end = radius - river.pool - 0.5, path = [];
     const bend = (reach) => (reach > rim ? river.swing * Math.sin((reach - rim) * 0.55 + wave) * Math.min(1, (reach - rim) / 3) : 0);
     for (let reach = shore(turn) - 0.5; reach < end - 0.5; reach += river.step) path.push({ p: ringPoint(center, reach, turn + bend(reach)), r: width });
     path.push({ p: ringPoint(center, end, turn + bend(end)), r: river.pool });
@@ -776,17 +776,17 @@ export function makeWorld(seed) {
   const megas = scatter('mega', crown, PLACES.crown.megaRing, PLACES.crown.megas, 4.2, [0.8, 1.25], peak, (p) => sentinels.every((q) => units(p, q) > 3.5));
   scatter('crystal', crown, [3.5, 14], PLACES.crown.crystals, 3, [0.8, 1.3], peak, (p) => [...megas, ...sentinels].every((q) => units(p, q) > 3.4));
   const fire = mulberry32(seed * 211 + 5);
-  const dry = (gap) => (p) => lavaGap(...p) > gap, away = lava.rivers[0].turn + Math.PI * (lava.rivers.length > 1 ? 0.5 : 1);
-  const heart = ringPoint(volcano, V.lair.ring, away);
-  special('core', heart, 1);
-  scatter('obsidian', volcano, [4.6, V.crater - 0.8], V.obsidian[0], 2.6, [0.8, 1.3], fire, (p) => dry(1.2)(p) && units(p, heart) > 3.5);
-  scatter('obsidian', volcano, [V.rim + 2, V.radius - 2.5], V.obsidian[1], 4, [0.9, 1.4], fire, dry(1.6));
-  landmarks.lair = Array.from({ length: V.lair.chargers + V.lair.golems }, (_, i) => {
-    for (let turn = away + ((i + 0.5) / (V.lair.chargers + V.lair.golems)) * Math.PI * 2; ; turn += 0.37) {
+  const dry = (gap) => (p) => lavaGap(...p) > gap, away = lava.rivers[0].turn + Math.PI / lava.rivers.length;
+  const post = (from, fits) => {
+    for (let turn = from; ; turn += 0.37) {
       const p = ringPoint(volcano, V.lair.ring, turn);
-      if (dry(1.5)(p) && units(p, heart) > 3) return p;
+      if (fits(p)) return p;
     }
-  });
+  };
+  const heart = post(away, dry(2));
+  special('core', heart, 1);
+  scatter('obsidian', volcano, [5.2, V.radius - 2.5], V.obsidian, 3, [0.7, 1.5], fire, (p) => dry(1.3)(p) && units(p, heart) > 3.5);
+  landmarks.lair = Array.from({ length: V.lair.chargers + V.lair.golems }, (_, i) => post(away + ((i + 0.5) / (V.lair.chargers + V.lair.golems)) * Math.PI * 2, (p) => dry(1.5)(p) && units(p, heart) > 3));
   landmarks.lake = Array.from({ length: 48 }, (_, i) => ringPoint(volcano, lava.shore((i / 48) * Math.PI * 2), (i / 48) * Math.PI * 2));
   landmarks.rivers = lava.rivers.map((river) => river.path);
   landmarks.springRim = Array.from({ length: 30 }, (_, i) => {
