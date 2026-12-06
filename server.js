@@ -36,7 +36,7 @@ const clock = { ms: 1e6, now: CLI ? () => clock.ms : () => Date.now() };
 const arena = { world: true, wild: false };
 const reign = { id: 0, base: 0, stage: 0, huntIn: 0, barrageIn: 0, podIn: 0, pods: [], woke: false };
 const falling = [];
-const tally = { chosen: {}, kills: {}, deaths: {}, xp: {}, minutes: {} };
+const tally = { chosen: {}, kills: {}, deaths: {}, xp: {}, minutes: {}, causes: {}, harm: {} };
 const bump = (table, key, n = 1) => {
   table[key] = (table[key] || 0) + n;
 };
@@ -98,7 +98,6 @@ const CRITTER_BODY = 0.5;
 const CRITTER_RESPAWN_S = [20, 40];
 const PACK = [3, 4];
 const PACK_SPREAD = 2.5;
-const GOLEM_SPAWN_FLOOR = 2.5;
 const TOUCH_GAP_S = 0.8;
 const JINK_S = 0.3;
 const BURST_GAP_S = 0.15;
@@ -169,6 +168,7 @@ const BOT_CLEARANCE = 0.15;
 const BOT_SHELL_S = 1.2;
 const BOT_ARC_PAST = 0.6;
 const BOT_HOLE_GAP = 3;
+const BOT_SLAM_GAP = 1.5;
 const DUEL_SPREAD = [20, 30];
 const DUEL_LIMIT_S = 90;
 const FFA_BOTS = 10;
@@ -199,6 +199,7 @@ for (const node of nodes) node.lucky = rollLucky(node);
 const NODE_AT = Float64Array.from(nodes.flatMap((n) => n.p));
 const NODE_RATE = Float64Array.from(nodes, (n) => (n.def.blast ? -1 : n.def.xp / n.def.hp));
 const fuses = new Set();
+const slams = new Set();
 const CROWN_KEEPOUT = PLACES.crown.sentinelRing[1] + CRITTERS.sentinel.sense * Math.min(1, R / 54) + 3;
 const LAVA_KEEPOUT = PLACES.volcano.rim;
 
@@ -1065,6 +1066,8 @@ function underdog(source, victim) {
   return gap > 0 ? Math.min(UNDERDOG.max, 1 + UNDERDOG.perLevel * gap) : Math.max(UNDERDOG.min, 1 + (UNDERDOG.perLevel / 2) * gap);
 }
 
+const causeOf = (source) => (players.has(source.id) ? 'a player' : source.name);
+
 function hurtPlayer(pl, damage, source, now, powered) {
   if (pl.dead || untouchable(pl, now)) return 0;
   if (source.stats?.execute && pl.hp < ABILITY.execute.below * pl.maxHp) damage *= 1 + source.stats.execute;
@@ -1078,6 +1081,7 @@ function hurtPlayer(pl, damage, source, now, powered) {
     broadcast({ t: 'stand', id: pl.id });
   }
   pl.hp -= dealt;
+  bump(tally.harm, causeOf(source), dealt / pl.maxHp);
   if (dealt > 0) pl.flow = 0;
   if (source.stats && source !== pl) source.dealt += dealt;
   pl.lastHurt = now;
@@ -1101,6 +1105,7 @@ function kill(victim, source, now) {
     slayer.bot.kos++;
   }
   bump(tally.deaths, victim.cls);
+  bump(tally.causes, causeOf(source));
   if (players.has(source.id)) bump(tally.kills, players.get(source.id).cls);
   if (players.has(source.id) && source.id !== victim.id) players.get(source.id).kos++;
   const marked = timed !== null && timed.k === 'bounty' && timed.target === victim.id;
@@ -1349,7 +1354,7 @@ function respawnNodes(now) {
 
 function addShot(spec) {
   const shot = {
-    lift: 0, h0: 0, split: false, blast: 0, slow: 1, fanned: false, ...spec, id: nextShotId++, p0: spec.p0.map(r5), d: spec.d.map(r5),
+    lift: 0, h0: 0, split: false, blast: 0, slow: 1, fanned: false, bounced: false, ...spec, id: nextShotId++, p0: spec.p0.map(r5), d: spec.d.map(r5),
     damage0: spec.damage, dist: 0, reach: 0, from: [0, 0, 0], to: [0, 0, 0], seen: null, done: false,
   };
   shot.u0 = unit(shot.p0);
@@ -1522,7 +1527,7 @@ function deflect(shot, pl, pos, travelled) {
   const origin = unit(pos), back = tangent(origin, flip(carry(shot.p0, shot.d, travelled / R)));
   const split = pl.stats.prism > 0 && !shot.fanned;
   const spec = {
-    owner: pl.id, p0: origin, sp: shot.sp, slow: shot.slow, rg: shot.rg, r: shot.r, t0: timeAt(shot, travelled), flags: shot.flags, pierce: 0, splash: 0, blast: shot.blast, fanned: shot.fanned || split,
+    owner: pl.id, p0: origin, sp: shot.sp, slow: shot.slow, rg: shot.rg, r: shot.r, t0: timeAt(shot, travelled), flags: shot.flags, pierce: 0, splash: 0, blast: shot.blast, fanned: shot.fanned || split, bounced: true,
     kind: shot.kind === SHOT_KIND.boulder ? SHOT_KIND.boulder : SHOT_KIND.normal, damage: shot.damage0 * (split ? PRISM_DAMAGE : 1),
   };
   const made = (split ? [-PRISM_FAN, 0, PRISM_FAN] : [0]).map((turn) => addShot({ ...spec, d: turn === 0 ? back : rotate(origin, back, turn) }));
@@ -1651,7 +1656,7 @@ function impact(shot, owner, { d, target, kind }, now) {
   const pos = shotPosition(shot.p0, shot.d, d, [0, 0, 0]);
   if (kind === 'node') hurtNode(target, shot.damage, owner, now);
   else if (kind === 'boss') leech(owner, hurtBoss(shot.damage, owner, now));
-  else if (kind === 'player' && shielded(target, now)) {
+  else if (kind === 'player' && shielded(target, now) && !shot.bounced) {
     deflect(shot, target, pos, d);
     return true;
   } else {
@@ -2007,6 +2012,7 @@ function populateCritters() {
 function removeCritter(critter, by) {
   critter.hp = 0;
   critters.delete(critter.id);
+  slams.delete(critter);
   broadcast({ t: 'cx', id: critter.id, by });
   if (critter.post) {
     critter.post.critter = null;
@@ -2263,6 +2269,7 @@ function smash(critter, prey, now) {
     }
     if (now < move.until) return true;
     critter.smash = null;
+    slams.delete(critter);
     critter.slamAt = now + cfg.every * 1000;
     quake(critter, now);
     return true;
@@ -2273,6 +2280,7 @@ function smash(critter, prey, now) {
   if (gap <= cfg.reach + radiusOf(prey)) {
     critter.f = line;
     critter.smash = { until: now + cfg.wind * 1000 };
+    slams.add(critter);
     broadcast({ t: 'warn', id: critter.id, ms: cfg.wind * 1000 });
     return true;
   }
@@ -2285,6 +2293,7 @@ function smash(critter, prey, now) {
   critter.f = dir;
   critter.leapAt = now + leap.every * 1000;
   critter.smash = { from: critter.p, to, dir, angle: dist(critter.p, to) / R, at, until: at + leap.seconds * 1000, up: false };
+  slams.add(critter);
   broadcast({ t: 'warn', id: critter.id, ms: leap.wind * 1000 });
   return true;
 }
@@ -3111,11 +3120,15 @@ const botStride = (bot, now) => runSpeed(bot, now) * firingPace(bot, now);
 
 // The bot's body: what it can sense and how an order turns into movement, jumps and shots. Every choice comes from its brain.
 
+const slamAt = (critter) => critter.smash.to ?? critter.p;
+const slamReach = (critter) => critter.def.slam.radius + BOT_SLAM_GAP;
+
 function hazardAt(p) {
   if (world.lavaGap(p[0], p[1], p[2]) < LAVA_MARGIN) return lm.volcano;
   if (timedIs('blackhole') && dist(p, timed.p) < EVENTS.blackhole.core + BOT_HOLE_GAP) return timed.p;
   for (const zone of zones.values()) if (dist(p, zone.p) < zone.r + 0.5) return zone.p;
   for (const rock of falling) if (dist(p, rock.p) < rock.r + 0.5) return rock.p;
+  for (const critter of slams) if (dist(p, slamAt(critter)) < slamReach(critter)) return slamAt(critter);
   return null;
 }
 
@@ -3133,6 +3146,7 @@ function nearestPeril(p) {
   };
   for (const zone of zones.values()) weigh(zone.p, zone.r);
   for (const rock of falling) weigh(rock.p, rock.r);
+  for (const critter of slams) weigh(slamAt(critter), slamReach(critter));
   return best && [bestGap, best];
 }
 
@@ -3601,6 +3615,21 @@ function mindOrder(bot, now) {
   order.dive = m[HEAD.dive] === 1;
 }
 
+// Inside a golem's slam circle the body runs straight out, and jumps over the quake when it cannot get out in time.
+function botBrace(bot, now) {
+  if (bot.piloting) return;
+  for (const critter of slams) {
+    if (critter.owner === bot.id) continue;
+    const at = slamAt(critter), out = critter.def.slam.radius + bot.radius - dist(bot.p, at), toward = tangent(bot.p, at);
+    if (out + BOT_SLAM_GAP <= 0 || !toward) continue;
+    const tau = (critter.smash.until - now) / 1000;
+    order.heading = [-toward[0], -toward[1], -toward[2]];
+    order.allowed = anywhere;
+    if (out > botStride(bot, now) * tau && botCanJump(bot, now) && tau <= bot.stats.jump / JUMP_GRAVITY && botClears(bot, { tau, alt: JUMP_DODGE, r: 0 })) order.jump = true;
+    return;
+  }
+}
+
 function botTick(bot, now, dt) {
   const s = bot.bot;
   if (timedIs('blackhole') && !bot.piloting) bot.p = pushOutOfNodes(holePull(bot.p, botStride(bot, now), dt), BOT_BODY);
@@ -3615,6 +3644,7 @@ function botTick(bot, now, dt) {
     botThink(bot, now);
   }
   mindOrder(bot, now);
+  botBrace(bot, now);
   botBody(bot, now, dt);
 }
 
@@ -3774,6 +3804,7 @@ function resetArena() {
   players.clear();
   shots.clear();
   critters.clear();
+  slams.clear();
   zones.clear();
   fuses.clear();
   critterQueue.length = 0;
@@ -3941,7 +3972,7 @@ function runGap() {
 
 function runFfa() {
   const minutes = count('ffa'), runs = count('runs');
-  const total = { chosen: {}, kills: {}, deaths: {}, xp: {}, minutes: {} }, ended = {}, led = {};
+  const total = { chosen: {}, kills: {}, deaths: {}, xp: {}, minutes: {}, causes: {}, harm: {} }, ended = {}, led = {};
   for (let run = 0; run < runs; run++) {
     resetArena();
     populateCritters();
@@ -3976,6 +4007,10 @@ function runFfa() {
       mean(row.to10), mean(row.to20), percent((led[cls] || 0) / runs),
     ].map((text) => pad(text, 9)).join(''));
   }
+  const tens = Object.values(total.minutes).reduce((sum, n) => sum + n, 0) / 10, rate = (n) => (n / tens).toFixed(2);
+  const causes = Object.entries(total.causes).sort((a, b) => b[1] - a[1]), harm = Object.entries(total.harm).sort((a, b) => b[1] - a[1]);
+  console.log(`deaths per 10 bot minutes: ${rate(causes.reduce((sum, [, n]) => sum + n, 0))}, by cause: ${causes.map(([cause, n]) => `${cause} ${rate(n)} (${n})`).join(', ')}`);
+  console.log(`health bars lost per 10 bot minutes: ${harm.map(([cause, n]) => `${cause} ${rate(n)}`).join(', ')}`);
 }
 
 const SPOT_NEAR = [8, 15];
@@ -4058,10 +4093,19 @@ const GYM = {
   duelGaps: [0, 0, 0, 0, -3, 3, -6, 6],
   duelFoes: ['base', 'learn', 'learn', 'past'],
   evalLevels: [6, 14, 24],
+  focusShare: 0.5,
 };
 const gym = { kind: null, endAt: 0, pair: null, gamma: 0.995, brains: null };
 const randomSkill = () => ({ aim: 2 + Math.random() * 7, dodge: 0.1 + Math.random() * 0.8, react: BOT_THINK_S + Math.random() * 0.2 });
 const classesAt = (level) => CLASS_KEYS.filter((id) => CLASSES[id].tier === EVOLVE_LEVELS.filter((gate) => level >= gate).length);
+const FOCUS = (option('focus') ?? '').split(',').filter(Boolean);
+for (const id of FOCUS) if (!Object.hasOwn(CLASSES, id)) throw new Error(`unknown class ${id}`);
+const FOCUS_LEVELS = GYM.duelLevels.filter((level) => classesAt(level).some((id) => FOCUS.includes(id)));
+const gymFocused = () => FOCUS.length > 0 && Math.random() < GYM.focusShare;
+const gymClass = (level, focused) => {
+  const all = classesAt(level), mine = focused ? all.filter((id) => FOCUS.includes(id)) : [];
+  return pickOne(mine.length ? mine : all);
+};
 
 function gymTruncate() {
   for (const bot of players.values()) {
@@ -4083,7 +4127,7 @@ function gymFfa() {
   for (const role of shuffled(GYM.ffaRoles)) {
     const bot = addBot(clock.ms, gym.brains[role], randomSkill()), level = pickOne(GYM.headStarts);
     if (level === 1) continue;
-    outfit(bot, pickOne(classesAt(level)), level);
+    outfit(bot, gymClass(level, role === 'learn' && gymFocused()), level);
     bot.score = xpTotal(level);
   }
   gym.endAt = clock.ms + GYM.ffaSeconds * 1000;
@@ -4092,9 +4136,9 @@ function gymFfa() {
 function gymDuel() {
   arena.world = false;
   resetArena();
-  const level = pickOne(GYM.duelLevels), other = Math.max(1, Math.min(LEVEL_CAP, level + pickOne(GYM.duelGaps)));
+  const focused = gymFocused(), level = pickOne(focused ? FOCUS_LEVELS : GYM.duelLevels), other = Math.max(1, Math.min(LEVEL_CAP, level + pickOne(GYM.duelGaps)));
   const [here, there] = duelSpots();
-  const a = duelist({ cls: pickOne(classesAt(level)), level, brain: gym.brains.learn, skill: randomSkill() }, here);
+  const a = duelist({ cls: gymClass(level, focused), level, brain: gym.brains.learn, skill: randomSkill() }, here);
   const b = duelist({ cls: pickOne(classesAt(other)), level: other, brain: gym.brains[pickOne(GYM.duelFoes)], skill: randomSkill() }, there);
   gym.pair = [a, b];
   gym.endAt = clock.ms + DUEL_LIMIT_S * 1000;
@@ -4172,10 +4216,11 @@ function gymEval({ brains, kind, games, minutes, sides = [0, 1], sharps = [1, 1]
   const brain = (at, sharp) => ({ net: nets[at], record: false, sharp });
   gym.kind = null;
   if (kind === 'duel') {
-    const rows = GYM.evalLevels.map((level) => ({ level, wins: 0, losses: 0, draws: 0, seconds: 0 })), classes = {};
+    const levels = FOCUS.length ? GYM.evalLevels.filter((level) => classesAt(level).some((id) => FOCUS.includes(id))) : GYM.evalLevels;
+    const rows = levels.map((level) => ({ level, wins: 0, losses: 0, draws: 0, seconds: 0 })), classes = {};
     arena.world = false;
     for (let game = 0; game < games; game++) {
-      const row = rows[game % rows.length], cls = pickOne(classesAt(row.level)), swap = game % 2;
+      const row = rows[game % rows.length], cls = gymClass(row.level, FOCUS.length > 0), swap = game % 2;
       const spec = (k) => ({ cls, level: row.level, brain: brain(sides[k], sharps[k]), skill: skills[k] });
       const { winner, seconds } = playDuel(spec(swap), spec(1 - swap)), tally = (classes[cls] ??= { wins: 0, losses: 0, draws: 0 });
       const key = winner === null ? 'draws' : winner === swap ? 'wins' : 'losses';
@@ -4202,6 +4247,7 @@ function gymEval({ brains, kind, games, minutes, sides = [0, 1], sharps = [1, 1]
 
 function runWorker() {
   const kind = option('kind');
+  if (option('golems')) CRITTERS.golem.count = Number(option('golems'));
   process.on('message', (msg) => {
     if (msg.t === 'rollout') process.send(gymRollout(msg, kind));
     else if (msg.t === 'grad') process.send(gymGrad(msg));
