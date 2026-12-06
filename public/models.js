@@ -1059,6 +1059,7 @@ const DOWN = new THREE.Vector3(0, -1, 0);
 const TAG_WIDTH = 512;
 const TAG_HEIGHT = 192;
 const TAG_SIZE = 3;
+const TAG_CLEAR = 0.98;
 const { lerp, smoothstep, clamp } = THREE.MathUtils;
 
 const reach = new THREE.Vector3();
@@ -1682,7 +1683,8 @@ export class Avatar {
     this.shadow.scale.setScalar(1 / (1 + 0.12 * drop));
     const zoom = this.tagZoom / level;
     this.tag.scale.set(TAG_SIZE * zoom, ((TAG_SIZE * TAG_HEIGHT) / TAG_WIDTH) * zoom, 1);
-    this.tag.position.y = 1.75 + spec.lift + (0.075 + (TAG_SIZE * TAG_HEIGHT) / TAG_WIDTH / 2) * zoom;
+    this.tag.position.y = HIP + BELLY + spec.lift;
+    this.tag.center.y = -((TAG_CLEAR / zoom + 0.075) * TAG_WIDTH) / (TAG_SIZE * TAG_HEIGHT);
 
     if (this.bubble.visible) this.bubble.scale.setScalar(1 + Math.sin(t * 3) * 0.03);
     if (this.dome.visible) {
