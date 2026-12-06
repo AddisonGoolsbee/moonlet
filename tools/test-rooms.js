@@ -160,10 +160,10 @@ function connect(room, at = base) {
   check('malformed codes are 404', (await api('/api/rooms/..%2F..')).status === 404);
 }
 
-const { status, body: clamped } = await createRoom({ bots: 99, size: 0.33, water: 71, xp: 1.1, critters: -5, events: 'lots', eventList: ['fog', 'meteor', 'nope'] });
+const { status, body: clamped } = await createRoom({ bots: 99, difficulty: 9, size: 0.33, water: 71, xp: 1.1, critters: -5, events: 'lots', eventList: ['fog', 'meteor', 'nope'] });
 check('room created', status === 201, JSON.stringify(clamped));
 const s = clamped.settings;
-check('settings are clamped and snapped', s.bots === 20 && s.size === 0.5 && s.water === 70 && s.xp === 1 && s.critters === 0 && s.events === ROOM_SETTINGS.events.value,
+check('settings are clamped and snapped', s.bots === 20 && s.difficulty === ROOM_SETTINGS.difficulty.max && s.size === 0.5 && s.water === 70 && s.xp === 1 && s.critters === 0 && s.events === ROOM_SETTINGS.events.value,
   JSON.stringify(s));
 check('event list keeps only real events', JSON.stringify(s.eventList) === '["meteor","fog"]', JSON.stringify(s.eventList));
 check('room is listed', (await api(`/api/rooms/${clamped.code}`)).status === 200);

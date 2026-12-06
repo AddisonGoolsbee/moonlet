@@ -33,7 +33,7 @@ A tier is a brain file plus handicaps (`BOT_TIERS` in `server.js`): aim error in
 | ace | `brains/ace.json` | 3.5° | 70% | 200 ms | 1 | 87% | 17,827 | 8.5 | 1.9 |
 | the old script, for reference | | 8° | 30% | | | 50% | 5,015 | 2.8 | 7.1 |
 
-Measured on 2026-12-03 in 142 lobbies of 10 minutes seated with the default mix plus one old scripted bot, and about 1,700 mirror duels per tier (same class and level on each side) against the old scripted bot at its live settings. The regular tier is the closest match to the bots the game had before.
+Measured on 2026-12-03 in 142 lobbies of 10 minutes seated with the default mix of the time (4 rookies, 3 regulars, 1 veteran, 1 ace) plus one old scripted bot, and about 1,700 mirror duels per tier (same class and level on each side) against the old scripted bot at its live settings. The regular tier is the closest match to the bots the game had before.
 
 The brains were trained before the balance round that replaced Ghost and Bulwark with Skywire and Stasis. Re-measured on that game on 2026-12-03 (44 lobbies of 10 minutes, 440 mirror duels per tier against the regular tier), the order holds: rookie wins 31% of duels against regular, veteran 78%, ace 91%, and lobby scores are 2,670, 6,023, 13,135 and 18,359. With equal handicaps the ace wins 88% of duels against the basic brain, and no class falls below 70%.
 
@@ -41,7 +41,7 @@ The brains were trained before the balance round that replaced Ghost and Bulwark
 - `veteran` is an early self-play snapshot.
 - `ace` is the self-play brain after 600 more iterations (259 million decisions) with the fight and fairness rewards.
 
-The lobby is filled from `BOT_MIX`, a comma separated list of tier names (default `rookie,regular,veteran,ace,rookie,regular,rookie,regular,rookie`): the nine bot seats hold 4 rookies, 3 regulars, 1 veteran and 1 ace. Bots always hold the first seats of the list, so as people join and bots leave the shares hold, and any lobby with four or more bots has one of each tier. Within a tier the lowest scorer leaves first. A shorter list repeats. `BOT_BRAINS` points at a different brains folder.
+The public lobby is filled from `BOT_MIX`, a comma separated list of tier names (default `rookie,regular,veteran,regular`): the nine bot seats hold 3 rookies, 4 regulars and 2 veterans, and no ace. Bots always hold the first seats of the list, so as people join and bots leave the shares hold, and any lobby with three or more bots has one of each tier. Within a tier the lowest scorer leaves first. A shorter list repeats. Private games ignore `BOT_MIX` and take the mix from their Bot difficulty slider (`BOT_DIFFICULTY` in `shared/rooms.js`): Easiest is all rookies, Easy leans to rookies, Normal is the public default, Hard leans to veterans, and only Hardest seats aces. `BOT_BRAINS` points at a different brains folder.
 
 ## Simulators
 

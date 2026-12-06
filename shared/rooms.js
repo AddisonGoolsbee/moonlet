@@ -2,8 +2,17 @@ import { EVENTS } from './world.js';
 
 export const ROOM_CODE = /^[A-HJ-NP-Z2-9]{5}$/;
 
+export const BOT_DIFFICULTY = [
+  { name: 'Easiest', mix: 'rookie' },
+  { name: 'Easy', mix: 'rookie,regular,rookie,veteran,rookie,regular' },
+  { name: 'Normal', mix: 'rookie,regular,veteran,regular' },
+  { name: 'Hard', mix: 'veteran,regular,veteran,rookie,veteran,regular' },
+  { name: 'Hardest', mix: 'ace,veteran,regular,veteran,ace,veteran' },
+];
+
 export const ROOM_SETTINGS = {
   bots: { label: 'Bots', min: 0, max: 20, step: 1, value: 6, show: (v) => `${v}` },
+  difficulty: { label: 'Bot difficulty', min: 0, max: BOT_DIFFICULTY.length - 1, step: 1, value: 2, show: (v) => BOT_DIFFICULTY[v].name },
   players: { label: 'Player limit', min: 2, max: 16, step: 1, value: 8, show: (v) => `${v}` },
   size: { label: 'World size', min: 0.5, max: 1.5, step: 0.1, value: 1, show: (v) => `${Math.round(v * 100)}%` },
   water: { label: 'Water', min: 0, max: 70, step: 5, value: 30, show: (v) => `${v}%` },
