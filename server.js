@@ -814,7 +814,7 @@ function snapshot(now) {
   for (const pl of players.values()) {
     const flags = encodeFlags(PLAYER_FLAG, {
       dead: pl.dead, protected: isProtected(pl, now), diving: isDiving(pl, now), pilot: pl.piloting, healing: regenerating(pl, now),
-      shield: shielded(pl, now), chilled: slowPace(pl.slows, now) < 1, stasis: now < pl.stasisUntil, surging: pl.flow >= 1, gliding: pl.air?.k === 0,
+      shield: shielded(pl, now), chilled: slowPace(pl.slows, now) < 1, stasis: now < pl.stasisUntil, surging: pl.flow >= 1, gliding: pl.air?.k === 0, burning: pl.burn,
     });
     p.push([pl.id, r4(pl.p[0]), r4(pl.p[1]), r4(pl.p[2]), r4(pl.f[0]), r4(pl.f[1]), r4(pl.f[2]), r4(pl.y), pl.mv, Math.ceil(pl.hp), flags]);
   }

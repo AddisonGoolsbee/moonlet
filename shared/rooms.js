@@ -9,7 +9,7 @@ export const ROOM_SETTINGS = {
   water: { label: 'Water', min: 0, max: 70, step: 5, value: 30, show: (v) => `${v}%` },
   resources: { label: 'Resources', min: 0.25, max: 2, step: 0.25, value: 1, show: (v) => `${v}x` },
   critters: { label: 'Critters', min: 0, max: 3, step: 0.25, value: 1, show: (v) => (v ? `${v}x` : 'None') },
-  xp: { label: 'Experience', min: 0.5, max: 5, step: 0.25, value: 1, show: (v) => `${v}x` },
+  xp: { label: 'Points', min: 0.5, max: 5, step: 0.25, value: 1, show: (v) => `${v}x` },
   events: { label: 'Event frequency', min: 0, max: 4, step: 0.25, value: 1, show: (v) => (v ? `${v}x` : 'Off') },
   day: { label: 'Day length', min: 2, max: 20, step: 1, value: 6, show: (v) => `${v} min` },
 };

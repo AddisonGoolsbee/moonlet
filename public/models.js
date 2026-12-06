@@ -1047,7 +1047,6 @@ export class Avatar {
     this.geared = new Set();
     this.flames = [];
     this.name = name;
-    this.hp = 1;
     this.faded = false;
     this.time = 0;
     this.phase = 0;
@@ -1206,8 +1205,6 @@ export class Avatar {
 
   drawTag() {
     const ctx = this.tagContext;
-    const width = 220;
-    const x = (TAG_WIDTH - width) / 2;
     ctx.clearRect(0, 0, TAG_WIDTH, TAG_HEIGHT);
     ctx.font = '800 56px ui-rounded, "Arial Rounded MT Bold", "Trebuchet MS", sans-serif';
     ctx.textAlign = 'center';
@@ -1215,22 +1212,14 @@ export class Avatar {
     ctx.lineJoin = 'round';
     ctx.lineWidth = 12;
     ctx.strokeStyle = '#1b2233';
-    ctx.strokeText(this.name, TAG_WIDTH / 2, 114, TAG_WIDTH - 32);
+    ctx.strokeText(this.name, TAG_WIDTH / 2, 150, TAG_WIDTH - 32);
     ctx.fillStyle = '#ffffff';
-    ctx.fillText(this.name, TAG_WIDTH / 2, 114, TAG_WIDTH - 32);
-    ctx.fillStyle = '#1b2233';
-    ctx.beginPath();
-    ctx.roundRect(x - 5, 153, width + 10, 30, 15);
-    ctx.fill();
-    ctx.fillStyle = this.hp > 0.5 ? '#5fe36a' : this.hp > 0.25 ? '#ffc93c' : '#ff5a5a';
-    ctx.beginPath();
-    ctx.roundRect(x, 158, width * this.hp, 20, 10);
-    ctx.fill();
+    ctx.fillText(this.name, TAG_WIDTH / 2, 150, TAG_WIDTH - 32);
     ctx.lineWidth = 8;
     for (let i = 0; i < this.stars; i++) {
       const offset = i - (this.stars - 1) / 2;
       const cx = TAG_WIDTH / 2 + offset * 54;
-      const cy = 30 + offset * offset * 4;
+      const cy = 66 + offset * offset * 4;
       ctx.beginPath();
       for (let point = 0; point < 10; point++) {
         const radius = point % 2 ? 10 : 23;
@@ -1340,12 +1329,6 @@ export class Avatar {
   setName(name) {
     if (name === this.name) return;
     this.name = name;
-    this.drawTag();
-  }
-
-  setHp(frac) {
-    if (frac === this.hp) return;
-    this.hp = frac;
     this.drawTag();
   }
 

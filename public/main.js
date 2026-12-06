@@ -1266,7 +1266,7 @@ const me = {
   abilityAt: 0,
   dashUntil: 0,
   warpAt: 0,
-  auto: localStorage.getItem(AUTO_KEY) !== 'off',
+  auto: localStorage.getItem(AUTO_KEY) === 'on',
   healing: false,
   ascend: false,
   charge: 0,
@@ -1293,7 +1293,10 @@ const me = {
   diveAt: 0,
   pilot: false,
   toldSwim: false,
+  score: 0,
 };
+const life = { at: 0, kills: 0, score: 0 };
+let topScore = 0;
 const timed = new Map();
 const eventOn = (k) => timed.has(k) && serverNow() < timed.get(k).until;
 let sea = 0;
@@ -1353,7 +1356,9 @@ function applyRoster(list) {
       burst(tmpA.copy(a.av.group.position).addScaledVector(a.p, 1.5), a.p, '#ffffff', 24, 7);
     }
   }
-  hud.setLeaderboard(rows.filter((r) => !r.dead).map((r) => ({ id: r.id, name: r.name, level: r.level, score: r.score, cls: CLASSES[r.cls].name, stars: r.stars || 0 })), me.id);
+  hud.setLeaderboard(rows.filter((r) => !r.dead).map((r) => ({ id: r.id, name: r.name, score: r.score, hue: r.hue, stars: r.stars || 0 })), me.id);
+  topScore = rows.length ? rows[0].score : 0;
+  hud.setScore(me.score, topScore);
   if (!me.playing) hud.setStatus(fullNote || (list.length === 1 ? '1 explorer on the planet' : `${list.length} explorers on the planet`));
 }
 
@@ -1376,6 +1381,7 @@ function applySnapshot(m) {
     a.av.setChill(flags.chilled && !dead);
     const surging = flags.surging && !dead;
     a.gliding = flags.gliding && !dead;
+    a.burning = flags.burning && !dead;
     if (surging && !a.surging && id !== me.id) surgeBurst(a);
     a.surging = surging;
     if (shield !== a.shield) {
@@ -1389,10 +1395,7 @@ function applySnapshot(m) {
       if (stasis) play('stasis', nearness(a.p));
     }
     if (id === me.id) me.pilot = a.pilot;
-    if (hp !== a.hp) {
-      a.hp = hp;
-      if (info) a.av.setHp(clamp(hp / info.maxHp, 0, 1));
-    }
+    a.hp = hp;
     if (prot !== a.prot) {
       a.prot = prot;
       if (!prot) a.av.setFaded(false);
@@ -2140,15 +2143,15 @@ for (const mesh of [barBack, barFill]) {
 barFill.renderOrder = 7;
 barFill.setColorAt(0, tmpColor.set('#ffffff'));
 const hurtNodes = new Set();
-const camRight = new THREE.Vector3();
+const camRight = new THREE.Vector3(), camDown = new THREE.Vector3(), barDir = new THREE.Vector3();
 let barCount = 0;
 
-function drawBar(dir, altitude, frac, width, color) {
+function drawBar(dir, altitude, frac, width, color, thick = 1) {
   if (barCount >= BAR_MAX || eye.distanceTo(dir) * R > 48) return;
   tmpC.copy(dir).multiplyScalar(altitude);
-  barBack.setMatrixAt(barCount, tmpM.compose(tmpC, camera.quaternion, tmpS.set(width + 0.1, 0.24, 1)));
+  barBack.setMatrixAt(barCount, tmpM.compose(tmpC, camera.quaternion, tmpS.set(width + 0.1 * thick, 0.24 * thick, 1)));
   tmpC.addScaledVector(camRight, -(1 - frac) * width * 0.5).addScaledVector(dir, 0.001);
-  barFill.setMatrixAt(barCount, tmpM.compose(tmpC, camera.quaternion, tmpS.set(Math.max(0.02, width * frac), 0.14, 1)));
+  barFill.setMatrixAt(barCount, tmpM.compose(tmpC, camera.quaternion, tmpS.set(Math.max(0.02, width * frac), 0.14 * thick, 1)));
   barFill.setColorAt(barCount, tmpColor.set(color));
   barCount++;
 }
@@ -2171,6 +2174,14 @@ function updateBars() {
       continue;
     }
     if (now < v.mineUntil || eye.distanceTo(v.dir) * R < 30) drawBar(v.dir, R + v.node.h + v.type.height * v.scale + 0.6, (v.hp + mended) / v.type.hp, 1.1, '#ffd84a');
+  }
+  camDown.set(0, -1, 0).applyQuaternion(camera.quaternion);
+  for (const a of avatars.values()) {
+    const info = roster.get(a.id);
+    if (!info || a.id === me.id || a.dead || a.pilot || a.under || a.hp >= info.maxHp) continue;
+    barDir.copy(a.p).addScaledVector(tangentize(tmpD.copy(camDown), a.p), (0.9 * a.size) / R).normalize();
+    const frac = clamp(a.hp / info.maxHp, 0, 1);
+    drawBar(barDir, R + Math.max(a.base, ground(barDir)) + 0.3, frac, 1.5 * a.size, frac > 0.6 ? '#7fe283' : frac > 0.3 ? '#ffcf3f' : '#ff4d6d', 1.5);
   }
   barBack.count = barFill.count = barCount;
   barBack.instanceMatrix.needsUpdate = barFill.instanceMatrix.needsUpdate = true;
@@ -2578,11 +2589,12 @@ const perksOf = (counts) => [...counts].map(([id, count]) => ({ id, name: CARD_B
 function applyMe(m) {
   if (m.evo && !me.evo) play('evolveOffer');
   else if (m.offer && !me.offer) play('cardOffer', 0.7);
-  Object.assign(me, { level: m.level, hp: m.hp, maxHp: m.maxHp, stats: m.stats, offer: m.offer, evo: m.evo, cls: m.cls, ascend: Boolean(m.ascend) });
+  Object.assign(me, { level: m.level, hp: m.hp, maxHp: m.maxHp, stats: m.stats, offer: m.offer, evo: m.evo, cls: m.cls, ascend: Boolean(m.ascend), score: m.score });
+  life.score = Math.max(life.score, m.score);
   hud.setHealth(m.hp, m.maxHp);
   hud.setStand(m.stand);
-  hud.setXp(m.level, m.xp, m.need);
-  hud.setClass(CLASSES[m.cls].name);
+  hud.setLevel(m.level, m.xp, m.need, CLASSES[m.cls].name);
+  hud.setScore(m.score, topScore);
   if (m.evo) hud.showEvolve(m.evo.map((id) => ({ id, name: CLASSES[id].name, desc: CLASSES[id].desc })));
   else hud.hideEvolve();
   const counts = countCards(m.cards);
@@ -2661,10 +2673,11 @@ const handlers = {
     me.c.copy(me.f);
     me.playing = true;
     me.dead = false;
+    Object.assign(life, { at: performance.now(), kills: 0, score: 0 });
     hud.hideStart();
     hud.setPlaying(true);
     play('joinGame');
-    coach.begin(performance.now());
+    coach.begin();
     capturePointer();
     const info = roster.get(me.id);
     if (info && !avatars.has(me.id)) addAvatar(info);
@@ -2758,11 +2771,11 @@ const handlers = {
     }
   },
   xp(m) {
-    coach.did('shoot');
     const mine = avatars.get(me.id);
     if (!mine) return;
     const [x, y] = screenPoint(tmpA.copy(mine.av.group.position).addScaledVector(me.p, 3));
     if (m.k === 'kill') {
+      life.kills++;
       hud.floater(`+${m.n}`, x, y - 30, 'crit');
       hud.knockout(m.name ? `Knocked out ${m.name}` : 'Knockout', m.n);
       play('levelUp', 0.8);
@@ -2773,7 +2786,7 @@ const handlers = {
       sfx.xp();
       return;
     }
-    hud.floater(`+${m.n} xp`, x + (Math.random() - 0.5) * 60, y, 'xp');
+    hud.floater(`+${m.n}`, x + (Math.random() - 0.5) * 60, y, 'xp');
     if (m.k !== 'node' && m.k !== 'critter') sfx.xp();
   },
   dead(m) {
@@ -2797,8 +2810,11 @@ const handlers = {
       hud.setTag(null);
       document.exitPointerLock();
       const killer = m.cards && roster.get(m.by);
-      hud.showDeath(m.byName, RESPAWN_MS / 1000, Math.min(me.level, Math.max(1, Math.floor(me.level * DEATH_LEVEL_KEEP) + me.stats.keep)), coach.tip(), killer && {
-        cls: CLASSES[killer.cls].name, level: killer.level, cards: perksOf(countCards(m.cards)).sort((a, b) => b.rarity - a.rarity),
+      hud.showDeath({
+        byName: m.byName, seconds: RESPAWN_MS / 1000, tip: coach.tip({ touch: touch.on, auto: me.auto }),
+        back: Math.min(me.level, Math.max(1, Math.floor(me.level * DEATH_LEVEL_KEEP) + me.stats.keep)),
+        score: life.score, level: me.level, cls: CLASSES[me.cls].name, alive: Math.round((performance.now() - life.at) / 1000), kills: life.kills,
+        killer: killer && { cls: CLASSES[killer.cls].name, level: killer.level, cards: perksOf(countCards(m.cards)).sort((x, y) => y.rarity - x.rarity) },
       });
       startKillcam(m.by, m.byName);
     }
@@ -2811,10 +2827,11 @@ const handlers = {
       tangentize(me.f, me.p);
       tangentize(me.c, me.p);
       me.dead = false;
+      Object.assign(life, { at: performance.now(), kills: 0, score: me.score });
       takeOff(0, GRAVITY, performance.now(), 7);
       hud.hideDeath();
       play('respawn');
-      coach.begin(performance.now());
+      coach.begin();
       const mine = avatars.get(me.id);
       if (mine) Object.assign(mine, { dieAt: 0, dropping: true });
       capturePointer();
@@ -3108,7 +3125,7 @@ const handlers = {
       banner(`${m.name} survived`, 'The giant shrinks back down, a lot richer', 'reign');
     } else if (m.k === 'eclipse') {
       setTimed('eclipse', '', until);
-      banner('Eclipse', 'Critters enraged, xp doubled', 'eclipse');
+      banner('Eclipse', 'Critters enraged, points doubled', 'eclipse');
       play('eclipseStart');
     } else if (m.k === 'bounty' && m.id) {
       setTimed('bounty', m.name, until);
@@ -3118,7 +3135,7 @@ const handlers = {
     } else if (m.k === 'hill') {
       setTimed('hill', '', until);
       startHill(m.p);
-      banner('King of the hill', 'Stand in the ring for xp', 'hill');
+      banner('King of the hill', 'Stand in the ring for points', 'hill');
       play('goldenChime');
     } else if (m.k === 'flood') {
       setTimed('flood', '', until);
@@ -3126,7 +3143,7 @@ const handlers = {
       play('swarmStart');
     } else if (m.k === 'rush') {
       setTimed('rush', '', until);
-      banner('Gold rush', `Trees and rocks give ${LUCKY.xp} times the xp`, 'rush');
+      banner('Gold rush', `Trees and rocks pay ${LUCKY.xp} times as much`, 'rush');
       play('goldenChime');
     } else if (m.k === 'erupt') {
       setTimed('erupt', '', until);
@@ -3291,7 +3308,9 @@ function press(code, repeat) {
   if (!e.repeat && e.code === 'KeyE') {
     me.auto = !me.auto;
     localStorage.setItem(AUTO_KEY, me.auto ? 'on' : 'off');
-    hud.toast(me.auto ? 'Auto fire on' : 'Auto fire off. Hold click to shoot');
+    hud.toast(me.auto ? 'Auto fire on' : 'Auto fire off');
+    coach.did('shoot');
+    coach.heard('auto');
   }
   keys.add(e.code);
 }
@@ -3805,7 +3824,7 @@ function updateMe(dt, now) {
         burst(tmpA.copy(mine.av.group.position).addScaledVector(me.p, 0.6), me.p, '#6dff9a', 5, 2.4, 0.8);
       }
     }
-    hud.setTag(moonPilot() ? `You are the Moon: click to bombard, Shift calls a meteor storm, survive for ${ASCEND.surviveStars} stars` : me.pilot ? 'Piloting: fire calls strikes, Shift drops a ring of them' : avatars.get(me.id)?.prot ? 'Spawn shield' : soaking ? 'Hot springs: healing, no shooting' : me.diving ? 'Diving: nothing can hit you' : me.swimming ? 'Swimming: no shooting' : eventOn('gravity') ? 'Low gravity' : me.heat >= 1 ? 'Spun up: top fire rate, slow walk' : me.heat > 0 ? 'Spinning up' : me.auto ? null : 'Auto fire off');
+    hud.setTag(moonPilot() ? `You are the Moon: click to bombard, Shift calls a meteor storm, survive for ${ASCEND.surviveStars} stars` : me.pilot ? 'Piloting: fire calls strikes, Shift drops a ring of them' : avatars.get(me.id)?.prot ? 'Spawn shield' : soaking ? 'Hot springs: healing, no shooting' : me.diving ? 'Diving: nothing can hit you' : me.swimming ? 'Swimming: no shooting' : eventOn('gravity') ? 'Low gravity' : me.heat >= 1 ? 'Spun up: top fire rate, slow walk' : me.heat > 0 ? 'Spinning up' : me.auto ? 'Auto fire on' : null);
     if (me.stats.ramp && held && now - me.lastFire < 500) me.heat = Math.min(1, me.heat + dt / ABILITY.ramp.time);
     else if (!held || now - me.lastFire > 600) me.heat = 0;
     const rate = (moonPilot() ? ASCEND.volley.rate : me.pilot ? EVENTS.ship.strikeRate : me.stats.fireRate * (me.stats.ramp ? 1 + (me.stats.ramp - 1) * me.heat : 1)) * 0.97;
@@ -3824,6 +3843,7 @@ function updateMe(dt, now) {
       if (!me.pilot) predictVolley(now, c, fireSeq);
       sfx.fire(1, me.pilot ? 'lobber' : me.cls);
       me.shake = Math.max(me.shake, 0.18);
+      if (held) coach.did('shoot');
     }
   }
   if (!me.zip && !me.diving) airStep(now);
@@ -4203,7 +4223,8 @@ function updateHud(now) {
   const wait = me.stats.regenDelay - (now - me.hurtAt) / 1000;
   const soaking = me.playing && inPlace(places.springs, PLACES.springs.radius);
   hud.setRegen(!me.playing || me.dead || me.hp >= me.maxHp ? null : me.healing || soaking ? 'heal' : 'wait', Math.max(0, wait));
-  hud.setSlowed(me.playing && !me.dead ? slowShare(me.slows, now) : 0, slowLeft(me.slows, now) / 1000);
+  hud.setSlowed(me.playing && !me.dead && slowShare(me.slows, now) > 0);
+  hud.setBurning(Boolean(avatars.get(me.id)?.burning));
   hud.setHealth(me.hp, me.maxHp);
   const names = {
     swarm: () => 'Swarm', gravity: () => 'Low gravity', eclipse: () => 'Eclipse', bounty: (n) => `Bounty on ${n}`, ship: (n) => `${n} is flying the ship`,
@@ -4219,8 +4240,7 @@ function updateHud(now) {
   hud.setEvents(list.slice(0, 3));
   hud.setCharge(me.charge > 0 ? me.charge : me.heat > 0 && !me.dead ? me.heat : null);
   const free = me.playing && !me.dead && !me.pilot && !me.offer && !me.evo;
-  const lesson = coach.update(now, { active: free, touch: touch.on, auto: me.auto, level: me.level });
-  if (lesson?.cheered) play('cardPick', 0.6);
+  const lesson = coach.update(now, { active: free, touch: touch.on });
   hud.setCoach(lesson);
   const top = leaderId !== me.id && roster.get(leaderId), mine = roster.get(me.id);
   hud.setGoal(free ? coach.goal({

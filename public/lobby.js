@@ -140,7 +140,7 @@ export const lobby = {
     if (!room) return;
     $('room-code').textContent = room.code;
     $('room-summary').textContent = Object.entries(ROOM_SETTINGS).map(([key, spec]) => `${spec.label} ${spec.show(room.settings[key])}`).join(' · ');
-    boardTitle.textContent = `Top explorers · ${room.code}`;
+    boardTitle.textContent = `Scoreboard · ${room.code}`;
   },
 
   gone() {

@@ -76,7 +76,7 @@ const goal = $('goal');
 const prompt = $('prompt');
 const promptKey = $('prompt-key');
 const promptText = $('prompt-text');
-const xp = $('xp');
+const bars = $('bars');
 const death = $('death');
 const bannerRoot = $('banner');
 const knockouts = $('knockouts');
@@ -91,8 +91,9 @@ for (const kind of ['crown', 'boss', 'swarm', 'ship']) {
 }
 
 const listeners = { play() {}, tour() {}, leaveTour() {}, pick() {}, evolve() {}, respawn() {}, home() {} };
-const health = { hp: 0, maxHp: 1, regen: null, waitMax: 0, left: '1', text: '', slowBy: 0, slowText: '', stand: undefined };
-const level = { n: Infinity, xp: 0, need: 1, cls: '' };
+const health = { hp: 0, maxHp: 1, regen: null, waitMax: 0, left: '1', seconds: 0, slowed: false, burning: false, stand: undefined };
+const level = { n: Infinity, into: 0, need: 1, cls: '' };
+const score = { mine: 0, top: 0 };
 let owned = new Map();
 let lastRank = Infinity;
 let lastBossHp = 0;
@@ -166,48 +167,49 @@ window.addEventListener('keydown', (e) => {
   respawn();
 });
 
+const markView = (id, cls) => html`<i class="mark mark--${cls}"><svg viewBox="0 0 24 24" aria-hidden="true">${unsafeSVG(CARD_ICONS[id])}</svg></i>`;
+
 function drawHealth() {
   const { hp, maxHp, regen } = health;
-  vitals.classList.toggle('is-low', hp / maxHp <= 0.3);
-  vitals.classList.toggle('is-waiting', regen === 'wait');
+  const frac = hp / maxHp;
+  vitals.classList.toggle('is-hurt', hp < maxHp);
+  vitals.classList.toggle('is-low', frac <= 0.3);
+  vitals.classList.toggle('is-mid', frac > 0.3 && frac <= 0.6);
   vitals.classList.toggle('is-healing', regen === 'heal');
-  vitals.classList.toggle('is-slowed', health.slowBy > 0);
-  vitals.classList.toggle('has-stand', health.stand !== undefined);
-  vitals.classList.toggle('is-stand-spent', health.stand === 0);
   const width = percent(hp, maxHp);
   render(html`
-    <i class="heart"></i>
-    <div class="vitals__bars">
-      <div class="health__track">
-        <div class="health__ghost" style="width: ${width}"></div>
-        <div class="health__fill" style="width: ${width}"></div>
-        <span class="health__text">${Math.max(0, Math.ceil(hp))} / ${Math.round(maxHp)}</span>
-      </div>
-      <p class="regen"><i class="regen__ring" style="--left: ${health.left}"></i><span>${health.text}</span></p>
-      <p class="slowed"><svg viewBox="0 0 24 24" aria-hidden="true">${unsafeSVG(CARD_ICONS.frost)}</svg><span>${health.slowText}</span></p>
-      <p class="stand"><svg viewBox="0 0 24 24" aria-hidden="true">${unsafeSVG(CARD_ICONS.stand)}</svg><span>${health.stand === 0 ? 'Last Stand used, heal to recharge' : 'Last Stand ready'}</span></p>
+    <span class="vitals__marks">
+      ${health.stand === undefined ? nothing : markView('stand', health.stand === 0 ? 'spent' : 'stand')}
+      ${health.burning ? markView('ember', 'fire') : nothing}
+      ${health.slowed ? markView('frost', 'frost') : nothing}
+    </span>
+    <div class="hp">
+      <i class="hp__ghost" style="width: ${width}"></i>
+      <i class="hp__fill" style="width: ${width}"></i>
     </div>
-    <span class="regen__plus">+</span><span class="regen__plus">+</span><span class="regen__plus">+</span>`, vitals);
+    <span class="vitals__regen">${regen === 'wait' ? html`<i class="regen__ring" style="--left: ${health.left}"></i><b>${Math.ceil(health.seconds)}</b>` : regen === 'heal' ? html`<b class="regen__plus">+</b>` : nothing}</span>`, vitals);
 }
 
-function drawXp() {
+function drawBars() {
   const capped = level.n >= LEVEL_CAP;
   render(html`
-    <div class="xp__fx"></div>
-    <div class="level"><b>${level.n}</b></div>
-    <b class="xp__class">${level.cls}</b>
-    <div class="xp__track">
-      <div class="xp__fill" style="width: ${capped ? '100%' : percent(level.xp, level.need)}"></div>
-      <span class="xp__text">${capped ? 'Max level' : `${fmt(Math.floor(level.xp))} / ${fmt(level.need)} xp`}</span>
-    </div>`, xp);
+    <div class="bar bar--score">
+      <i class="bar__fill" style="width: ${percent(score.mine, Math.max(1, score.top))}"></i>
+      <span class="bar__text">Score: ${fmt(score.mine)}</span>
+    </div>
+    <div class="bar bar--level">
+      <i class="bar__fill" style="width: ${capped ? '100%' : percent(level.into, level.need)}"></i>
+      <span class="bar__text">Lvl ${level.n} ${level.cls}</span>
+      <div class="bars__fx"></div>
+    </div>`, bars);
 }
 
 function levelBurst() {
-  const fx = xp.querySelector('.xp__fx');
-  pop(xp.querySelector('.level'), 1.8);
-  xp.querySelector('.xp__fill').animate([{ filter: 'brightness(2.4)' }, { filter: 'brightness(1)' }], { duration: 520 });
+  const fx = bars.querySelector('.bars__fx');
+  pop(bars.querySelector('.bar--level'), 1.12);
+  bars.querySelector('.bar--level .bar__fill').animate([{ filter: 'brightness(2.4)' }, { filter: 'brightness(1)' }], { duration: 520 });
 
-  const ring = el('i', 'xp__ring');
+  const ring = el('i', 'bars__ring');
   fx.append(ring);
   ring.animate(
     [{ transform: 'scale(.3)', opacity: 1 }, { opacity: 1, offset: 0.55 }, { transform: 'scale(3)', opacity: 0 }],
@@ -215,7 +217,7 @@ function levelBurst() {
   ).onfinish = () => ring.remove();
 
   for (let i = 0; i < 14; i++) {
-    const spark = el('i', 'xp__spark');
+    const spark = el('i', 'bars__spark');
     const angle = (i / 14) * Math.PI * 2 + Math.random() * 0.4;
     const reach = 64 + Math.random() * 56;
     fx.append(spark);
@@ -230,15 +232,16 @@ function levelBurst() {
   }
 }
 
-const rowView = (row, i, myId) => html`<li class=${classMap({ row: true, 'is-first': i === 0, 'is-me': row.id === myId })}>
-  <span class="row__rank">${i === 0 ? html`<i class="crown"></i>` : i + 1}</span>
-  <span class="row__who">
+const short = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}m` : n >= 1e4 ? `${(n / 1e3).toFixed(1)}k` : fmt(n));
+
+const rowView = (row, i, myId, top) => html`<li class=${classMap({ row: true, 'is-me': row.id === myId })} style="--hue: ${row.hue}">
+  <i class="row__fill" style="width: ${percent(row.score, Math.max(1, top))}"></i>
+  <span class="row__text">
+    ${i === 0 ? html`<i class="crown"></i>` : nothing}
     <span class="row__name">${row.name}</span>
     ${row.stars > 0 ? html`<i class="row__stars" style="--n: ${row.stars}"></i>` : nothing}
-    <small class="row__cls">${row.cls}</small>
+    <b class="row__score">${short(row.score)}</b>
   </span>
-  <span class="row__level">${row.level}</span>
-  <span class="row__score">${fmt(row.score)}</span>
 </li>`;
 
 const pickView = (card, i) => html`<button class="pick r${card.rarity}" type="button" style="--i: ${i}" @mousedown=${noFocus} @click=${pressed(() => listeners.pick(i))}>
@@ -264,22 +267,28 @@ const capView = (key) => (key === 'mouse' || key === 'click'
 
 const perkView = (card) => html`<span class="perk r${card.rarity}"><i></i>${card.name}${card.count > 1 ? html`<b>×${card.count}</b>` : nothing}</span>`;
 
-const deathView = (byName, left, levelNow, tip, killer) => html`
+const deathView = (info, left) => html`
   <div class="death__card panel">
     <div class="death__stars"><i class="star"></i><i class="star"></i><i class="star"></i></div>
     <h2 class="death__title">Knocked out!</h2>
-    <p class="death__by">by <b>${byName}</b></p>
-    ${killer ? html`<div class="death__build">
-      <p class="death__class">Level ${killer.level} ${killer.cls}</p>
-      <div class="death__cards">${killer.cards.map(perkView)}</div>
+    <p class="death__by">by <b>${info.byName}</b></p>
+    ${info.killer ? html`<div class="death__build">
+      <p class="death__class">Level ${info.killer.level} ${info.killer.cls}</p>
+      <div class="death__cards">${info.killer.cards.map(perkView)}</div>
     </div>` : nothing}
+    <dl class="death__stats">
+      <div><dt>Score</dt><dd>${fmt(info.score)}</dd></div>
+      <div><dt>Level</dt><dd>${info.level} ${info.cls}</dd></div>
+      <div><dt>Time alive</dt><dd>${clock(info.alive)}</dd></div>
+      <div><dt>Knockouts</dt><dd>${info.kills}</dd></div>
+    </dl>
     <div class="death__timer">
       <span>Back on your feet in</span>
       <b class="death__count">${left}</b>
     </div>
     <button class="respawn" type="button" tabindex="-1" @mousedown=${noFocus} @click=${respawn}>Jump back in<kbd>Enter</kbd></button>
-    <p class="death__note">You come back at <b>level <span>${levelNow}</span></b></p>
-    <p class="death__tip"><b>Tip</b>${tip}</p>
+    <p class="death__note">You come back at <b>level <span>${info.back}</span></b></p>
+    <p class="death__tip"><b>Tip</b>${info.tip}</p>
     <button id="death-home" class="death__home" type="button" tabindex="-1" @mousedown=${noFocus} @click=${() => listeners.home()}>Home<kbd>Esc</kbd></button>
   </div>`;
 
@@ -320,7 +329,7 @@ export const hud = {
     const hit = hp < health.hp;
     Object.assign(health, { hp, maxHp });
     drawHealth();
-    if (hit) shake(vitals.querySelector('.heart'));
+    if (hit) shake(vitals.querySelector('.hp'));
   },
 
   setRegen(state, seconds) {
@@ -329,9 +338,8 @@ export const hud = {
     if (state === 'wait') {
       health.waitMax = Math.max(health.waitMax, seconds);
       health.left = health.waitMax > 0 ? (seconds / health.waitMax).toFixed(3) : '0';
-      health.text = `Heals after ${seconds.toFixed(1)}s without a hit`;
+      health.seconds = seconds;
     }
-    if (state === 'heal') health.text = 'Healing';
     drawHealth();
   },
 
@@ -348,27 +356,34 @@ export const hud = {
     );
   },
 
-  setSlowed(by, seconds) {
-    health.slowBy = by;
-    if (by > 0) health.slowText = `Slowed ${Math.round(by * 100)}% for ${seconds.toFixed(1)}s`;
+  setSlowed(on) {
+    if (on === health.slowed) return;
+    health.slowed = on;
     drawHealth();
   },
 
-  setXp(n, xpNow, need) {
+  setBurning(on) {
+    if (on === health.burning) return;
+    health.burning = on;
+    drawHealth();
+  },
+
+  setLevel(n, into, need, cls) {
     const leveled = n > level.n;
-    Object.assign(level, { n, xp: xpNow, need });
-    drawXp();
+    Object.assign(level, { n, into, need, cls });
+    drawBars();
     if (leveled) levelBurst();
   },
 
-  setClass(name) {
-    level.cls = name;
-    drawXp();
+  setScore(mine, top) {
+    if (mine === score.mine && top === score.top) return;
+    Object.assign(score, { mine, top });
+    drawBars();
   },
 
   setLeaderboard(rows, myId) {
     const top = rows.slice(0, 10);
-    render(top.map((row, i) => rowView(row, i, myId)), board);
+    render(top.map((row, i) => rowView(row, i, myId, top[0].score)), board);
     const rank = top.findIndex((row) => row.id === myId);
     if (rank !== -1 && rank < lastRank) pop(board.children[rank], 1.12);
     lastRank = rank === -1 ? Infinity : rank;
@@ -432,18 +447,17 @@ export const hud = {
   },
 
   setCoach(view) {
-    const next = view ? `${view.id}\n${view.title}\n${view.note}\n${view.keys}` : '';
+    const next = view ? `${view.id}\n${view.cheer}\n${view.groups.map((group) => group.text)}` : '';
     if (next === coachShown) return;
     const entering = !view || !coachShown.startsWith(`${view.id}\n`);
     coachShown = next;
     coach.classList.toggle('is-open', view !== null);
     if (!view) return;
     coach.classList.toggle('is-cheer', view.cheer);
-    const caps = view.cheer ? html`<i class="coach__check"></i>` : view.icon ? html`<i class=${view.icon}></i>` : view.keys.map(capView);
-    render(html`
-      ${view.cheer || view.icon || view.keys.length ? html`<span class="coach__caps">${caps}</span>` : nothing}
-      <span class="coach__text"><b>${view.title}</b>${view.note ? html`<small>${view.note}</small>` : nothing}</span>
-      <span class="coach__steps">${Array.from({ length: view.steps }, (_, i) => html`<i class=${classMap({ 'is-done': i < view.step || (i === view.step && view.cheer), 'is-now': i === view.step && !view.cheer })}></i>`)}</span>`, coach);
+    render(view.groups.map((group, i) => html`<span class="coach__group">
+      ${view.cheer && i === 0 ? html`<i class="coach__check"></i>` : group.keys.length ? html`<span class="coach__caps">${group.keys.map(capView)}</span>` : nothing}
+      <b>${group.text}</b>
+    </span>`), coach);
     if (view.cheer) pop(coach, 1.12);
     else if (entering) {
       coach.animate(
@@ -536,15 +550,15 @@ export const hud = {
     owned = new Map(cards.map((card) => [card.id, card.count]));
   },
 
-  showDeath(byName, seconds, levelNow, tip, killer) {
+  showDeath(info) {
     clearInterval(deathTimer);
-    const endsAt = performance.now() + seconds * 1000;
+    const endsAt = performance.now() + info.seconds * 1000;
     let shown = -1;
     const tick = () => {
       const left = Math.max(0, Math.ceil((endsAt - performance.now()) / 1000));
       if (left === shown) return;
       shown = left;
-      render(deathView(byName, left, levelNow, tip, killer), death);
+      render(deathView(info, left), death);
       pop(death.querySelector('.death__count'), 1.4);
       if (left > 0) return;
       clearInterval(deathTimer);

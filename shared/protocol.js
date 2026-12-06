@@ -11,6 +11,7 @@ export const PLAYER_FLAG = {
   stasis: 256,
   surging: 512,
   gliding: 1024,
+  burning: 2048,
 };
 
 export function encodeFlags(bits, on) {
