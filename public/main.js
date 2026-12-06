@@ -7,7 +7,7 @@ import {
 import { ROOM_CODE } from '../shared/rooms.js';
 import { PLAYER_ROW, PLAYER_FLAG, decodeFlags } from '../shared/protocol.js';
 import { SHOT_STEP, CLASH_CELLS, clashIndex, clashKey, altitudeOf, overlaps, settleClash } from '../shared/shots.js';
-import { toonMaterial, buildNodeGeometries, buildCritterGeometries, buildPlaceGeometries, Avatar, MoonBoss } from './models.js';
+import { toonMaterial, rimMaterial, rimmed, buildNodeGeometries, buildCritterGeometries, buildPlaceGeometries, Avatar, MoonBoss } from './models.js';
 import { hud } from './hud.js';
 import { coach } from './coach.js';
 import { lobby } from './lobby.js';
@@ -1819,6 +1819,8 @@ function updateShots() {
 const CRITTER_MAX = 96;
 const sunNow = [0, 0, 0];
 const critterMeshes = {};
+const critterRims = {};
+const critterRim = rimMaterial(0.1);
 
 function buildCritters() {
   const geos = { ...buildCritterGeometries(), shard: nodeGeos.shard };
@@ -1831,6 +1833,12 @@ function buildCritters() {
     mesh.count = 0;
     scene.add(mesh);
     critterMeshes[key] = mesh;
+    const rim = new THREE.InstancedMesh(rimmed(geos[key]), critterRim, CRITTER_MAX);
+    rim.frustumCulled = false;
+    rim.instanceMatrix = mesh.instanceMatrix;
+    rim.count = 0;
+    scene.add(rim);
+    critterRims[key] = rim;
   }
 }
 
@@ -1971,7 +1979,7 @@ function updateCritters(dt) {
   }
   for (const key of CRITTER_KEYS) {
     const mesh = critterMeshes[key];
-    mesh.count = counts[key];
+    mesh.count = critterRims[key].count = counts[key];
     mesh.instanceMatrix.needsUpdate = true;
     mesh.instanceColor.needsUpdate = true;
   }
