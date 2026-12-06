@@ -84,13 +84,13 @@ export const isNight = (p, sun) => p[0] * sun[0] + p[1] * sun[1] + p[2] * sun[2]
 export const MEND = { delay: 8, rate: 0.08 };
 
 export const NODE_TYPES = {
-  pine: { hp: 42, xp: 6, respawn: 25, radius: 0.75, height: 5.25 },
-  oak: { hp: 42, xp: 6, respawn: 25, radius: 0.825, height: 4.5 },
-  palm: { hp: 34, xp: 6, respawn: 25, radius: 0.6, height: 4.2 },
-  rock: { hp: 64, xp: 8, respawn: 30, radius: 1.275, height: 1.35 },
-  elder: { hp: 150, xp: 20, respawn: 50, radius: 1.3, height: 7.1 },
-  crag: { hp: 240, xp: 32, respawn: 60, radius: 1.8, height: 2.2 },
-  crystal: { hp: 225, xp: 40, respawn: 80, radius: 1.05, height: 2.55 },
+  pine: { hp: 30, xp: 9, respawn: 25, radius: 0.75, height: 5.25 },
+  oak: { hp: 30, xp: 9, respawn: 25, radius: 0.825, height: 4.5 },
+  palm: { hp: 24, xp: 9, respawn: 25, radius: 0.6, height: 4.2 },
+  rock: { hp: 45, xp: 12, respawn: 30, radius: 1.275, height: 1.35 },
+  elder: { hp: 105, xp: 30, respawn: 50, radius: 1.3, height: 7.1 },
+  crag: { hp: 170, xp: 48, respawn: 60, radius: 1.8, height: 2.2 },
+  crystal: { hp: 160, xp: 50, respawn: 80, radius: 1.05, height: 2.55 },
   mega: { hp: 600, xp: 130, respawn: 120, radius: 1.5, height: 4.0 },
   spire: { hp: 2400, xp: 900, respawn: 180, radius: 1.6, height: 9.0 },
   boom: { hp: 26, xp: 10, respawn: 40, radius: 0.9, height: 1.65, blast: { radius: 5, damage: 110, chain: 150 } },
