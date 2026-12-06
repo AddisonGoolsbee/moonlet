@@ -11,6 +11,7 @@ import {
   FIRE_CEILING, NODE_PAD, WARP, arc, arcY, arcV, arcLeft, diveY, noSlows, slowPace, critterBase, diveScale,
 } from './shared/world.js';
 import { ROOM_CODE } from './shared/rooms.js';
+import { PLAYER_FLAG, encodeFlags } from './shared/protocol.js';
 import { roomApi, enterRoom } from './rooms.js';
 import { N_IN, N_HEADS, N_LOGITS, HEADS, HEAD, HEAD_OFFSET, MOVES, SLOTS, makeNet, setWeights, readBrain, forward, decide, accumulate } from './brain.js';
 
@@ -810,9 +811,10 @@ const moonFoe = (id) => boss !== null && boss.state === 2 && boss.pilot !== id;
 function snapshot(now) {
   const p = [], c = [];
   for (const pl of players.values()) {
-    const flags = (pl.dead ? 1 : 0) | (isProtected(pl, now) ? 2 : 0)
-      | (isDiving(pl, now) ? 8 : 0) | (pl.piloting ? 16 : 0) | (regenerating(pl, now) ? 32 : 0)
-      | (shielded(pl, now) ? 64 : 0) | (slowPace(pl.slows, now) < 1 ? 128 : 0) | (now < pl.stasisUntil ? 256 : 0) | (pl.flow >= 1 ? 512 : 0) | (pl.air?.k === 0 ? 1024 : 0);
+    const flags = encodeFlags(PLAYER_FLAG, {
+      dead: pl.dead, protected: isProtected(pl, now), diving: isDiving(pl, now), pilot: pl.piloting, healing: regenerating(pl, now),
+      shield: shielded(pl, now), chilled: slowPace(pl.slows, now) < 1, stasis: now < pl.stasisUntil, surging: pl.flow >= 1, gliding: pl.air?.k === 0,
+    });
     p.push([pl.id, r4(pl.p[0]), r4(pl.p[1]), r4(pl.p[2]), r4(pl.f[0]), r4(pl.f[1]), r4(pl.f[2]), r4(pl.y), pl.mv, Math.ceil(pl.hp), flags]);
   }
   for (const critter of critters.values()) c.push(critterView(critter));

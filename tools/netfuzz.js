@@ -4,6 +4,7 @@
 import net from 'node:net';
 import { randomBytes } from 'node:crypto';
 import { R, NODE_TYPES, NODE_PAD, BASE_STATS, SWIM, AIR_DODGE, JUMP_GRAVITY, JUMP_COOLDOWN, makeWorld, paceOf, sizeOf } from '../shared/world.js';
+import { PLAYER_ROW, PLAYER_FLAG } from '../shared/protocol.js';
 
 const ARGV = process.argv.slice(2);
 const PORT = Number(ARGV.includes('--port') ? ARGV[ARGV.indexOf('--port') + 1] : 8787);
@@ -121,11 +122,11 @@ async function rawFrames(...frames) {
 
 const watcher = await new Client().join('netfuzz watch');
 const position = (c) => {
-  const row = watcher.msgs.findLast((msg) => msg.t === 's').p.find((r) => r[0] === c.you.id);
-  return row && row.slice(1, 4);
+  const row = watcher.msgs.findLast((msg) => msg.t === 's').p.find((r) => r[PLAYER_ROW.id] === c.you.id);
+  return row && row.slice(PLAYER_ROW.p, PLAYER_ROW.p + 3);
 };
-const rows = (c, since) => watcher.msgs.filter((msg) => msg.t === 's' && msg.at >= since).map((msg) => msg.p.find((r) => r[0] === c.you.id)).filter(Boolean);
-const pathOf = (list) => list.reduce((sum, r, i) => sum + (i ? gap(r.slice(1, 4), list[i - 1].slice(1, 4)) : 0), 0);
+const rows = (c, since) => watcher.msgs.filter((msg) => msg.t === 's' && msg.at >= since).map((msg) => msg.p.find((r) => r[PLAYER_ROW.id] === c.you.id)).filter(Boolean);
+const pathOf = (list) => list.reduce((sum, r, i) => sum + (i ? gap(r.slice(PLAYER_ROW.p, PLAYER_ROW.p + 3), list[i - 1].slice(PLAYER_ROW.p, PLAYER_ROW.p + 3)) : 0), 0);
 
 const world = makeWorld(watcher.msgs.find((msg) => msg.t === 'hello').seed);
 const nodeHp = new Map(world.nodes.map((n) => [n.id, NODE_TYPES[n.type].hp]));
@@ -363,8 +364,9 @@ await check('infinite dive', async () => {
   const list = rows(c, since);
   let longest = 0, under = [];
   for (let i = 0, run = 0; i < list.length; i++) {
-    longest = Math.max(longest, (run = list[i][10] & 8 ? run + 1 : 0));
-    if (list[i][10] & 8) under.push(list[i]);
+    const diving = list[i][PLAYER_ROW.flags] & PLAYER_FLAG.diving;
+    longest = Math.max(longest, (run = diving ? run + 1 : 0));
+    if (diving) under.push(list[i]);
   }
   const moved = pathOf(under), most = SWIM.diveSpeed * RUN * 1.15 * under.length * 0.1 + 4;
   c.close();
@@ -394,7 +396,7 @@ await check('walking through nodes', async () => {
     await sleep(66);
   }
   await sleep(200);
-  const closest = Math.min(...rows(c, since).map((r) => gap(r.slice(1, 4), n.p))), alive = nodeHp.get(n.id) > 0;
+  const closest = Math.min(...rows(c, since).map((r) => gap(r.slice(PLAYER_ROW.p, PLAYER_ROW.p + 3), n.p))), alive = nodeHp.get(n.id) > 0;
   c.close();
   return expect(!alive || closest >= n.r - 0.25, `walked straight at a ${n.type} of radius ${n.r.toFixed(2)}: server came within ${closest.toFixed(2)} of its middle${alive ? '' : ' (node broke, inconclusive)'}`);
 });

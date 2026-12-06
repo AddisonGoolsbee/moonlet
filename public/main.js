@@ -5,6 +5,7 @@ import {
   JUMP_GRAVITY, FIRE_CEILING, NODE_PAD, WARP, MEND, LUCKY, arc, arcY, arcV, diveY, noSlows, slowShare, slowLeft, slowPace, leapHeight, critterBase, diveScale,
 } from '../shared/world.js';
 import { ROOM_CODE } from '../shared/rooms.js';
+import { PLAYER_ROW, PLAYER_FLAG, decodeFlags } from '../shared/protocol.js';
 import { toonMaterial, buildNodeGeometries, buildCritterGeometries, buildPlaceGeometries, Avatar, MoonBoss } from './models.js';
 import { hud } from './hud.js';
 import { coach } from './coach.js';
@@ -1240,7 +1241,7 @@ function applyRoster(list) {
 function applySnapshot(m) {
   serverOffset = Math.max(m.now - performance.now(), serverOffset - 0.25);
   for (const r of m.p) {
-    const id = r[0];
+    const id = r[PLAYER_ROW.id];
     let a = avatars.get(id);
     if (!a) {
       const info = roster.get(id);
@@ -1248,20 +1249,21 @@ function applySnapshot(m) {
       a = addAvatar(info);
     }
     const info = roster.get(id);
-    const hp = r[9], dead = (r[10] & 1) === 1, prot = (r[10] & 2) === 2;
-    a.pilot = (r[10] & 16) === 16;
-    a.healing = (r[10] & 32) === 32;
-    const shield = (r[10] & 64) === 64 ? 1 : 0;
-    a.av.setChill((r[10] & 128) === 128 && !dead);
-    const surging = (r[10] & 512) === 512 && !dead;
-    a.gliding = (r[10] & 1024) === 1024 && !dead;
+    const flags = decodeFlags(PLAYER_FLAG, r[PLAYER_ROW.flags]);
+    const hp = r[PLAYER_ROW.hp], dead = flags.dead, prot = flags.protected;
+    a.pilot = flags.pilot;
+    a.healing = flags.healing;
+    const shield = flags.shield ? 1 : 0;
+    a.av.setChill(flags.chilled && !dead);
+    const surging = flags.surging && !dead;
+    a.gliding = flags.gliding && !dead;
     if (surging && !a.surging && id !== me.id) surgeBurst(a);
     a.surging = surging;
     if (shield !== a.shield) {
       a.shield = shield;
       a.av.setShield(shield);
     }
-    const stasis = (r[10] & 256) === 256 && info ? CLASSES[info.cls].mods.stasis : 0;
+    const stasis = flags.stasis && info ? CLASSES[info.cls].mods.stasis : 0;
     if (stasis !== a.stasis) {
       a.stasis = stasis;
       a.av.setStasis(stasis);
@@ -1288,10 +1290,11 @@ function applySnapshot(m) {
       me.healing = a.healing;
       continue;
     }
-    a.tp.set(r[1], r[2], r[3]).normalize();
-    a.tf.set(r[4], r[5], r[6]);
-    a.ty = r[7];
-    a.mv = r[8];
+    const p = PLAYER_ROW.p, f = PLAYER_ROW.f;
+    a.tp.set(r[p], r[p + 1], r[p + 2]).normalize();
+    a.tf.set(r[f], r[f + 1], r[f + 2]);
+    a.ty = r[PLAYER_ROW.y];
+    a.mv = r[PLAYER_ROW.mv];
     if (a.fresh) {
       a.p.copy(a.tp);
       a.f.copy(a.tf);
