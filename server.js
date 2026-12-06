@@ -5,13 +5,14 @@ import zlib from 'node:zlib';
 import { WebSocketServer } from 'ws';
 import {
   R, TICK_MS, JUMP_DODGE, PLAYER_RADIUS, LEVEL_CAP, EVOLVE_LEVELS, POPULATION, PROTECT_MS, RESPAWN_MS,
-  DEATH_LEVEL_KEEP, RARITY_WEIGHTS, UNDERDOG, SHOT_CANCEL, REIGN, ASCEND, DEATH_SCORE_KEEP, STOMP_RADIUS, STOMP_FALLOFF, STOMP_HOP, SWIM, SPAWN_CLEARANCE, LUCKY, maxHpAt, xpNeed, xpTotal, bounty, sizeOf, paceOf, sunDirection, isNight, NODE_TYPES,
+  DEATH_LEVEL_KEEP, RARITY_WEIGHTS, UNDERDOG, REIGN, ASCEND, DEATH_SCORE_KEEP, STOMP_RADIUS, STOMP_FALLOFF, STOMP_HOP, SWIM, SPAWN_CLEARANCE, LUCKY, maxHpAt, xpNeed, xpTotal, bounty, sizeOf, paceOf, sunDirection, isNight, NODE_TYPES,
   CRITTERS, CRITTER_KEYS, ENRAGE, ABILITY, PLACES, EVENTS, SHOT_KIND, CLASSES, CLASS_KEYS, evolutionsOf,
-  classForLevel, CARDS, deriveStats, MEND, shotRange, shotPosition, shotAltitude, spreadOf, LAUNCH_FADE, MAX_ELEVATION, PLAYER_HEIGHT, JUMP_GRAVITY, GRAVITY, JUMP_COOLDOWN, AIR_DODGE, mulberry32, makeWorld, configureWorld,
+  classForLevel, CARDS, deriveStats, MEND, shotRange, shotPosition, spreadOf, MAX_ELEVATION, PLAYER_HEIGHT, JUMP_GRAVITY, GRAVITY, JUMP_COOLDOWN, AIR_DODGE, mulberry32, makeWorld, configureWorld,
   FIRE_CEILING, NODE_PAD, WARP, arc, arcY, arcV, arcLeft, diveY, noSlows, slowPace, critterBase, diveScale,
 } from './shared/world.js';
 import { ROOM_CODE } from './shared/rooms.js';
 import { PLAYER_FLAG, encodeFlags } from './shared/protocol.js';
+import { SHOT_STEP, CLASH_CELLS, clashIndex, clashKey, altitudeOf, overlaps, settleClash } from './shared/shots.js';
 import { roomApi, enterRoom } from './rooms.js';
 import { N_IN, N_HEADS, N_LOGITS, HEADS, HEAD, HEAD_OFFSET, MOVES, SLOTS, makeNet, setWeights, readBrain, forward, decide, accumulate } from './brain.js';
 
@@ -82,8 +83,6 @@ const SHELL_CEILING = 5.4;
 const HAZARD_S = HAZARD_TICKS * TICK_MS / 1000;
 
 const MAX_SHOTS = 3000;
-const CLASH_CELLS = Math.floor((2 * R) / 9);
-const SHOT_STEP = 0.6;
 const SHOT_LEAD = 0.9;
 const FIRE_SLACK_MS = 40;
 const RAMP_HOLD_MS = 500;
@@ -1589,9 +1588,7 @@ function spark(shot, hit, pos, owner, now) {
 }
 
 const leapShare = (critter, now) => (critter.smash?.up ? (now - critter.smash.at) / (critter.smash.until - critter.smash.at) : 0);
-const altitudeOf = (shot, travelled) => shotAltitude(travelled, shot.rg, shot.lift) + shot.h0 * Math.max(0, 1 - travelled / LAUNCH_FADE);
 const unseen = (shot, target) => shot.seen === null || !shot.seen.includes(target);
-const level = (shot, alt, bottom, top) => alt - shot.r <= top && alt + shot.r >= bottom;
 
 function leech(owner, dealt) {
   if (owner.stats.lifesteal > 0) heal(owner, dealt * owner.stats.lifesteal);
@@ -1602,7 +1599,7 @@ function firstTouch(shot, from, to, center, reach, bottom, top) {
   if (k > 0 && a * a + b * b < k * k * 0.9999) return -1;
   const c = Math.hypot(a, b);
   if (c <= k) return -1;
-  const mid = Math.atan2(b, a) * R, half = Math.acos(k / c) * R, fits = (d) => level(shot, altitudeOf(shot, d), bottom, top);
+  const mid = Math.atan2(b, a) * R, half = Math.acos(k / c) * R, fits = (d) => overlaps(altitudeOf(shot, d), shot.r, bottom, top);
   for (const lap of [0, 2 * Math.PI * R]) {
     const enter = Math.max(from, mid - half + lap), leave = Math.min(to, mid + half + lap);
     if (enter > leave) continue;
@@ -1699,8 +1696,6 @@ const reachOf = (shot, now) => Math.min(shot.rg, (shot.sp * (now - shot.t0)) / 1
 const timeAt = (shot, travelled) => Math.round(shot.t0 + (travelled / shot.sp) * 1000);
 const scratch = [0, 0, 0];
 
-const clashIndex = (v) => Math.min(CLASH_CELLS - 1, Math.max(0, Math.floor(((v + 1) * CLASH_CELLS) / 2)));
-
 function clash(a, b) {
   const ux = a.from[0] - b.from[0], uy = a.from[1] - b.from[1], uz = a.from[2] - b.from[2];
   const vx = a.to[0] - a.from[0] - b.to[0] + b.from[0], vy = a.to[1] - a.from[1] - b.to[1] + b.from[1], vz = a.to[2] - a.from[2] - b.to[2] + b.from[2];
@@ -1710,14 +1705,11 @@ function clash(a, b) {
   if (cx * cx + cy * cy + cz * cz > reach * reach) return;
   const da = a.dist + (a.reach - a.dist) * t, db = b.dist + (b.reach - b.dist) * t;
   if (Math.abs(altitudeOf(a, da) - altitudeOf(b, db)) > a.r + b.r) return;
-  const rockA = a.kind === SHOT_KIND.boulder, rockB = b.kind === SHOT_KIND.boulder;
-  if (rockA && rockB) return;
-  if (rockA || rockB) return endShot(rockA ? b : a, rockA ? db : da, 2, rockA ? a : b);
-  const [weak, dw, strong, ds] = a.damage <= b.damage ? [a, da, b, db] : [b, db, a, da];
-  if (strong.damage < SHOT_CANCEL.ratio * weak.damage) return;
-  strong.damage -= weak.damage;
-  endShot(weak, dw, 2, strong);
-  if (strong.damage <= 0 || strong.damage < SHOT_CANCEL.survive * strong.damage0) endShot(strong, ds, 2);
+  const settled = settleClash(a, b, da, db);
+  if (!settled) return;
+  const [lost, dl, won, dw, spent] = settled;
+  endShot(lost, dl, 2, won);
+  if (spent) endShot(won, dw, 2);
 }
 
 const clashCells = new Array(CLASH_CELLS ** 3).fill(null);
@@ -1732,7 +1724,7 @@ function cancelShots(now) {
     shot.cx = clashIndex((shot.from[0] + shot.to[0]) / 2);
     shot.cy = clashIndex((shot.from[1] + shot.to[1]) / 2);
     shot.cz = clashIndex((shot.from[2] + shot.to[2]) / 2);
-    const key = shot.cx + CLASH_CELLS * (shot.cy + CLASH_CELLS * shot.cz);
+    const key = clashKey(shot.cx, shot.cy, shot.cz);
     if (!clashCells[key]) {
       clashCells[key] = [];
       filled.push(key);
@@ -1744,7 +1736,7 @@ function cancelShots(now) {
       for (let x = Math.max(0, shot.cx - 1); x <= Math.min(CLASH_CELLS - 1, shot.cx + 1); x++) {
         for (let y = Math.max(0, shot.cy - 1); y <= Math.min(CLASH_CELLS - 1, shot.cy + 1); y++) {
           for (let z = Math.max(0, shot.cz - 1); z <= Math.min(CLASH_CELLS - 1, shot.cz + 1); z++) {
-            const near = clashCells[x + CLASH_CELLS * (y + CLASH_CELLS * z)];
+            const near = clashCells[clashKey(x, y, z)];
             if (!near) continue;
             for (const other of near) {
               if (shot.done) break;

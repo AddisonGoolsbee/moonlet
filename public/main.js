@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import {
   R, LEVEL_CAP, makeWorld, NODE_TYPES, CRITTER_KEYS, EVENTS, SHOT_KIND, BASE_STATS, CARD_BY_ID, CLASSES, PLACES, ABILITY, GRAVITY, SHOT_ALT,
-  DEATH_LEVEL_KEEP, RESPAWN_MS, AIR_DODGE, PLAYER_HEIGHT, PLAYER_RADIUS, SWIM, CRITTERS, LAUNCH_FADE, MAX_ELEVATION, PROTECT_MS, JUMP_COOLDOWN, REIGN, ASCEND, SHOT_CANCEL, sizeOf, paceOf, cardText, shotRange, shotAltitude, spreadOf, sunDirection, configureWorld,
+  DEATH_LEVEL_KEEP, RESPAWN_MS, AIR_DODGE, PLAYER_HEIGHT, PLAYER_RADIUS, SWIM, CRITTERS, LAUNCH_FADE, MAX_ELEVATION, PROTECT_MS, JUMP_COOLDOWN, REIGN, ASCEND, sizeOf, paceOf, cardText, shotRange, shotAltitude, spreadOf, sunDirection, configureWorld,
   JUMP_GRAVITY, FIRE_CEILING, NODE_PAD, WARP, MEND, LUCKY, arc, arcY, arcV, diveY, noSlows, slowShare, slowLeft, slowPace, leapHeight, critterBase, diveScale,
 } from '../shared/world.js';
 import { ROOM_CODE } from '../shared/rooms.js';
 import { PLAYER_ROW, PLAYER_FLAG, decodeFlags } from '../shared/protocol.js';
+import { SHOT_STEP, CLASH_CELLS, clashIndex, clashKey, altitudeOf, overlaps, settleClash } from '../shared/shots.js';
 import { toonMaterial, buildNodeGeometries, buildCritterGeometries, buildPlaceGeometries, Avatar, MoonBoss } from './models.js';
 import { hud } from './hud.js';
 import { coach } from './coach.js';
@@ -1367,9 +1368,6 @@ function addShot(r, confirmed) {
   return s;
 }
 
-const hitAlt = (s, dist) => shotAltitude(dist, s.rg, s.lift) + s.h0 * Math.max(0, 1 - dist / LAUNCH_FADE);
-const overlaps = (s, alt, bottom, top) => alt - s.reach <= top && alt + s.reach >= bottom;
-
 function nodeBlocks(s) {
   const blocks = [], span = s.rg / R;
   for (const v of nodeViews) {
@@ -1381,7 +1379,7 @@ function nodeBlocks(s) {
     if (mid < -w) mid += Math.PI * 2;
     let first = -1, last = -1;
     for (let a = Math.max(0, mid - w); a <= Math.min(span, mid + w); a += 0.1 / R) {
-      if (!overlaps(s, hitAlt(s, a * R), 0, v.type.height * v.scale)) continue;
+      if (!overlaps(altitudeOf(s, a * R), s.reach, 0, v.type.height * v.scale)) continue;
       if (first < 0) first = a * R;
       last = a * R;
     }
@@ -1390,7 +1388,7 @@ function nodeBlocks(s) {
   return blocks.sort((p, q) => p.at - q.at);
 }
 
-const shotPos = new THREE.Vector3(), SURE = 0.75, SHOT_STEP = 0.6;
+const shotPos = new THREE.Vector3(), SURE = 0.75;
 const leapShare = (c) => (performance.now() - c.leapAt) / c.leapMs;
 
 function shotAt(s, dist, out) {
@@ -1404,23 +1402,23 @@ function predictHit(s, to) {
   let limit = block && block.at <= to ? block.at : to, target = block && block.at <= to ? block.v : null;
   for (let t = s.checked; t < limit;) {
     t = Math.min(limit, t + 0.3);
-    const a = t / R, alt = hitAlt(s, t);
+    const a = t / R, alt = altitudeOf(s, t);
     shotPos.copy(s.p0).multiplyScalar(Math.cos(a)).addScaledVector(s.d, Math.sin(a));
     let hit = null;
     if (s.owner > 0) {
       for (const c of critters.values()) {
         const def = CRITTERS[c.key], base = critterBase(def, leapShare(c));
-        if (c.owner === s.owner || c.dying || s.skip.has(c) || !overlaps(s, alt, base, base + def.height)) continue;
+        if (c.owner === s.owner || c.dying || s.skip.has(c) || !overlaps(alt, s.reach, base, base + def.height)) continue;
         if (shotPos.distanceTo(c.p) * R < (s.reach + def.radius) * SURE) hit = c;
       }
     }
     for (const p of avatars.values()) {
       if (p.id === s.owner || p.dead || p.prot || p.pilot || p.under || s.skip.has(p)) continue;
       if (p.y > AIR_DODGE) {
-        if (p.id === me.id && !s.dodged && overlaps(s, alt, 0, PLAYER_HEIGHT * p.size) && shotPos.distanceTo(p.p) * R < (s.reach + PLAYER_RADIUS * p.size) * SURE) dodge(s, p);
+        if (p.id === me.id && !s.dodged && overlaps(alt, s.reach, 0, PLAYER_HEIGHT * p.size) && shotPos.distanceTo(p.p) * R < (s.reach + PLAYER_RADIUS * p.size) * SURE) dodge(s, p);
         continue;
       }
-      if (overlaps(s, alt, p.y, p.y + PLAYER_HEIGHT * p.size) && shotPos.distanceTo(p.p) * R < (s.reach + PLAYER_RADIUS * p.size) * SURE) hit = p;
+      if (overlaps(alt, s.reach, p.y, p.y + PLAYER_HEIGHT * p.size) && shotPos.distanceTo(p.p) * R < (s.reach + PLAYER_RADIUS * p.size) * SURE) hit = p;
     }
     if (hit) {
       limit = t;
@@ -1535,14 +1533,13 @@ function shotSplat(s) {
 const STOP_SLACK = 150, FIX_MS = 160, CATCH_MS = 140, CLASH_BACK = 60, CLASH_AHEAD = 100;
 let rtt = 150;
 
-const CLASH_N = Math.floor((2 * R) / 9), clashCells = new Map(), clashDir = new THREE.Vector3(), clashPos = new THREE.Vector3();
-const clashIndex = (v) => Math.min(CLASH_N - 1, Math.max(0, Math.floor(((v + 1) * CLASH_N) / 2)));
+const clashCells = new Map(), clashDir = new THREE.Vector3(), clashPos = new THREE.Vector3();
 const lastClash = { at: -Infinity, dir: new THREE.Vector3() };
 let clashFrame = 0;
 
 function clashCell(s, dist) {
   shotAt(s, dist, clashPos);
-  const x = clashIndex(clashPos.x), y = clashIndex(clashPos.y), z = clashIndex(clashPos.z), key = x + CLASH_N * (y + CLASH_N * z), cell = clashCells.get(key);
+  const x = clashIndex(clashPos.x), y = clashIndex(clashPos.y), z = clashIndex(clashPos.z), key = clashKey(x, y, z), cell = clashCells.get(key);
   if (cell?.includes(s)) return;
   if (cell) cell.push(s);
   else clashCells.set(key, [s]);
@@ -1558,13 +1555,13 @@ function predictClashes(now) {
     if (s.shift) clashCell(s, Math.max(0, dist + (s.sp * s.shift) / 1000));
   }
   for (const [key, group] of clashCells) {
-    const gx = key % CLASH_N, gy = Math.floor(key / CLASH_N) % CLASH_N, gz = Math.floor(key / CLASH_N / CLASH_N);
+    const gx = key % CLASH_CELLS, gy = Math.floor(key / CLASH_CELLS) % CLASH_CELLS, gz = Math.floor(key / CLASH_CELLS / CLASH_CELLS);
     for (const s of group) {
       for (let x = gx - 1; x <= gx + 1; x++) {
         for (let y = gy - 1; y <= gy + 1; y++) {
           for (let z = gz - 1; z <= gz + 1; z++) {
-            const near = clashCells.get(x + CLASH_N * (y + CLASH_N * z));
-            if (!near || x < 0 || y < 0 || z < 0 || x >= CLASH_N || y >= CLASH_N || z >= CLASH_N) continue;
+            const near = clashCells.get(clashKey(x, y, z));
+            if (!near || x < 0 || y < 0 || z < 0 || x >= CLASH_CELLS || y >= CLASH_CELLS || z >= CLASH_CELLS) continue;
             for (const o of near) {
               if (s.cut === clashFrame) break;
               if (o.id > s.id && o.owner !== s.owner && o.cut !== clashFrame) clashPair(s, o, now);
@@ -1589,7 +1586,7 @@ function meet(a, b, now, ka, kb) {
   const vv = v.lengthSq(), t = vv > 0 ? clamp(-u.dot(v) / vv, 0, 1) : 0, reach = (a.reach + b.reach) / R;
   if (u.addScaledVector(v, t).lengthSq() > reach * reach) return null;
   const da = a0 + (a1 - a0) * t, db = b0 + (b1 - b0) * t;
-  return Math.abs(hitAlt(a, da) - hitAlt(b, db)) > a.reach + b.reach ? null : [da, db];
+  return Math.abs(altitudeOf(a, da) - altitudeOf(b, db)) > a.reach + b.reach ? null : [da, db];
 }
 
 function serverClash(a, b, now) {
@@ -1597,7 +1594,7 @@ function serverClash(a, b, now) {
   for (let t = now - CLASH_BACK; t <= now - Math.min(a.shift, b.shift) + CLASH_AHEAD; t += step) {
     const da = (a.sp * (t - a.t0 + a.shift)) / 1000, db = (b.sp * (t - b.t0 + b.shift)) / 1000;
     if (da < 0 || db < 0 || da > Math.min(a.rg, a.end) || db > Math.min(b.rg, b.end)) continue;
-    if (shotAt(a, da, clashA).distanceToSquared(shotAt(b, db, clashB)) <= reach * reach && Math.abs(hitAlt(a, da) - hitAlt(b, db)) <= a.reach + b.reach) return true;
+    if (shotAt(a, da, clashA).distanceToSquared(shotAt(b, db, clashB)) <= reach * reach && Math.abs(altitudeOf(a, da) - altitudeOf(b, db)) <= a.reach + b.reach) return true;
   }
   return false;
 }
@@ -1606,15 +1603,11 @@ function clashPair(a, b, now) {
   if (a.target === b || b.target === a) return;
   const seen = meet(a, b, now, 0, 0), at = a.shift === b.shift ? seen : seen && serverClash(a, b, now) ? seen : meet(a, b, now, a.shift, b.shift);
   if (!at) return;
-  const [da, db] = at, rockA = a.kind === SHOT_KIND.boulder, rockB = b.kind === SHOT_KIND.boulder;
-  if (rockA && rockB) return;
-  if (!rockA && !rockB) {
-    const [weak, dw, strong, ds] = a.damage <= b.damage ? [a, da, b, db] : [b, db, a, da];
-    if (strong.damage < SHOT_CANCEL.ratio * weak.damage) return;
-    strong.damage -= weak.damage;
-    cancelShot(weak, dw, strong);
-    if (strong.damage <= 0 || strong.damage < SHOT_CANCEL.survive * strong.damage0) cancelShot(strong, ds, weak);
-  } else cancelShot(rockA ? b : a, rockA ? db : da, rockA ? a : b);
+  const [da, db] = at, settled = settleClash(a, b, da, db);
+  if (!settled) return;
+  const [lost, dl, won, dw, spent] = settled;
+  cancelShot(lost, dl, won);
+  if (spent) cancelShot(won, dw, lost);
   shotAt(a, da, clashDir).add(shotAt(b, db, clashPos)).normalize();
   clashEffect(clashDir, (drawAlt(a, da) + drawAlt(b, db)) / 2, a, b);
 }
