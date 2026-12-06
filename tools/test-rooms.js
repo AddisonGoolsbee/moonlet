@@ -57,10 +57,16 @@ async function startServer(env) {
   const port = nextPort ? nextPort++ : await freePort();
   const server = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', ...env }, stdio: ['ignore', 'pipe', 'inherit'] });
   children.push(server);
-  server.stdout.on('data', (d) => process.env.VERBOSE && process.stdout.write(d));
-  const at = `http://127.0.0.1:${port}`;
-  for (let i = 0; i < 100 && !(await fetch(at).then((r) => r.ok, () => false)); i++) await sleep(100);
-  return at;
+  let out = '';
+  await new Promise((resolve, reject) => {
+    server.stdout.on('data', (d) => {
+      if (process.env.VERBOSE) process.stdout.write(d);
+      out += d;
+      if (out.includes('Moonlet on ')) resolve();
+    });
+    server.on('exit', (code) => reject(new Error(`server on port ${port} exited with ${code} before listening`)));
+  });
+  return `http://127.0.0.1:${port}`;
 }
 
 const own = !flag('url');
