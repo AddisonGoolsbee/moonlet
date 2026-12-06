@@ -1407,7 +1407,7 @@ export class Avatar {
     this.s.squash.v -= 4.5;
   }
 
-  update(dt, { moving, recoil, airborne, dash, swim, dive, vy = 0, speed = 1, glide = false }) {
+  update(dt, { moving, recoil, airborne, dash, swim, dive, vy = 0, speed = 1, glide = false, height = 0 }) {
     const spec = this.spec;
     const s = this.s;
     const h = Math.min(dt, 0.05);
@@ -1651,6 +1651,9 @@ export class Avatar {
     if (spec.flies) this.swarm.instanceMatrix.needsUpdate = true;
 
     const level = this.group.scale.y;
+    const drop = height / level;
+    this.shadow.position.y = 0.03 - drop;
+    this.shadow.scale.setScalar(1 / (1 + 0.12 * drop));
     const zoom = this.tagZoom / level;
     this.tag.scale.set(TAG_SIZE * zoom, ((TAG_SIZE * TAG_HEIGHT) / TAG_WIDTH) * zoom, 1);
     this.tag.position.y = 2 + spec.lift + (0.075 + (TAG_SIZE * TAG_HEIGHT) / TAG_WIDTH / 2) * zoom;

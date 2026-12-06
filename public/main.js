@@ -1752,10 +1752,14 @@ function clashEffect(dir, alt, a, b) {
   play('clash', nearness(dir) * 0.8);
 }
 
+// Drawn jump height and size are exaggerated so a jump reads from straight above; the boost is small below the height where shots still hit.
+const JUMP_SHOW = { lift: 1.6, grow: 0.28, at: 1.9 };
+const hopOf = (y) => (y > 0 ? 1 - Math.exp(-((y / JUMP_SHOW.at) ** 2)) : 0);
+
 function drawAlt(s, dist) {
   if (s.kind === SHOT_KIND.shell) return SHOT_ALT + (s.strike ? (1 - dist / s.rg) * EVENTS.ship.altitude : Math.sin((Math.PI * dist) / s.rg) * s.rg * ABILITY.lob.arc);
   const round = s.kind === SHOT_KIND.boulder || s.kind === SHOT_KIND.ember;
-  return Math.max(shotAltitude(dist, s.rg, s.lift), round ? s.r : 0.15) + s.h0 * Math.max(0, 1 - dist / LAUNCH_FADE);
+  return Math.max(shotAltitude(dist, s.rg, s.lift), round ? s.r : 0.15) + (s.h0 + JUMP_SHOW.lift * hopOf(s.h0)) * Math.max(0, 1 - dist / LAUNCH_FADE);
 }
 
 function updateShots() {
@@ -3898,6 +3902,14 @@ function updateAvatars(dt) {
       if (mine && !under) play('swimEnter', 0.8);
     }
     if (under && Math.random() < dt * 12) burst(tmpB.copy(a.p).multiplyScalar(R + a.base - 0.4), a.p, '#bfefff', 1, 2.5, 0.5);
+    const up = a.y > 0.05;
+    if (up !== Boolean(a.up)) {
+      a.up = up;
+      if (!a.dead && !wet && !a.dropping && !a.pilot) {
+        ringEffect(a.p, R + floor + 0.2, 0.3 * a.size, (up ? 1.9 : 2.5) * a.size, 0.32, '#ffffff', false);
+        burst(tmpB.copy(a.p).multiplyScalar(R + floor + 0.25), a.p, '#f3ead0', up ? 6 : 10, 4, 0.8);
+      }
+    }
     if (a.dropping && a.y <= 0.05) {
       a.dropping = false;
       ringEffect(a.p, R + ground(a.p) + 0.2, 0.4, 3.4, 0.45, '#8ff3ff', false);
@@ -3916,15 +3928,16 @@ function updateAvatars(dt) {
       }
       a.av.group.visible = true;
     }
-    a.av.group.position.copy(a.p).multiplyScalar(R + a.base + a.y + dying * dying * 2.2);
+    const hop = hopOf(a.y), lift = a.y + JUMP_SHOW.lift * hop;
+    a.av.group.position.copy(a.p).multiplyScalar(R + a.base + lift + dying * dying * 2.2);
     orient(a.av.group, a.p, a.f);
     if (dying) a.av.group.rotateY(dying * dying * 14);
     a.shown += (a.size - a.shown) * Math.min(1, dt * 4);
     const q = a.recoil * a.recoil;
     if (mine && me.warp) a.av.group.scale.setScalar(a.size * Math.max(0.03, me.warp === 1 ? 1 - me.warpT / 0.65 : me.warpT / 0.5));
     else if (dying) a.av.group.scale.setScalar(a.shown * (dying < 0.6 ? 1 + dying * 0.6 : 1.36 * (1 - (dying - 0.6) / 0.4) + 0.01));
-    else a.av.group.scale.set(a.shown * (1 + 0.1 * q), a.shown * (1 - 0.12 * q), a.shown * (1 + 0.16 * q));
-    a.av.update(dt, { moving: mine ? me.moving : a.mv === 1, recoil: a.recoil, airborne: a.y > 0.05, dash: mine && performance.now() < me.dashUntil, swim: wet && !under, dive: under, vy: a.vy ?? 0, speed: mine ? me.pace : 1, glide: mine ? me.air?.k === 0 : a.gliding });
+    else a.av.group.scale.set(a.shown * (1 + 0.1 * q), a.shown * (1 - 0.12 * q), a.shown * (1 + 0.16 * q)).multiplyScalar(1 + JUMP_SHOW.grow * hop);
+    a.av.update(dt, { height: Math.max(0, lift), moving: mine ? me.moving : a.mv === 1, recoil: a.recoil, airborne: up, dash: mine && performance.now() < me.dashUntil, swim: wet && !under, dive: under, vy: a.vy ?? 0, speed: mine ? me.pace : 1, glide: mine ? me.air?.k === 0 : a.gliding });
     if (a.id === leaderId && !a.dead && !mine && a !== killcam.watched) {
       beam.visible = true;
       beam.position.copy(a.p).multiplyScalar(R + ground(a.p) + 36);
@@ -4192,9 +4205,9 @@ function updatePips(now) {
   const mine = me.playing && !me.dead ? avatars.get(me.id) : null;
   pipSet('display', mine ? '' : 'none', (v) => { pips.style.display = v; });
   if (!mine) return;
-  const [x, y] = screenPoint(tmpA.copy(mine.av.group.position));
+  const [x, y] = screenPoint(tmpA.copy(mine.av.group.position).addScaledVector(tmpC.set(0, -1, 0).applyQuaternion(camera.quaternion), 0.55 * mine.shown));
   pipSet('left', `${x}px`, (v) => { pips.style.left = v; });
-  pipSet('top', `${y + 14}px`, (v) => { pips.style.top = v; });
+  pipSet('top', `${y + 4}px`, (v) => { pips.style.top = v; });
   const grounded = me.y === 0 && !me.pilot && !me.swimming, cooling = (now - me.landAt) / (JUMP_COOLDOWN * 1000);
   const popping = grounded && cooling >= 1 && now - me.landAt - JUMP_COOLDOWN * 1000 < 350;
   pipJump.classList.toggle('is-on', grounded && (cooling < 1 || popping));
