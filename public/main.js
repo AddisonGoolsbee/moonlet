@@ -2415,19 +2415,6 @@ function screenPoint(v) {
   return [(tmpB.x * 0.5 + 0.5) * window.innerWidth, (-tmpB.y * 0.5 + 0.5) * window.innerHeight];
 }
 
-function pointAt(kind, dir, show) {
-  if (!(show && me.playing && me.p.distanceTo(dir) * R > 14)) {
-    hud.setPointer(kind, 0, 0, 0, false);
-    return;
-  }
-  tmpA.copy(dir).sub(me.p);
-  tangentize(tmpA, me.p);
-  tmpB.crossVectors(me.c, me.p);
-  const angle = Math.atan2(tmpA.dot(tmpB), tmpA.dot(me.c));
-  const w = window.innerWidth, h = window.innerHeight;
-  hud.setPointer(kind, w / 2 + Math.sin(angle) * w * 0.22, h / 2 - Math.cos(angle) * h * 0.3, (angle * 180) / Math.PI, true);
-}
-
 const hitFrom = { dir: new THREE.Vector3(), until: 0 };
 
 function markAttacker(by) {
