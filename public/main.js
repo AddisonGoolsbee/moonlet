@@ -14,7 +14,7 @@ import { audio as sound } from './audio.js';
 const NODE_COLOR = { pine: '#3f9d4f', oak: '#6cc24a', elder: '#4fa844', palm: '#58b85a', rock: '#9aa3ad', crag: '#8d96a1', crystal: '#6fe9ff', mega: '#8ff3ff', core: '#ff7a1f', obsidian: '#6a4a8c', boom: '#ff5a2e' };
 const CONFETTI = ['#ff4d6d', '#ffd84a', '#5ff2d6', '#a26bff', '#6cc24a', '#ffffff'];
 const CRITTER_COLOR = { blob: '#35c7b0', hopper: '#ff8ad1', spitter: '#6fc04f', golem: '#8d939c', sentinel: '#bff6ff', golden: '#ffd23f', shard: '#fff3a6', turret: '#7ad155' };
-const BIOME_COLOR = { sand: '#f3e2a4', meadow: '#93d65c', forest: '#5cb04a', high: '#a59f93', snow: '#f6fbff', ash: '#4d4753', scorch: '#2b2430' };
+const BIOME_COLOR = { sand: '#f3e2a4', meadow: '#93d65c', forest: '#5cb04a', high: '#a59f93', snow: '#f6fbff', ash: '#4a424f', scorch: '#2b2430', cinder: '#66584c', ember: '#5c2422' };
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const SWIM_DEPTH = -1;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -538,7 +538,7 @@ function updateNodes(dt) {
 }
 
 let placeGeos = null;
-const places = { holes: [], holeGlows: [], holeRings: [], geysers: [], zones: new Map(), swirl: [], vents: [], steamAt: 0, sprayAt: 0 };
+const places = { holes: [], holeGlows: [], holeRings: [], geysers: [], zones: new Map(), swirl: [], vents: [], lavaAt: 0, steamAt: 0, sprayAt: 0 };
 const sprayGeo = new THREE.CylinderGeometry(0.16, 0.3, 1, 10, 1, true).translate(0, 0.5, 0);
 const sprayMaterial = new THREE.MeshBasicMaterial({ color: '#a8ecff', transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide });
 
@@ -640,73 +640,189 @@ function capMesh(dir, radius, altitude, material) {
 const lavaMaterial = new THREE.ShaderMaterial({
   side: THREE.DoubleSide,
   fog: true,
-  uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uTime: { value: 0 } }]),
+  uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uTime: { value: 0 }, uTones: { value: ['#ffc247', '#ff8f1f', '#f45f1a', '#a8300f', '#2a1c22', '#5a2416'].map((hex) => new THREE.Color(hex)) } }]),
   vertexShader: `
     #include <fog_pars_vertex>
-    attribute float edge;
-    varying float vEdge;
-    varying vec3 vSpot;
+    uniform float uTime;
+    attribute float heat;
+    attribute float seed;
+    varying float vHeat;
+    varying float vSeed;
     void main() {
-      vEdge = edge;
-      vSpot = position;
-      vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+      vHeat = heat;
+      vSeed = seed;
+      vec3 spot = position + normalize(position) * 0.07 * sin(uTime * 1.5 + position.x * 2.1 + position.y * 1.3 + position.z * 1.7);
+      vec4 mvPosition = modelViewMatrix * vec4(spot, 1.0);
       gl_Position = projectionMatrix * mvPosition;
       #include <fog_vertex>
     }`,
   fragmentShader: `
     #include <fog_pars_fragment>
     uniform float uTime;
-    varying float vEdge;
-    varying vec3 vSpot;
+    uniform vec3 uTones[6];
+    varying float vHeat;
+    varying float vSeed;
     void main() {
-      vec3 p = vSpot * 1.3;
-      float churn = sin(p.x + uTime * 0.7) * sin(p.y * 1.3 - uTime * 0.5) + sin(p.z * 1.7 + uTime * 0.6) * sin((p.x + p.y) * 0.9 - uTime * 0.4);
-      float heat = 1.0 - vEdge + churn * 0.09;
-      vec3 color = heat > 0.74 ? vec3(1.9, 1.3, 0.32) : heat > 0.46 ? vec3(1.7, 0.66, 0.1) : heat > 0.3 ? vec3(0.95, 0.2, 0.05) : vec3(0.13, 0.06, 0.08);
-      if (churn > 1.15 && heat > 0.46) color = vec3(0.42, 0.13, 0.08);
+      float glow = vHeat + 0.11 * sin(uTime * (0.5 + vSeed * 1.3) + vSeed * 40.0);
+      vec3 color = glow > 0.8 ? uTones[0] : glow > 0.55 ? uTones[1] : glow > 0.32 ? uTones[2] : glow > 0.16 ? uTones[3] : uTones[4];
+      if (vSeed > 0.94 && vHeat > 0.45 && sin(uTime * 0.22 + vSeed * 90.0) > 0.0) color = uTones[5];
       gl_FragColor = vec4(color, 1.0);
       #include <fog_fragment>
     }`,
 });
 const LAVA_SKIRT = 0.8, LAVA_SINK = 0.15;
 
-// The lava as one mesh: a fan over the crater lake and each foot pool, and a ribbon down each river. `edge` runs from 0 in the hot middle to 1 on a dark skirt that the banks cut into.
+// The lava as one faceted sheet, like the sea: rings over the crater lake and each foot pool, strips down each river. Every face glows by how far it sits from the banks, and the dark outer faces are what the ground cuts into.
 function buildLava(L) {
-  const spots = [], edges = [], faces = [], level = (p) => R + world.height(p.x, p.y, p.z) + PLACES.volcano.dig - LAVA_SINK;
+  const spots = [], cool = [], faces = [], vec = (p) => new THREE.Vector3(p[0], p[1], p[2]);
+  const level = (p) => R + world.height(p.x, p.y, p.z) + PLACES.volcano.dig - LAVA_SINK;
   const put = (dir, altitude, edge) => {
     spots.push(dir.x * altitude, dir.y * altitude, dir.z * altitude);
-    edges.push(edge);
-    return edges.length - 1;
+    cool.push(edge);
+    return cool.length - 1;
   };
-  const fan = (center, rim, lift) => {
-    const altitude = level(center) + lift, hub = put(center, altitude, 0), n = rim.length, rings = [0.55, 0.9, 1].map((k, i) => rim.map((p) => {
-      const reach = center.distanceTo(p) * R, at = i === 2 ? (reach + LAVA_SKIRT) / reach : k;
-      return put(tmpA.copy(center).lerp(p, at).normalize(), altitude, [0.25, 0.55, 1][i]);
-    }));
-    for (let j = 0; j < n; j++) {
-      const next = (j + 1) % n;
-      faces.push(hub, rings[0][j], rings[0][next]);
-      for (let i = 0; i < 2; i++) faces.push(rings[i][j], rings[i + 1][j], rings[i + 1][next], rings[i][j], rings[i + 1][next], rings[i][next]);
+  const quad = (a, b, c, d) => faces.push(a, b, c, a, c, d);
+  // A pool as a jittered triangle lattice, so its facets have no centre to radiate from.
+  const sheet = (center, rim, lift) => {
+    const altitude = level(center) + lift, u = anyTangent(center, new THREE.Vector3()), v = new THREE.Vector3().crossVectors(center, u), n = rim.length;
+    const shore = rim.map((p) => [Math.atan2(p.dot(v), p.dot(u)), Math.hypot(p.dot(u), p.dot(v)) * R]).sort((a, b) => a[0] - b[0]);
+    const reachAt = (turn) => {
+      let hi = shore.findIndex(([a]) => a > turn);
+      if (hi < 0) hi = 0;
+      const [from, near] = shore[(hi + n - 1) % n], [to, far] = shore[hi], span = (to - from + Math.PI * 2) % (Math.PI * 2);
+      return near + (far - near) * (((turn - from + Math.PI * 2) % (Math.PI * 2)) / span);
+    };
+    const step = 0.8, rows = Math.ceil((Math.max(...shore.map(([, reach]) => reach)) + LAVA_SKIRT) / (step * 0.866)) + 1, grid = new Map();
+    const at = (i, j) => {
+      const key = i * 1000 + j;
+      if (!grid.has(key)) {
+        const x = (i + (j & 1) * 0.5 + (hash(key) - 0.5) * 0.45) * step, y = (j + (hash(key + 77) - 0.5) * 0.45) * step * 0.866, reach = Math.hypot(x, y), bank = reachAt(Math.atan2(y, x));
+        const dir = new THREE.Vector3().copy(center).addScaledVector(u, x / R).addScaledVector(v, y / R).normalize(), edge = reach <= bank ? 0.75 * (reach / bank) ** 1.5 : 0.75 + 0.25 * Math.min(1, (reach - bank) / LAVA_SKIRT);
+        grid.set(key, { id: put(dir, altitude, edge), out: reach - bank, dir });
+        if (edge < 0.4 && hash(key + 5) < 0.5) places.vents.push({ dir, altitude, still: true });
+      }
+      return grid.get(key);
+    };
+    const face = (a, b, c) => {
+      if ((a.out + b.out + c.out) / 3 < LAVA_SKIRT * 0.85) faces.push(a.id, b.id, c.id);
+    };
+    for (let j = -rows; j < rows; j++) {
+      for (let i = -rows; i < rows; i++) {
+        const lean = j & 1;
+        face(at(i, j), at(i + 1, j), at(i + lean, j + 1));
+        face(lean ? at(i, j) : at(i + 1, j), at(i + 1, j + 1), at(i, j + 1));
+      }
     }
   };
-  const vec = (p) => new THREE.Vector3(p[0], p[1], p[2]);
-  fan(places.volcano, L.lake.map(vec), 0);
+  sheet(places.volcano, L.lake.map(vec), 0);
   for (const river of L.rivers) {
     const path = river.map((station) => ({ dir: vec(station.p), r: station.r })), pool = path.pop(), rows = [];
     path.forEach((station, i) => {
       const side = tmpB.copy(path[Math.min(path.length - 1, i + 1)].dir).sub(path[Math.max(0, i - 1)].dir).cross(station.dir).normalize(), altitude = level(station.dir) + 0.03;
-      rows.push([[-station.r - LAVA_SKIRT, 1], [-station.r * 0.8, 0.5], [0, 0], [station.r * 0.8, 0.5], [station.r + LAVA_SKIRT, 1]].map(([off, edge]) => put(tmpA.copy(station.dir).addScaledVector(side, off / R).normalize(), altitude, edge)));
+      rows.push([[-station.r - LAVA_SKIRT, 1], [-station.r, 0.75], [-station.r * 0.4, 0.2], [station.r * 0.4, 0.2], [station.r, 0.75], [station.r + LAVA_SKIRT, 1]].map(([off, edge]) => put(tmpA.copy(station.dir).addScaledVector(side, off / R).normalize(), altitude, edge)));
+      if (i % 2) places.vents.push({ dir: station.dir, altitude, still: false });
     });
-    for (let i = 0; i < rows.length - 1; i++) for (let j = 0; j < 4; j++) faces.push(rows[i][j], rows[i + 1][j], rows[i + 1][j + 1], rows[i][j], rows[i + 1][j + 1], rows[i][j + 1]);
+    for (let i = 0; i < rows.length - 1; i++) for (let j = 0; j < 5; j++) quad(rows[i][j], rows[i + 1][j], rows[i + 1][j + 1], rows[i][j + 1]);
     const u = anyTangent(pool.dir, new THREE.Vector3()), v = new THREE.Vector3().crossVectors(pool.dir, u);
-    fan(pool.dir, Array.from({ length: 24 }, (_, i) => new THREE.Vector3().copy(pool.dir).addScaledVector(u, (Math.cos(i * Math.PI / 12) * pool.r) / R).addScaledVector(v, (Math.sin(i * Math.PI / 12) * pool.r) / R).normalize()), 0.015);
-    places.vents.push(pool.dir, ...path.filter((_, i) => i % 4 === 2).map((station) => station.dir));
+    sheet(pool.dir, Array.from({ length: 16 }, (_, i) => new THREE.Vector3().copy(pool.dir).addScaledVector(u, (Math.cos(i * Math.PI / 8) * pool.r) / R).addScaledVector(v, (Math.sin(i * Math.PI / 8) * pool.r) / R).normalize()), 0.015);
+  }
+  const position = new Float32Array(faces.length * 3), heat = new Float32Array(faces.length), seed = new Float32Array(faces.length);
+  for (let f = 0; f < faces.length; f += 3) {
+    const [a, b, c] = [faces[f], faces[f + 1], faces[f + 2]], warm = 1 - (cool[a] + cool[b] + cool[c]) / 3, roll = hash(f + 7);
+    [a, b, c].forEach((v, k) => {
+      position.set(spots.slice(v * 3, v * 3 + 3), (f + k) * 3);
+      heat[f + k] = warm;
+      seed[f + k] = roll;
+    });
   }
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(spots, 3));
-  geo.setAttribute('edge', new THREE.Float32BufferAttribute(edges, 1));
-  geo.setIndex(faces);
+  geo.setAttribute('position', new THREE.BufferAttribute(position, 3));
+  geo.setAttribute('heat', new THREE.BufferAttribute(heat, 1));
+  geo.setAttribute('seed', new THREE.BufferAttribute(seed, 1));
   scene.add(new THREE.Mesh(geo, lavaMaterial));
+}
+
+const SMOKE = 14, LOBES = 3, EMBERS = 70, BUBBLES = 8, SPATTER = 28;
+const smokeMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 12, 8), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.93, depthWrite: false }), SMOKE * LOBES);
+const emberMesh = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.15, 0), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }), EMBERS);
+const spatterMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.2, 8, 6), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }), SPATTER);
+const bubbleMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 6), new THREE.MeshBasicMaterial({ color: '#ffb02e' }), BUBBLES);
+const SMOKE_LOW = new THREE.Color('#6a4a44'), SMOKE_MID = new THREE.Color('#4b4652'), SMOKE_HIGH = new THREE.Color('#8b8894'), EMBER_HOT = new THREE.Color('#ffd35c'), EMBER_COOL = new THREE.Color('#ff5a1f');
+const embers = Array.from({ length: EMBERS }, () => ({ at: null, t: Math.random(), pace: 0.32 + Math.random() * 0.22, rise: 2.4 + Math.random() * 2.6, sway: Math.random() * 6, size: 0.6 + Math.random() * 0.8, x: 0, z: 0 }));
+const bubbles = Array.from({ length: BUBBLES }, () => ({ at: null, t: Math.random(), pace: 0.35 + Math.random() * 0.35, size: 0.28 + Math.random() * 0.3 }));
+const spatter = Array.from({ length: SPATTER }, () => ({ pos: new THREE.Vector3(), vel: new THREE.Vector3(), up: new THREE.Vector3(), floor: 0, life: 0, max: 1 }));
+let spatterIn = 1, spatterNext = 0;
+for (const mesh of [smokeMesh, emberMesh, bubbleMesh, spatterMesh]) {
+  mesh.frustumCulled = false;
+  scene.add(mesh);
+}
+
+// The volcano's own air: a smoke column that swells as it climbs, embers drifting up off the lava, and bubbles that grow on the lake and burst.
+function updateVolcano(dt, t) {
+  const top = R + PLACES.volcano.floor, pick = (list) => list[Math.floor(Math.random() * list.length)];
+  anyTangent(places.volcano, tmpB);
+  tmpD.crossVectors(places.volcano, tmpB);
+  tmpQ.identity();
+  for (let i = 0; i < SMOKE; i++) {
+    const k = (t * 0.085 + i / SMOKE) % 1, swell = Math.min(1, k / 0.14) * Math.min(1, (1 - k) / 0.3), wide = (0.7 + 2.6 * k) * swell;
+    tmpA.copy(places.volcano).multiplyScalar(top + 2.4 + k * 18).addScaledVector(tmpB, k * k * 7 + Math.sin(i * 2.4 + k * 5) * (0.4 + k * 1.6)).addScaledVector(tmpD, Math.cos(i * 1.7 + k * 4) * (0.4 + k * 1.6));
+    tmpColor.lerpColors(k < 0.25 ? SMOKE_LOW : SMOKE_MID, k < 0.25 ? SMOKE_MID : SMOKE_HIGH, k < 0.25 ? k / 0.25 : (k - 0.25) / 0.75);
+    for (let lobe = 0; lobe < LOBES; lobe++) {
+      const turn = i * 1.9 + lobe * 2.1 + k * 1.5, size = wide * (lobe ? 0.72 : 1);
+      tmpC.copy(tmpA).addScaledVector(tmpB, lobe ? Math.cos(turn) * wide * 0.7 : 0).addScaledVector(tmpD, lobe ? Math.sin(turn) * wide * 0.7 : 0).addScaledVector(places.volcano, lobe ? (lobe - 1.5) * wide * 0.5 : 0);
+      smokeMesh.setMatrixAt(i * LOBES + lobe, tmpM.compose(tmpC, tmpQ, tmpS.set(size, size * 0.86, size)));
+      smokeMesh.setColorAt(i * LOBES + lobe, tmpColor);
+    }
+  }
+  embers.forEach((e, i) => {
+    e.t += dt * e.pace;
+    if (e.t >= 1 || !e.at) {
+      e.t %= 1;
+      e.at = pick(places.vents);
+      e.x = (Math.random() - 0.5) * 1.2;
+      e.z = (Math.random() - 0.5) * 1.2;
+    }
+    const drift = Math.sin(e.sway + e.t * 7) * 0.35, size = e.size * Math.sin(Math.PI * Math.sqrt(e.t));
+    tmpC.copy(e.at.dir).multiplyScalar(e.at.altitude + 0.2 + e.t * e.rise).addScaledVector(tmpB, e.x + drift).addScaledVector(tmpD, e.z + Math.cos(e.sway + e.t * 5) * 0.3);
+    emberMesh.setMatrixAt(i, tmpM.compose(tmpC, tmpQ2.setFromAxisAngle(places.volcano, e.sway + e.t * 9), tmpS.setScalar(size)));
+    emberMesh.setColorAt(i, tmpColor.lerpColors(EMBER_HOT, EMBER_COOL, e.t));
+  });
+  bubbles.forEach((b, i) => {
+    b.t += dt * b.pace;
+    if (b.t >= 1 || !b.at) {
+      if (b.at && nearness(b.at.dir) > 0) burst(tmpC.copy(b.at.dir).multiplyScalar(b.at.altitude + 0.2), b.at.dir, Math.random() < 0.5 ? '#ffb02e' : '#ff6a1f', 5, 3.2, 0.9);
+      b.t %= 1;
+      b.at = pick(places.vents.filter((vent) => vent.still));
+    }
+    const size = b.size * (0.25 + 0.75 * b.t * b.t);
+    bubbleMesh.setMatrixAt(i, tmpM.compose(tmpC.copy(b.at.dir).multiplyScalar(b.at.altitude), tmpQ.setFromUnitVectors(Y_AXIS, b.at.dir), tmpS.set(size, size * (0.5 + 0.5 * b.t), size)));
+  });
+  tmpQ.identity();
+  spatterIn -= dt;
+  if (spatterIn <= 0) {
+    spatterIn = 1.2 + Math.random() * 1.8;
+    const from = pick(places.vents.filter((vent) => vent.still));
+    for (let n = 5 + Math.floor(Math.random() * 4); n > 0; n--) {
+      const blob = spatter[spatterNext = (spatterNext + 1) % SPATTER];
+      blob.up.copy(from.dir);
+      blob.floor = from.altitude;
+      blob.pos.copy(from.dir).multiplyScalar(from.altitude + 0.1);
+      blob.vel.copy(from.dir).multiplyScalar(5 + Math.random() * 4.5).addScaledVector(tmpB, (Math.random() - 0.5) * 3.4).addScaledVector(tmpD, (Math.random() - 0.5) * 3.4);
+      blob.life = blob.max = 1.6;
+    }
+  }
+  spatter.forEach((blob, i) => {
+    if (blob.life > 0) {
+      blob.life -= dt;
+      blob.vel.addScaledVector(blob.up, -13 * dt);
+      blob.pos.addScaledVector(blob.vel, dt);
+      if (blob.pos.dot(blob.up) < blob.floor) blob.life = 0;
+    }
+    spatterMesh.setMatrixAt(i, tmpM.compose(blob.pos, tmpQ, tmpS.setScalar(blob.life > 0 ? 0.55 + 0.75 * (blob.life / blob.max) : 0)));
+    spatterMesh.setColorAt(i, tmpColor.lerpColors(EMBER_COOL, EMBER_HOT, Math.max(0, blob.life / blob.max)));
+  });
+  for (const mesh of [smokeMesh, emberMesh, bubbleMesh, spatterMesh]) mesh.instanceMatrix.needsUpdate = true;
+  smokeMesh.instanceColor.needsUpdate = emberMesh.instanceColor.needsUpdate = spatterMesh.instanceColor.needsUpdate = true;
 }
 
 function buildPlaces() {
@@ -728,7 +844,6 @@ function buildPlaces() {
   });
   scene.add(rocks);
   capMesh(places.springs, 8.6, R + 0.09, new THREE.MeshBasicMaterial({ color: '#5ff2d6', transparent: true, opacity: 0.86, depthWrite: false }));
-  places.vents.push(places.volcano);
   buildLava(L);
   for (const p of L.holes) {
     const dir = vec(p);
@@ -885,6 +1000,8 @@ function eruptGeyser(g, now) {
 function updatePlaces(now) {
   const t = now / 1000;
   swirlMaterial.uniforms.uTime.value = lavaMaterial.uniforms.uTime.value = t;
+  updateVolcano(Math.min(0.1, t - places.lavaAt), t);
+  places.lavaAt = t;
   const recharge = me.playing ? Math.max(0, me.warpAt - now) / (PLACES.hole.cooldown * 1000) : 0;
   rechargeMaterial.uniforms.uDone.value = 1 - recharge;
   for (const ring of places.holeRings) ring.visible = recharge > 0;
@@ -918,9 +1035,6 @@ function updatePlaces(now) {
   burst(tmpB.copy(tmpA).multiplyScalar(R + 0.3), tmpA, '#e8fffb', 1, 1.6);
   const hole = places.holes[Math.floor(Math.random() * 2)];
   burst(tmpB.copy(hole).multiplyScalar(R + world.height(hole.x, hole.y, hole.z) + 1.5), hole, Math.random() < 0.5 ? '#a26bff' : '#5ff2ff', 2, 3.5, 0.8);
-  const vent = places.vents[Math.floor(Math.random() * places.vents.length)];
-  burst(tmpB.copy(vent).multiplyScalar(R + ground(vent) + PLACES.volcano.dig), vent, '#ff7a2e', 2, 4, 1);
-  burst(tmpB.copy(places.volcano).multiplyScalar(R + PLACES.volcano.floor + 1 + Math.random() * 3), places.volcano, Math.random() < 0.5 ? '#3d3742' : '#57505c', 3, 7, 3.2);
 }
 
 const P_MAX = 420;

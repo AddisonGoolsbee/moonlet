@@ -659,7 +659,7 @@ export function makeWorld(seed) {
     if (d < V.radius) {
       const turn = bearing(x, y, z);
       const open = lava.rivers.reduce((most, river) => Math.max(most, Math.exp(-((Math.atan2(Math.sin(turn - river.turn), Math.cos(turn - river.turn)) / V.breach) ** 2))), 0);
-      const lip = V.floor + (V.lip - V.floor + V.jag * fbm(terrain, x * 9, y * 9, z * 9, 2)) * (1 - open);
+      const lip = V.floor + (V.lip - V.floor + V.jag * (Math.abs(fbm(terrain, x * 7, y * 7, z * 7, 2)) * 2 - 0.35)) * (1 - open);
       if (d > V.rim) h += (lip - h) * ramp(V.radius, V.rim, d);
       else h = V.floor + (lip - V.floor) * ramp(V.crater, V.rim, d);
       h -= V.dig * ramp(V.bank, 0, lavaGap(x, y, z));
@@ -711,7 +711,8 @@ export function makeWorld(seed) {
 
   const biome = (x, y, z, h) => {
     const p = [x, y, z];
-    if (units(p, volcano) < V.radius - 1) return lavaGap(x, y, z) < 1.1 || units(p, volcano) < V.crater ? 'scorch' : 'ash';
+    const reach = units(p, volcano);
+    if (reach < V.radius - 1) return lavaGap(x, y, z) < 0.9 ? 'ember' : reach < V.crater + 0.6 ? 'scorch' : reach > V.rim + 5 ? 'cinder' : 'ash';
     if (landmarks.holes.some((hole) => units(p, hole) < 4)) return 'high';
     if (h < 0.3) return 'sand';
     const m = fbm(moisture, x * 2.9, y * 2.9, z * 2.9, 3);
