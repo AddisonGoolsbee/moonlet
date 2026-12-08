@@ -4041,7 +4041,7 @@ function updateMe(dt, now) {
         burst(tmpA.copy(mine.av.group.position).addScaledVector(me.p, 0.6), me.p, '#6dff9a', 5, 2.4, 0.8);
       }
     }
-    hud.setTag(moonPilot() ? 'Click throws moon rocks' : me.pilot ? 'Look down to aim closer' : avatars.get(me.id)?.prot ? 'Spawn shield' : soaking ? 'Hot springs: healing, no shooting' : me.diving ? 'Diving: nothing can hit you' : me.swimming ? 'Swimming: no shooting' : eventOn('eclipse') || isNight(me.p.toArray(), sunNow) ? 'Dark side: more points, more danger' : eventOn('gravity') ? 'Low gravity' : me.heat >= 1 ? 'Spun up: top fire rate, slow walk' : me.heat > 0 ? 'Spinning up' : me.auto ? 'Auto fire on' : null);
+    hud.setTag(moonPilot() ? 'Click throws moon rocks' : me.pilot ? 'Look down to aim closer' : avatars.get(me.id)?.prot ? 'Spawn shield' : soaking ? 'Hot springs: healing, no shooting' : me.diving ? 'Diving: nothing can hit you' : me.swimming ? 'Swimming: no shooting' : eventOn('eclipse') || isNight(me.p.toArray(), sunNow) ? 'Dark: more points, more danger' : eventOn('gravity') ? 'Low gravity' : me.heat >= 1 ? 'Spun up: top fire rate, slow walk' : me.heat > 0 ? 'Spinning up' : me.auto ? 'Auto fire on' : null);
     if (me.stats.ramp && held && now - me.lastFire < 500) me.heat = Math.min(1, me.heat + dt / ABILITY.ramp.time);
     else if (!held || now - me.lastFire > 600) me.heat = 0;
     const rate = (moonPilot() ? ASCEND.rocks.rate : me.pilot ? EVENTS.ship.laser.rate : me.stats.fireRate * (me.stats.ramp ? 1 + (me.stats.ramp - 1) * me.heat : 1)) * 0.97;

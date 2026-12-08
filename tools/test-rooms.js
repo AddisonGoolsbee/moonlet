@@ -328,7 +328,12 @@ if (own) {
     player.ws.addEventListener('close', () => r(true));
     setTimeout(() => r(false), 6000);
   });
-  check('a room closes at its age limit even with a player in it', closed && (await api(`/api/rooms/${first.body.code}`, {}, brief)).status === 404);
+  let listed = closed;
+  for (let i = 0; listed && i < 40; i++) {
+    listed = (await api(`/api/rooms/${first.body.code}`, {}, brief)).status !== 404;
+    if (listed) await sleep(100);
+  }
+  check('a room closes at its age limit even with a player in it', closed && !listed);
 }
 
 // Browser
