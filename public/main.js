@@ -864,6 +864,7 @@ function buildPlaces() {
   });
   scene.add(rocks);
   capMesh(places.springs, 8.6, R + 0.09, new THREE.MeshBasicMaterial({ color: '#5ff2d6', transparent: true, opacity: 0.86, depthWrite: false }));
+  ringMark(places.springs, PLACES.springs.radius, RING_GOLD, 0.09);
   buildLava(L);
   for (const p of L.holes) {
     const dir = vec(p);
@@ -895,31 +896,130 @@ function buildPlaces() {
   }
 }
 
-// A disc laid over the terrain: every vertex sits `lift` above the ground under it.
-function drapedDisc(dir, radius, lift, color, opacity) {
-  const rings = Math.ceil(radius), spokes = 48, spots = [], faces = [];
-  const u = anyTangent(dir, new THREE.Vector3()), v = new THREE.Vector3().crossVectors(dir, u);
-  const put = (a, turn) => {
-    tmpA.copy(dir).multiplyScalar(Math.cos(a)).addScaledVector(u, Math.sin(a) * Math.cos(turn)).addScaledVector(v, Math.sin(a) * Math.sin(turn)).normalize();
-    tmpA.multiplyScalar(R + ground(tmpA) + lift);
-    spots.push(tmpA.x, tmpA.y, tmpA.z);
-  };
-  put(0, 0);
-  for (let i = 1; i <= rings; i++) for (let j = 0; j < spokes; j++) put((radius * i) / rings / R, (j / spokes) * Math.PI * 2);
+// Red ring means get out, gold ring means get in. White is your own blast, which never hurts you.
+const RING_RED = '#ff4a2e', RING_GOLD = '#ffd84a', RING_WIDTH = 0.6;
+const ringFor = (owner) => (owner === me.id ? '#ffffff' : RING_RED);
+const ringPulse = () => 0.78 + Math.sin(performance.now() / 60) * 0.22;
+const markPool = [], markU = new THREE.Vector3(), markV = new THREE.Vector3(), markP = new THREE.Vector3();
+const MARK = {
+  transparent: true,
+  depthWrite: false,
+  side: THREE.DoubleSide,
+  fog: true,
+  vertexShader: `
+    #include <fog_pars_vertex>
+    attribute vec2 spot; varying vec2 vUv; varying vec2 vSpot;
+    void main() {
+      vUv = uv;
+      vSpot = spot;
+      vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+      gl_Position = projectionMatrix * mvPosition;
+      #include <fog_vertex>
+    }`,
+  fragmentShader: `
+    #include <fog_pars_fragment>
+    uniform vec3 uColor; uniform float uFill, uGlow, uWash; varying vec2 vUv; varying vec2 vSpot;
+    void main() {
+      bool rim = vUv.y < 0.999, hatch = vUv.x < uFill && fract((vSpot.x + vSpot.y) * 0.5) < 0.45;
+      float a = rim ? 1.0 : hatch ? 0.9 : uWash;
+      if (a == 0.0) discard;
+      gl_FragColor = vec4(rim && abs(vUv.y - 0.5) > 0.3 ? vec3(0.01, 0.015, 0.04) : uColor * uGlow, a);
+      #include <fog_fragment>
+    }`,
+};
+
+// A shape laid over the terrain from flat `spots` around its centre: an inked rim, striped as far out as `fill`. Its uv is how far out a vertex is, and 0 on the rim or 1 inside it.
+function groundMark(spots, faces, uv, color, floor = -Infinity) {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(spots.length * 1.5, 3));
+  geo.setAttribute('spot', new THREE.Float32BufferAttribute(spots, 2));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(faces);
+  const material = markPool.pop() ?? new THREE.ShaderMaterial({ ...MARK, uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uColor: { value: new THREE.Color() }, uFill: { value: 0 }, uGlow: { value: 1 }, uWash: { value: 0 } }]) });
+  material.uniforms.uColor.value.set(color);
+  material.uniforms.uWash.value = color === RING_GOLD ? 0.2 : 0;
+  const mark = { mesh: new THREE.Mesh(geo, material), floor };
+  mark.mesh.frustumCulled = false;
+  scene.add(mark.mesh);
+  setMark(mark, 0, 1);
+  return mark;
+}
+
+function placeMark(mark, dir, heading) {
+  const pos = mark.mesh.geometry.attributes.position, spots = mark.mesh.geometry.attributes.spot.array;
+  if (heading) tangentize(markV.copy(heading), dir);
+  else anyTangent(dir, markV);
+  markU.crossVectors(markV, dir);
+  for (let i = 0; i < pos.count; i++) {
+    const x = spots[i * 2], y = spots[i * 2 + 1], d = Math.hypot(x, y), s = d ? Math.sin(d / R) / d : 0;
+    markP.copy(dir).multiplyScalar(Math.cos(d / R)).addScaledVector(markU, x * s).addScaledVector(markV, y * s);
+    markP.multiplyScalar(R + Math.max(ground(markP), mark.floor) + 0.3);
+    pos.setXYZ(i, markP.x, markP.y, markP.z);
+  }
+  pos.needsUpdate = true;
+}
+
+function setMark(mark, fill, glow) {
+  mark.mesh.material.uniforms.uFill.value = fill;
+  mark.mesh.material.uniforms.uGlow.value = glow;
+}
+
+function dropMark(mark) {
+  scene.remove(mark.mesh);
+  mark.mesh.geometry.dispose();
+  markPool.push(mark.mesh.material);
+}
+
+// Holds a ring on a moving spot for as long as `on` is true.
+function keepMark(mark, on, dir, radius, color) {
+  if (!on) {
+    if (mark) dropMark(mark);
+    return null;
+  }
+  if (!mark) return ringMark(dir, radius, color);
+  placeMark(mark, dir);
+  return mark;
+}
+
+function ringMark(dir, radius, color, floor) {
+  const inner = radius - RING_WIDTH, rings = Math.ceil(inner), spokes = 48, spots = [0, 0], uv = [0, 1], faces = [];
+  for (let i = 1; i <= rings + 1; i++) {
+    const r = i > rings ? radius : (inner * i) / rings;
+    for (let j = 0; j < spokes; j++) {
+      const turn = (j / spokes) * Math.PI * 2;
+      spots.push(r * Math.cos(turn), r * Math.sin(turn));
+      uv.push(Math.min(1, i / rings), i > rings ? 0 : 1);
+    }
+  }
   for (let j = 0; j < spokes; j++) {
     const next = (j + 1) % spokes;
     faces.push(0, 1 + j, 1 + next);
-    for (let i = 1; i < rings; i++) {
+    for (let i = 1; i <= rings; i++) {
       const a = 1 + (i - 1) * spokes, b = a + spokes;
       faces.push(a + j, b + j, b + next, a + j, b + next, a + next);
     }
   }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(spots, 3));
-  geo.setIndex(faces);
-  const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide }));
-  scene.add(mesh);
-  return mesh;
+  const mark = groundMark(spots, faces, uv, color, floor);
+  placeMark(mark, dir);
+  return mark;
+}
+
+function laneMark(half, length, color) {
+  const xs = [-half, RING_WIDTH - half, half - RING_WIDTH, half], ys = [0], steps = Math.ceil(length / 1.5), spots = [], uv = [], faces = [];
+  for (let i = 0; i <= steps; i++) ys.push(RING_WIDTH + ((length - 2 * RING_WIDTH) * i) / steps);
+  ys.push(length);
+  ys.forEach((y, i) => xs.forEach((x, j) => {
+    spots.push(x, y);
+    uv.push(y / length, i > 0 && i < ys.length - 1 && j > 0 && j < 3 ? 1 : 0);
+    if (i < ys.length - 1 && j < 3) faces.push(i * 4 + j, i * 4 + j + 4, i * 4 + j + 5, i * 4 + j, i * 4 + j + 5, i * 4 + j + 1);
+  }));
+  return groundMark(spots, faces, uv, color);
+}
+
+const warnings = [];
+
+function warnGround(dir, radius, seconds, color) {
+  warnings.push({ mark: ringMark(dir, radius, color), t: 0, seconds });
 }
 
 const hill = { ring: null, dir: new THREE.Vector3() };
@@ -927,14 +1027,12 @@ const hill = { ring: null, dir: new THREE.Vector3() };
 function startHill(p) {
   endHill();
   hill.dir.set(p[0], p[1], p[2]).normalize();
-  hill.ring = drapedDisc(hill.dir, EVENTS.hill.radius, 0.3, '#6dff9a', 0.26);
+  hill.ring = ringMark(hill.dir, EVENTS.hill.radius, RING_GOLD);
 }
 
 function endHill() {
   if (!hill.ring) return;
-  scene.remove(hill.ring);
-  hill.ring.geometry.dispose();
-  hill.ring.material.dispose();
+  dropMark(hill.ring);
   hill.ring = null;
 }
 
@@ -955,8 +1053,9 @@ const flameBody = flameMesh('#ff5a1f', 0.62, 1);
 function addZone(z) {
   const dir = new THREE.Vector3(z.p[0], z.p[1], z.p[2]).normalize();
   const goo = z.kind === 'goo';
-  const zone = { dir, r: z.r, until: z.until, start: serverNow(), goo, flames: [], mesh: flatDisc(dir, z.r, R + ground(dir) + 0.22, goo ? '#7dff4a' : '#3a1408', goo ? 0.5 : 0.55) };
+  const zone = { dir, r: z.r, until: z.until, start: serverNow(), goo, flames: [], mesh: flatDisc(dir, z.r, R + ground(dir) + 0.22, goo ? '#7dff4a' : '#3a1408', goo ? 0.5 : 0.55), ring: null };
   if (!goo) {
+    zone.ring = ringMark(dir, z.r, RING_RED);
     const u = tmpA.set(dir.y, -dir.x, 0.3).cross(dir).normalize().clone(), v = tmpB.crossVectors(dir, u).clone();
     for (let i = Math.min(24, Math.max(5, Math.round(z.r * 1.8))); i > 0; i--) {
       const a = Math.random() * Math.PI * 2, d = z.r * Math.sqrt(Math.random()) * 0.9;
@@ -1044,6 +1143,7 @@ function updatePlaces(now) {
     }
     scene.remove(z.mesh);
     z.mesh.material.dispose();
+    if (z.ring) dropMark(z.ring);
     places.zones.delete(id);
   }
   if (now < places.steamAt) return;
@@ -2042,6 +2142,27 @@ function updateCritters(dt) {
   }
 }
 
+const telegraphs = new Map();
+
+function telegraph(c, mark, dashMs) {
+  if (telegraphs.has(c.id)) dropMark(telegraphs.get(c.id).mark);
+  telegraphs.set(c.id, { mark, dashMs });
+}
+
+function updateTelegraphs() {
+  const now = performance.now();
+  for (const [id, t] of telegraphs) {
+    const c = critters.get(id), since = now - c?.warnAt;
+    if (!c || c.dying || since >= c.warnMs + t.dashMs) {
+      dropMark(t.mark);
+      telegraphs.delete(id);
+      continue;
+    }
+    if (since < c.warnMs) placeMark(t.mark, c.p, c.f);
+    setMark(t.mark, Math.min(1, since / c.warnMs), since < c.warnMs ? ringPulse() : 1);
+  }
+}
+
 const boss = { pilot: 0, state: 0, dir: new THREE.Vector3(0, 1, 0), heading: new THREE.Vector3(1, 0, 0), hp: 0, maxHp: 1, awake: 0, hiddenUntil: 0, scale: 3 };
 
 function applyBoss(b) {
@@ -2097,28 +2218,19 @@ const discGeo = new THREE.CircleGeometry(1, 40);
 function addMeteor(m) {
   const dir = new THREE.Vector3(m.p[0], m.p[1], m.p[2]).normalize();
   const base = R + ground(dir) + 0.3;
-  const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: '#ff4a2e', transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide }));
-  const disc = new THREE.Mesh(discGeo, new THREE.MeshBasicMaterial({ color: '#ff4a2e', transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide }));
   const rock = new THREE.Mesh(m.pod ? placeGeos.pod : nodeGeos.rock, propMaterial);
   if (m.pod) rock.quaternion.setFromUnitVectors(Y_AXIS, dir);
-  for (const mesh of [ring, disc]) {
-    mesh.position.copy(dir).multiplyScalar(base);
-    mesh.quaternion.setFromUnitVectors(tmpA.set(0, 0, 1), dir);
-    scene.add(mesh);
-  }
   const radius = m.pod ? 2.5 : m.fire ? EVENTS.erupt.radius : m.big ? EVENTS.meteor.finaleRadius : EVENTS.meteor.radius;
-  ring.scale.setScalar(radius);
   rock.scale.setScalar(m.pod ? 1 : m.big ? 4 : 1.2);
   scene.add(rock);
-  meteors.set(m.id, { dir, base, ring, disc, rock, radius, big: Boolean(m.big), pod: Boolean(m.pod), at: m.at, from: m.at - (m.pod ? 1 : m.fire ? EVENTS.erupt.warn : m.big ? EVENTS.meteor.finaleWarn : EVENTS.meteor.warn) * 1000 });
+  meteors.set(m.id, { dir, base, mark: ringMark(dir, radius, RING_RED), rock, big: Boolean(m.big), pod: Boolean(m.pod), at: m.at, from: m.at - (m.pod ? 1 : m.fire ? EVENTS.erupt.warn : m.big ? EVENTS.meteor.finaleWarn : EVENTS.meteor.warn) * 1000 });
 }
 
 function updateMeteors() {
   const now = serverNow();
   for (const [id, m] of meteors) {
     const k = clamp((now - m.from) / (m.at - m.from), 0, 1);
-    m.disc.scale.setScalar(Math.max(0.01, k * m.radius));
-    m.ring.material.opacity = 0.55 + Math.sin(now / 60) * 0.3;
+    setMark(m.mark, k, ringPulse());
     m.rock.position.copy(m.dir).multiplyScalar(m.base + (1 - k) * (m.big ? 160 : 70));
     if (!m.pod) m.rock.rotation.set(now / 300, now / 210, 0);
     if (Math.random() < 0.5) burst(m.rock.position, m.dir, '#ff9a3d', 1, 2);
@@ -2131,10 +2243,7 @@ function updateMeteors() {
       play(m.big ? 'meteorFinale' : 'meteorImpact', v);
       me.shake = Math.max(me.shake, v * (m.big ? 4 : 2.2));
     }
-    for (const mesh of [m.ring, m.disc]) {
-      scene.remove(mesh);
-      mesh.material.dispose();
-    }
+    dropMark(m.mark);
     scene.remove(m.rock);
     meteors.delete(id);
   }
@@ -2176,10 +2285,18 @@ function shellWarning(s) {
   const splash = info ? CLASSES[info.cls].mods.splash || 3 : 3;
   const a = s.rg / R;
   tmpB.copy(s.p0).multiplyScalar(Math.cos(a)).addScaledVector(s.d, Math.sin(a));
-  ringEffect(tmpB, R + ground(tmpB) + 0.3, splash, splash, s.rg / s.sp, s.owner === me.id ? '#ffffff' : '#ff4a2e', true);
+  warnGround(tmpB, splash, s.rg / s.sp, ringFor(s.owner));
 }
 
 function updateRings(dt) {
+  for (let i = warnings.length - 1; i >= 0; i--) {
+    const w = warnings[i];
+    w.t += dt / w.seconds;
+    setMark(w.mark, w.t, ringPulse());
+    if (w.t < 1) continue;
+    dropMark(w.mark);
+    warnings.splice(i, 1);
+  }
   for (let i = rings.length - 1; i >= 0; i--) {
     const r = rings[i];
     r.t += dt / r.seconds;
@@ -2262,7 +2379,8 @@ function updateBars() {
   barFill.instanceColor.needsUpdate = true;
 }
 
-const ship = { state: 0, dir: new THREE.Vector3(0, 1, 0), pilot: 0, fuel: 0, mesh: null, alt: 0, rayUntil: 0, rayHot: 0, rayAt: 0 };
+const CRASH_WARN_S = 5;
+const ship = { state: 0, dir: new THREE.Vector3(0, 1, 0), pilot: 0, fuel: 0, mesh: null, alt: 0, rayUntil: 0, rayHot: 0, rayAt: 0, pad: null, wreck: null, scorch: null };
 const deathRay = new THREE.Mesh(
   new THREE.CylinderGeometry(0.7, EVENTS.ship.ray.radius, EVENTS.ship.altitude, 24, 1, true),
   new THREE.MeshBasicMaterial({ color: LASER, transparent: true, opacity: 0.4, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }),
@@ -2299,8 +2417,14 @@ function updateShip(dt, now) {
   guide('ship', ship.dir, ship.state === 1 || ship.state === 2);
   updatePrey();
   deathRay.visible = ship.state === 3 && serverNow() < ship.rayUntil;
+  const pilot = ship.state === 3 ? avatars.get(ship.pilot) : null, server = serverNow();
+  const left = pilot && timed.has('ship') ? (timed.get('ship').until - server) / 1000 : Infinity;
+  ship.pad = keepMark(ship.pad, ship.state === 2, ship.dir, EVENTS.ship.board, RING_GOLD);
+  ship.wreck = keepMark(ship.wreck, left <= CRASH_WARN_S, pilot?.p, EVENTS.ship.crashRadius, ringFor(ship.pilot));
+  ship.scorch = keepMark(ship.scorch, Boolean(pilot) && deathRay.visible, pilot?.p, EVENTS.ship.ray.radius, ringFor(ship.pilot));
+  if (ship.wreck) setMark(ship.wreck, 1 - left / CRASH_WARN_S, ringPulse());
+  if (ship.scorch) setMark(ship.scorch, server < ship.rayHot ? 1 - (ship.rayHot - server) / (EVENTS.ship.ray.warm * 1000) : 0, server < ship.rayHot ? ringPulse() : 1);
   if (!ship.mesh.visible) return;
-  const pilot = ship.state === 3 ? avatars.get(ship.pilot) : null;
   const dir = pilot ? pilot.p : ship.dir;
   ship.alt += ((pilot ? EVENTS.ship.altitude : 0) - ship.alt) * Math.min(1, dt * 2.5);
   ship.mesh.position.copy(dir).multiplyScalar(R + ground(dir) + ship.alt + (pilot ? Math.sin(now / 300) * 0.5 : 0));
@@ -2319,7 +2443,6 @@ function updateShip(dt, now) {
   if (now < ship.rayAt) return;
   ship.rayAt = now + 180;
   if (hot) ringEffect(dir, floor + 0.3, 0.6, EVENTS.ship.ray.radius, 0.3, LASER, false);
-  else ringEffect(dir, floor + 0.3, EVENTS.ship.ray.radius, EVENTS.ship.ray.radius, 0.2, LASER, true);
 }
 
 const TOUR = { altitude: 15, scale: 1.5, speed: 11, maxSpeed: 22, accel: 8, turn: 0.7, reach: 24, dist: 15, pitch: 0.4, entry: 2.5 };
@@ -2535,8 +2658,7 @@ function buildHole() {
   hole.group.add(hole.motes);
   hole.rim = new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 48), new THREE.MeshBasicMaterial({ color: '#ffc27a', transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
   hole.floor = new THREE.Mesh(discGeo, new THREE.MeshBasicMaterial({ color: '#12051f', transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide }));
-  hole.edge = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: '#ff8a3d', transparent: true, depthWrite: false, side: THREE.DoubleSide }));
-  scene.add(hole.group, hole.rim, hole.floor, hole.edge);
+  scene.add(hole.group, hole.rim, hole.floor);
 }
 
 function startBlackhole(p) {
@@ -2545,10 +2667,10 @@ function startBlackhole(p) {
   const floor = R + ground(hole.dir);
   hole.group.position.copy(hole.dir).multiplyScalar(floor + 3.4);
   hole.group.quaternion.setFromUnitVectors(Y_AXIS, hole.dir);
-  for (const mesh of [hole.floor, hole.edge]) {
-    mesh.position.copy(hole.dir).multiplyScalar(floor + 0.2);
-    mesh.quaternion.setFromUnitVectors(tmpA.set(0, 0, 1), hole.dir);
-  }
+  hole.floor.position.copy(hole.dir).multiplyScalar(floor + 0.2);
+  hole.floor.quaternion.setFromUnitVectors(tmpA.set(0, 0, 1), hole.dir);
+  if (hole.edge) dropMark(hole.edge);
+  hole.edge = ringMark(hole.dir, EVENTS.blackhole.core, RING_RED);
   ringEffect(hole.dir, floor + 0.3, 1, 26, 1.2, '#a26bff', false);
   me.shake = Math.max(me.shake, nearness(hole.dir) * 2);
 }
@@ -2572,7 +2694,11 @@ function updateBlackhole(dt, now) {
   const on = eventOn('blackhole');
   guide('blackhole', hole.dir, on);
   if (!hole.group) return;
-  for (const mesh of [hole.group, hole.rim, hole.floor, hole.edge]) mesh.visible = on;
+  for (const mesh of [hole.group, hole.rim, hole.floor]) mesh.visible = on;
+  if (!on && hole.edge) {
+    dropMark(hole.edge);
+    hole.edge = null;
+  }
   if (!on) return;
   const cfg = EVENTS.blackhole, k = holeStrength(), left = (timed.get('blackhole').until - serverNow()) / 1000;
   const s = left > cfg.duration / 2 ? 1 + 3.4 * Math.pow(k - 1, 3) + 2.4 * Math.pow(k - 1, 2) : k * k;
@@ -2585,8 +2711,6 @@ function updateBlackhole(dt, now) {
   hole.rim.quaternion.copy(camera.quaternion);
   hole.rim.scale.setScalar(Math.max(0.001, s * (1.9 + 0.08 * Math.sin(t * 9))));
   hole.floor.scale.setScalar(Math.max(0.001, cfg.core * s));
-  hole.edge.scale.setScalar(Math.max(0.001, cfg.core * s));
-  hole.edge.material.opacity = 0.55 + 0.35 * Math.sin(t * 8);
   const pos = hole.motes.geometry.attributes.position;
   hole.seeds.forEach((m, i) => {
     m.r -= dt * (1.2 + 26 / (m.r + 1));
@@ -2599,21 +2723,12 @@ function updateBlackhole(dt, now) {
   if (me.playing && !me.dead) me.shake = Math.max(me.shake, clamp(1 - (me.p.distanceTo(hole.dir) * R) / cfg.shake, 0, 1) * 0.7 * k);
 }
 
-const giantMark = { id: 0, ring: null };
+const giantMark = { id: 0 };
 
-function updateGiant(now) {
+function updateGiant() {
   const a = giantMark.id && eventOn('giant') ? avatars.get(giantMark.id) : null;
   const show = Boolean(a && !a.dead && !a.pilot);
   guide('giant', show ? a.p : me.p, show && a.id !== me.id);
-  if (!giantMark.ring) {
-    giantMark.ring = new THREE.Mesh(new THREE.RingGeometry(0.72, 1, 48), new THREE.MeshBasicMaterial({ color: '#ff4d6d', transparent: true, opacity: 0.75, depthWrite: false, side: THREE.DoubleSide }));
-    scene.add(giantMark.ring);
-  }
-  giantMark.ring.visible = show;
-  if (!show) return;
-  giantMark.ring.position.copy(a.p).multiplyScalar(R + a.base + 0.25);
-  giantMark.ring.quaternion.setFromUnitVectors(tmpA.set(0, 0, 1), a.p);
-  giantMark.ring.scale.setScalar(a.shown * 1.5 * (1 + 0.12 * Math.sin(now / 150)));
 }
 
 const AIM_SEGMENTS = 22;
@@ -2989,6 +3104,8 @@ const handlers = {
     if (!c) return;
     c.warnAt = performance.now();
     c.warnMs = m.ms;
+    if (c.key === 'popper') telegraph(c, ringMark(c.p, CRITTERS.popper.fuse.radius + PLAYER_RADIUS, ringFor(c.owner)), 0);
+    if (c.key === 'charger') telegraph(c, laneMark(CRITTERS.charger.radius + PLAYER_RADIUS, CRITTERS.charger.charge.speed * CRITTERS.charger.charge.seconds, ringFor(c.owner)), CRITTERS.charger.charge.seconds * 1000);
     play(c.key === 'popper' ? 'sentinelZap' : 'stomp', nearness(c.p) * 0.6);
   },
   zap(m) {
@@ -3151,7 +3268,7 @@ const handlers = {
     }
     if (m.id === me.id) banner('You have the hot potato', 'Hit someone to pass it', 'swarm');
     else if (m.from === me.id) hud.toast(`Passed the hot potato to ${m.name}`);
-    else if (!m.from) banner(`${m.name} has the hot potato`, 'Keep away until it blows', 'swarm');
+    else if (!m.from) banner(`${m.name} has the hot potato`, 'Stay out of the red ring', 'swarm');
   },
   popcorn(m) {
     const dir = tmpB.set(m.p[0], m.p[1], m.p[2]).normalize();
@@ -3234,7 +3351,7 @@ const handlers = {
     } else if (m.k === 'hill') {
       setTimed('hill', '', until);
       startHill(m.p);
-      banner('King of the hill', 'Stand in the ring for points', 'hill');
+      banner('King of the hill', 'Stand in the gold ring for points', 'hill');
       play('goldenChime');
     } else if (m.k === 'flood') {
       setTimed('flood', '', until);
@@ -3913,7 +4030,7 @@ function updateMe(dt, now) {
     const soaking = inPlace(places.springs, PLACES.springs.radius);
     if (!me.toldSprings && inPlace(places.springs, PLACES.springs.radius + 6)) {
       me.toldSprings = true;
-      hud.toast('Hot springs. Stand in the water to heal. No shooting while you soak.');
+      hud.toast('Hot springs. Stand in the gold ring to heal. No shooting while you soak.');
     }
     if (soaking && me.hp < me.maxHp && now >= me.soakAt) {
       me.soakAt = now + 450;
@@ -4203,7 +4320,7 @@ function abilityState(now) {
 }
 
 const pips = document.getElementById('pips'), pipJump = document.getElementById('pip-jump'), pipJumpFill = document.getElementById('pip-jump-fill');
-const potato = { id: 0, mesh: null, halo: null, heated: null, pos: new THREE.Vector3(), start: new THREE.Vector3(), tossAt: -Infinity, drop: false, caught: true, beat: 0, spark: 0, count: 0 };
+const potato = { id: 0, mesh: null, halo: null, heated: null, pos: new THREE.Vector3(), start: new THREE.Vector3(), tossAt: -Infinity, drop: false, caught: true, beat: 0, spark: 0, count: 0, ring: null };
 const potatoCount = document.getElementById('potato-count'), potatoHeat = document.getElementById('potato-heat');
 const FUSE = new THREE.Vector3(0.11, 1.34, 0), SPARKS = ['#ffd34a', '#ff6a2b', '#fff6c4'];
 
@@ -4220,11 +4337,13 @@ function updatePotato(dt, now) {
   potato.heated = on ? holder : null;
   potatoHeat.style.opacity = '0';
   potatoCount.style.display = 'none';
+  potato.ring = keepMark(potato.ring, on, holder?.p, EVENTS.potato.near, RING_RED);
   if (!on) {
     potato.count = 0;
     return;
   }
   const left = (timed.get('potato').until - serverNow()) / 1000, u = clamp(1 - left / EVENTS.potato.duration, 0, 1);
+  setMark(potato.ring, u, ringPulse());
   const before = potato.beat;
   potato.beat += dt * (1 + 7 * u * u * u);
   const pulse = Math.exp(-(potato.beat % 1) * 5), loud = mine ? 0.8 : nearness(holder.p) * 0.6;
@@ -4372,10 +4491,11 @@ function tick(now) {
   }
   if (me.playing) updateMe(dt, now);
   updateAvatars(dt);
-  updateGiant(now);
+  updateGiant();
   updateBlackhole(dt, now);
   updateNodes(dt);
   updateCritters(dt);
+  updateTelegraphs();
   dropStaleVolleys(now);
   updateShots();
   updateMeteors();

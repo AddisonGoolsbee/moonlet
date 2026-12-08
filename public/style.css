@@ -2742,12 +2742,40 @@ body:not(.is-playing) .pointer {
   list-style: none;
 }
 
-.keys li {
+.keys li,
+.rings li {
   display: flex;
   align-items: center;
   gap: 3px;
   font-size: 13.5px;
   font-weight: 900;
+}
+
+.rings {
+  display: flex;
+  justify-content: center;
+  gap: 8px 22px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ring {
+  width: 18px;
+  height: 18px;
+  margin-right: 4px;
+  border: 4px solid var(--ring);
+  border-radius: 50%;
+  outline: 2px solid var(--ink);
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+
+.ring--red {
+  --ring: #ff4a2e;
+}
+
+.ring--gold {
+  --ring: #ffd84a;
 }
 
 .keys li > :last-child {
