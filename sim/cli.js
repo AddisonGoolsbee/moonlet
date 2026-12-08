@@ -2,9 +2,10 @@ import fs from 'node:fs';
 import { TICK_MS, CRITTERS, ABILITY, CLASSES, LEVEL_CAP, EVOLVE_LEVELS, CLASS_KEYS, SWIM, PLACES, mulberry32, POPULATION } from '../shared/world.js';
 import { forward, N_IN, N_LOGITS, N_HEADS, makeNet, setWeights, HEAD_OFFSET, accumulate } from '../brain.js';
 import { option, ARGV, SEED, CLI } from '../server/config.js';
+import { clock, bump, tally, arena, players } from '../server/state.js';
 import {
-  clock, simulate, refreshStats, openOffer, takeCard, setProgress, HOUSE_BRAIN, BOT_SKILL, addBot, tangent, RAISABLE, scatter, onLand, dist, spawnCritter, pickOne, spawnPoints, resetArena, r2,
-  populateCritters, bump, tally, heightAt, nodes, lm, arena, BOT_THINK_S, players, botSense, botClose, sense, shuffled, book, REWARD, scoreOf,
+  simulate, refreshStats, openOffer, takeCard, setProgress, HOUSE_BRAIN, BOT_SKILL, addBot, tangent, RAISABLE, scatter, onLand, dist, spawnCritter, pickOne, spawnPoints, resetArena, r2,
+  populateCritters, heightAt, nodes, lm, BOT_THINK_S, botSense, botClose, sense, shuffled, book, REWARD, scoreOf,
 } from '../server.js';
 
 const DUEL_SPREAD = [20, 30];

@@ -1,8 +1,4 @@
-import http from 'node:http';
-import fs from 'node:fs';
 import path from 'node:path';
-import zlib from 'node:zlib';
-import { WebSocketServer } from 'ws';
 import {
   R, TICK_MS, JUMP_DODGE, PLAYER_RADIUS, LEVEL_CAP, EVOLVE_LEVELS, POPULATION, PROTECT_MS, RESPAWN_MS,
   DEATH_LEVEL_KEEP, RARITY_WEIGHTS, REIGN, ASCEND, STOMP_RADIUS, STOMP_FALLOFF, STOMP_HOP, SWIM, SPAWN_CLEARANCE, LUCKY, maxHpAt, xpNeed, xpTotal, bounty, sizeOf, paceOf, sunDirection, isNight, NODE_TYPES,
@@ -10,36 +6,17 @@ import {
   classForLevel, CARDS, deriveStats, MEND, shotRange, shotPosition, spreadOf, MAX_ELEVATION, PLAYER_HEIGHT, JUMP_GRAVITY, GRAVITY, JUMP_COOLDOWN, AIR_DODGE, makeWorld,
   FIRE_CEILING, NODE_PAD, WARP, arc, arcY, arcV, arcLeft, diveY, noSlows, slowPace, critterBase, diveScale,
 } from './shared/world.js';
-import { ROOM_CODE, ROOM_SETTINGS, BOT_DIFFICULTY } from './shared/rooms.js';
-import { PLAYER_FLAG, encodeFlags } from './shared/protocol.js';
+import { ROOM_SETTINGS, BOT_DIFFICULTY } from './shared/rooms.js';
 import { SHOT_STEP, CLASH_CELLS, clashIndex, clashKey, altitudeOf, overlaps, settleClash } from './shared/shots.js';
-import { roomApi, enterRoom } from './rooms.js';
 import { N_IN, N_HEADS, N_LOGITS, HEADS, HEAD, HEAD_OFFSET, MOVES, SLOTS, makeNet, readBrain, decide } from './brain.js';
 import { CLI, SETTINGS, option, SEED, ROOM } from './server/config.js';
+import { clock, critters, players, reign, state, bump, tally, shots, zones, falling, conns, arena } from './server/state.js';
+import { broadcast, send, broadcastRoster, shotView, zoneView, rockView, uniqueName, snapshot, flushMe, upkeep, startRoom, startServer } from './server/net.js';
 
-const ROOT = import.meta.dirname;
-const HOST = process.env.HOST || '127.0.0.1';
-const PORT = Number(process.env.PORT || 8787);
-export const clock = { ms: 1e6, now: CLI ? () => clock.ms : () => Date.now() };
-export const arena = { world: true, wild: false };
-const reign = { id: 0, into: 0, stage: 0, huntIn: 0, barrageIn: 0, podIn: 0, pods: [], woke: false };
-const falling = [];
-export const tally = { chosen: {}, kills: {}, deaths: {}, xp: {}, minutes: {}, causes: {}, harm: {} };
-export const bump = (table, key, n = 1) => {
-  table[key] = (table[key] || 0) + n;
-};
 const XP_SCALE = Number(process.env.XP_SCALE || 1) * (SETTINGS ? SETTINGS.xp : 1);
 const TEST_CLASS = process.env.TEST_CLASS;
 const BRAIN_DIR = option('brains') || process.env.BOT_BRAINS || path.join(import.meta.dirname, 'brains');
 
-const MAX_PLAYERS = SETTINGS ? SETTINGS.players : 40;
-const MAX_SAUCERS = 40;
-const MAX_PAYLOAD = 16 * 1024;
-const MAX_MESSAGES_PER_S = 80;
-const MESSAGE_BURST_S = 10;
-const MAX_BACKLOG = 1024 * 1024;
-const PING_MS = 15000;
-const SILENT_MS = 40000;
 const SNAPSHOT_TICKS = Math.round(100 / TICK_MS);
 const HAZARD_TICKS = Math.round(500 / TICK_MS);
 
@@ -54,7 +31,6 @@ const DIVE_Y = -0.5;
 const INTENT_SLACK_MS = 200;
 const LAND_SLACK_S = 0.25;
 const FIRE_CEILING_S = 0.2;
-const MAX_NAME = 14;
 const MAX_BOTS = 9;
 const NODE_CLEARANCE = 2;
 const SPAWN_SAMPLES = 8000;
@@ -62,7 +38,6 @@ const SPAWN_LEAST = 12;
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 const LAND_MIN = -0.4;
 const ASSIST_MS = 15000;
-const ME_HP_MS = 250;
 const STOMP_GAP_MS = 1000;
 const HOLE_REACH = 3;
 const HOLE_EXIT = 2.5;
@@ -194,11 +169,6 @@ const slams = new Set();
 const CROWN_KEEPOUT = PLACES.crown.sentinelRing[1] + CRITTERS.sentinel.sense * Math.min(1, R / 54) + 3;
 const LAVA_KEEPOUT = PLACES.volcano.rim;
 
-const conns = new Set();
-export const players = new Map();
-const shots = new Map();
-const critters = new Map();
-const zones = new Map();
 const critterQueue = [];
 const EVENT_CYCLE = SETTINGS ? SETTINGS.eventList : EVENTS.cycle;
 const EVENT_GAP = EVENTS.gap / (SETTINGS ? SETTINGS.events : 1);
@@ -207,23 +177,21 @@ const CRITTER_SHARE = SETTINGS ? SETTINGS.critters * SETTINGS.size ** 2 : 1;
 const critterCount = (def) => Math.round(def.count * CRITTER_SHARE);
 const events = { wait: EVENT_FIRST, order: [...EVENT_CYCLE], index: 0, active: null };
 const sun = [0, 0, 0];
-let timed = null;
+export let timed = null;
 let meteor = null;
-let sea = 0;
+export let sea = 0;
 let goldenId = 0;
-let boss = null;
+export let boss = null;
 const mending = new Set();
-let moonFreeAt = 0;
+export let moonFreeAt = 0;
 let devBots = Infinity;
-const geyserRest = lm.geysers.map(() => 0);
-let ship = null;
+export const geyserRest = lm.geysers.map(() => 0);
+export let ship = null;
 let nextPlayerId = 1;
-let nextVisitorId = 1;
 let nextShotId = 1;
 let nextCritterId = 1;
 let nextMeteorId = 1;
 let nextZoneId = 1;
-let rosterDirty = false;
 let lastTick = clock.now();
 let tickCount = 0;
 
@@ -235,13 +203,13 @@ export const dist = (a, b) => {
 };
 const flip = (v) => [-v[0], -v[1], -v[2]];
 export const r2 = (v) => Math.round(v * 1e2) / 1e2;
-const r3 = (v) => Math.round(v * 1e3) / 1e3;
-const r4 = (v) => Math.round(v * 1e4) / 1e4;
+export const r3 = (v) => Math.round(v * 1e3) / 1e3;
+export const r4 = (v) => Math.round(v * 1e4) / 1e4;
 const r5 = (v) => Math.round(v * 1e5) / 1e5;
 const between = ([lo, hi]) => lo + Math.random() * (hi - lo);
 export const pickOne = (list) => list[Math.floor(Math.random() * list.length)];
 
-function unit(v) {
+export function unit(v) {
   const l = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
   return l > 1e-9 && Number.isFinite(l) ? [v[0] / l, v[1] / l, v[2] / l] : null;
 }
@@ -363,137 +331,7 @@ function gridCritters() {
   crittersMoved = false;
 }
 
-const DEV = process.env.MOONLET_DEV === '1';
-const BUILD = path.join(ROOT, 'build');
-const BUNDLE = { entryPoints: ['public/main.js'], absWorkingDir: ROOT, bundle: true, format: 'esm', splitting: true, minify: true, logLevel: 'warning' };
-let STATIC = [];
-
-function notFound(res) {
-  res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
-  res.end('Not found\n');
-}
-
-function onRequest(req, res) {
-  const pathname = req.url.split('?')[0];
-  if (pathname === '/api/rooms' || pathname.startsWith('/api/rooms/')) return roomApi(req, res, pathname, sameOrigin(req));
-  if (req.method !== 'GET' && req.method !== 'HEAD') return notFound(res);
-  const url = req.url;
-  const serve = (from) => {
-    const i = STATIC.findIndex(([prefix], j) => j >= from && url.startsWith(prefix));
-    if (i < 0) return notFound(res);
-    req.url = url.slice(STATIC[i][0].length - 1);
-    STATIC[i][1](req, res, () => serve(i + 1));
-  };
-  serve(0);
-}
-
-const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD, perMessageDeflate: { serverMaxWindowBits: 13, zlibDeflateOptions: { memLevel: 6 }, threshold: 256 } });
-
-function sameOrigin(req) {
-  const { origin, host } = req.headers;
-  return Boolean(origin && host) && URL.canParse(origin) && new URL(origin).host === host.toLowerCase();
-}
-
-function onUpgrade(req, socket, head) {
-  socket.on('error', () => {});
-  const reject = (status) => socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
-  if (req.url.split('?')[0] !== '/ws') return reject('404 Not Found');
-  const code = new URLSearchParams(req.url.split('?')[1]).get('room');
-  if (!ROOM && code !== null) return ROOM_CODE.test(code) && enterRoom(code, req, socket, head) ? undefined : reject('404 Not Found');
-  if (!sameOrigin(req)) return reject('403 Forbidden');
-  wss.handleUpgrade(req, socket, head, (ws) => {
-    const now = performance.now();
-    const conn = { ws, player: null, visitor: nextVisitorId++, tour: null, lastSeen: now, lastPing: now, allowance: MAX_MESSAGES_PER_S * MESSAGE_BURST_S, allowedAt: now };
-    conns.add(conn);
-    ws.on('error', () => {});
-    ws.on('close', () => forget(conn));
-    ws.on('pong', () => {
-      conn.lastSeen = performance.now();
-    });
-    ws.on('message', (data, binary) => onFrame(conn, data, binary));
-    send(conn, { ...helloMessage(), visitor: conn.visitor });
-  });
-}
-
-function write(conn, text) {
-  conn.ws.send(text);
-  if (conn.ws.bufferedAmount > MAX_BACKLOG) drop(conn);
-}
-
-function send(conn, msg) {
-  write(conn, JSON.stringify(msg));
-}
-
-function broadcast(msg) {
-  if (!conns.size) return;
-  const text = JSON.stringify(msg);
-  for (const conn of conns) write(conn, text);
-}
-
-function forget(conn) {
-  if (!conns.delete(conn) || !conn.player) return;
-  removePlayer(conn.player);
-  rebalanceBots();
-  broadcastRoster();
-}
-
-function drop(conn) {
-  forget(conn);
-  conn.ws.terminate();
-}
-
-function overRate(conn, now) {
-  conn.allowance = Math.min(MAX_MESSAGES_PER_S * MESSAGE_BURST_S, conn.allowance + ((now - conn.allowedAt) / 1000) * MAX_MESSAGES_PER_S);
-  conn.allowedAt = now;
-  return --conn.allowance < 0;
-}
-
-function onFrame(conn, data, binary) {
-  if (!conns.has(conn)) return;
-  const now = performance.now();
-  conn.lastSeen = now;
-  if (overRate(conn, now)) return drop(conn);
-  if (binary) {
-    forget(conn);
-    return conn.ws.close(1003);
-  }
-  onMessage(conn, data.toString('utf8'));
-}
-
-function onMessage(conn, text) {
-  let msg;
-  try {
-    msg = JSON.parse(text);
-  } catch {
-    return;
-  }
-  if (msg === null || typeof msg !== 'object') return;
-  const now = clock.now();
-  const pl = conn.player;
-  if (msg.t === 'join') {
-    if (!pl) join(conn, msg.name, now);
-    return;
-  }
-  if (msg.t === 'tour') {
-    if (!pl) onTour(conn, msg.d);
-    return;
-  }
-  if (!pl) return;
-  if (msg.t === 'leave') return onLeave(conn, pl);
-  switch (msg.t) {
-    case 'm': return onMove(pl, msg.d, now);
-    case 'fire': return onFire(pl, msg.d, msg.e, msg.c, now, msg.h, msg.n);
-    case 'respawn': return onRespawn(pl, now);
-    case 'pick': return onPick(pl, msg.i);
-    case 'act': return act(pl, now, msg.p);
-    case 'warp': return warp(pl, now);
-    case 'ascend': return ascend(pl, now);
-    case 'geyser': return onGeyser(pl, msg.i, now);
-    case 'dev': return DEV ? onDev(pl, msg, now) : undefined;
-  }
-}
-
-function onGeyser(pl, i, now) {
+export function onGeyser(pl, i, now) {
   if (!Number.isInteger(i) || i < 0 || i >= lm.geysers.length) return;
   if (pl.dead || pl.piloting || pl.zip || now < geyserRest[i] || dist(pl.p, lm.geysers[i]) > PLACES.geyser.radius + 2 || (pl.air && arcLeft(pl.air, now) > LAND_SLACK_S)) return tellAir(pl, now);
   geyserRest[i] = now + PLACES.geyser.rest * 1000;
@@ -502,45 +340,8 @@ function onGeyser(pl, i, now) {
   fly(pl, PLACES.geyser.launch, GRAVITY, now);
 }
 
-function onTour(conn, d) {
-  if (d === undefined) {
-    conn.tour = null;
-    return;
-  }
-  if (!Array.isArray(d) || d.length !== 3 || !d.every((v) => Number.isFinite(v))) return;
-  const p = unit(d);
-  if (p) conn.tour = p.map(r4);
-}
-
-function cleanName(name) {
-  if (typeof name !== 'string') return 'Wanderer';
-  const printable = name.replace(/[\p{C}\p{Zl}\p{Zp}<>&"']/gu, '').replace(/\(\s*bot\s*\)/gi, '').trim();
-  return [...printable].slice(0, MAX_NAME).join('').trim() || 'Wanderer';
-}
-
-function uniqueName(name) {
-  const used = new Set([...players.values()].map((pl) => pl.name));
-  if (!used.has(name)) return name;
-  for (let n = 2; ; n++) {
-    const suffix = ` ${n}`;
-    const numbered = [...name].slice(0, MAX_NAME - suffix.length).join('').trimEnd() + suffix;
-    if (!used.has(numbered)) return numbered;
-  }
-}
-
-function join(conn, name, now) {
-  if (humanCount() >= MAX_PLAYERS) return send(conn, { t: 'full', max: MAX_PLAYERS });
-  const pl = addPlayer(uniqueName(cleanName(name)), conn, now);
-  conn.player = pl;
-  conn.tour = null;
-  rebalanceBots();
-  send(conn, { t: 'you', id: pl.id, p: pl.p.map(r4) });
-  sendMe(pl, now);
-  broadcastRoster();
-}
-
 // d is [position, facing, intents, moving]. Intents are 1 jump, 2 dive, 4 slam, each sent once when the client starts it, plus 8 while the glide key is held.
-function onMove(pl, d, now) {
+export function onMove(pl, d, now) {
   if (pl.dead || !Array.isArray(d) || d.length !== 8 || !d.every((v) => Number.isFinite(v)) || !Number.isInteger(d[6]) || d[6] < 0 || d[6] > 15) return;
   const p = unit([d[0], d[1], d[2]]);
   const f = p && tangent(p, [d[3], d[4], d[5]]);
@@ -699,7 +500,7 @@ function relocate(pl, p, now) {
   fly(pl, WARP.hop, GRAVITY, now + WARP.pop * 1000);
 }
 
-function onFire(pl, d, e, c, now, h, n) {
+export function onFire(pl, d, e, c, now, h, n) {
   if (!Array.isArray(d) || d.length !== 3 || !d.every((v) => Number.isFinite(v)) || !Number.isFinite(e)) return;
   if ((c !== undefined && !Number.isFinite(c)) || (n !== undefined && !Number.isSafeInteger(n))) return;
   pl.fireN = n;
@@ -708,7 +509,7 @@ function onFire(pl, d, e, c, now, h, n) {
 }
 
 // Test controls, only with MOONLET_DEV=1. `id` picks another player.
-function onDev(sender, msg, now) {
+export function onDev(sender, msg, now) {
   const pl = msg.id ? players.get(msg.id) : sender;
   if (!pl) return;
   if (msg.k === 'level') {
@@ -736,113 +537,35 @@ function onDev(sender, msg, now) {
   }
 }
 
-function onLeave(conn, pl) {
-  if (!pl.dead) return;
-  conn.player = null;
-  removePlayer(pl);
-  rebalanceBots();
-  broadcastRoster();
-}
-
-function onRespawn(pl, now) {
+export function onRespawn(pl, now) {
   if (pl.dead && now >= pl.respawnAt) respawn(pl, now);
 }
 
-function onPick(pl, i) {
+export function onPick(pl, i) {
   const open = pl.evo || pl.offer;
   if (!open || !Number.isInteger(i) || i < 0 || i >= open.length) return;
   if (pl.evo) evolve(pl, pl.evo[i]);
   else takeCard(pl, i);
 }
 
-const shotView = (s) => [s.id, s.owner, ...s.p0, ...s.d, s.sp, s.rg, s.r, s.t0, s.kind, s.flags, s.lift, s.h0, r2(s.damage)];
-const critterView = (c) => [c.id, c.ti, r4(c.p[0]), r4(c.p[1]), r4(c.p[2]), r4(c.f[0]), r4(c.f[1]), r4(c.f[2]), Math.ceil(c.hp), c.owner];
-const bossView = () => boss && [boss.state, r4(boss.p[0]), r4(boss.p[1]), r4(boss.p[2]), Math.ceil(boss.hp), boss.maxHp, boss.pilot];
-const shipView = () => ship && [ship.state, r4(ship.p[0]), r4(ship.p[1]), r4(ship.p[2]), ship.pilot, Math.ceil(ship.fuel)];
-const zoneView = ({ id, p, r, until, kind }) => ({ id, p, r, until, kind });
-const rockView = ({ id, p, at, kind }) => ({ id, p: p.map(r4), at, big: kind === 'big' ? 1 : undefined, fire: kind === 'fire' ? 1 : undefined });
-
-function roster() {
-  return [...players.values()].map((pl) => {
-    const { id, name, hue, level, maxHp, cls, stars } = pl;
-    return { id, name, hue, level, score: scoreOf(pl), maxHp, cls, size: r3(sizeFor(pl)), stars, dead: pl.dead ? 1 : undefined };
-  });
-}
-
-const flight = (k, id, left, now) => ({ k, name: players.get(id)?.name, until: Math.round(now + left * 1000) });
-
-function helloMessage() {
-  const now = clock.now();
-  return {
-    t: 'hello',
-    now,
-    seed: SEED,
-    room: ROOM,
-    nodes: nodes.filter((n) => n.lucky || n.hp < n.def.hp).map((n) => [n.id, Math.ceil(n.hp), n.lucky ? 1 : 0, n.hp > 0 && n.hp < n.def.hp ? Math.round(now - n.hurtAt) : 0]),
-    roster: roster(),
-    shots: [...shots.values()].map(shotView),
-    critters: [...critters.values()].map(critterView),
-    boss: bossView(),
-    zones: [...zones.values()].map(zoneView),
-    geysers: geyserRest,
-    rocks: falling.map(rockView),
-    ev: timed && { k: timed.k, id: timed.target, name: timed.name, p: timed.p, until: Math.round(now + timed.left * 1000) },
-    flights: [ship?.pilot && flight('ship', ship.pilot, ship.fuel, now), boss?.pilot && flight('ascend', boss.pilot, boss.left, now)].filter(Boolean),
-  };
-}
-
-function broadcastRoster() {
-  rosterDirty = false;
-  broadcast({ t: 'roster', r: roster() });
-}
-
-function sendMe(pl, now) {
-  pl.meDirty = false;
-  pl.hpDirty = false;
-  pl.meAt = now;
-  const { level, xp, maxHp, cards, stats, offer, cls, evo } = pl;
-  send(pl.conn, { t: 'me', level, xp, need: xpNeed(level), score: scoreOf(pl), hp: Math.ceil(pl.hp), maxHp, cards, stats, offer, picks: pl.pending.length + (offer ? 1 : 0) + (evo ? 1 : 0), cls, evo, ascend: canAscend(pl), stand: pl.stats.lastStand > 0 ? (pl.standSpent ? 0 : 1) : undefined });
-}
-
-function flushMe(now) {
-  for (const pl of players.values()) {
-    if (pl.conn && (pl.meDirty || (pl.hpDirty && now - pl.meAt >= ME_HP_MS))) sendMe(pl, now);
-  }
-}
-
 const swimming = (pl) => wetAt(pl.p);
 const isGiant = (pl) => timed !== null && timed.k === 'giant' && timed.target === pl.id;
 const paceSize = (pl) => sizeOf(pl.level);
-const sizeFor = (pl) => sizeOf(pl.level) * (pl.id === reign.id ? 1 + REIGN.giant * reign.stage : 1) * (isGiant(pl) ? EVENTS.giant.scale : 1);
+export const sizeFor = (pl) => sizeOf(pl.level) * (pl.id === reign.id ? 1 + REIGN.giant * reign.stage : 1) * (isGiant(pl) ? EVENTS.giant.scale : 1);
 const hotHands = (pl) => timed !== null && timed.k === 'potato' && timed.target === pl.id;
 const marked = (pl) => timed !== null && (timed.k === 'giant' || timed.k === 'potato') && timed.target === pl.id;
-const canAscend = (pl) => !moonFreeAt && pl.id === reign.id && reign.stage >= REIGN.stages && !pl.piloting && !pl.dead && !marked(pl) && !(boss && boss.pilot);
+export const canAscend = (pl) => !moonFreeAt && pl.id === reign.id && reign.stage >= REIGN.stages && !pl.piloting && !pl.dead && !marked(pl) && !(boss && boss.pilot);
 const rushing = () => timed !== null && timed.k === 'rush';
 const regrowAt = (node, now) => now + (rushing() ? RUSH_REGROW_MS : node.def.respawn * 1000);
-const isDiving = (pl) => pl.under && !pl.dead;
-const isProtected = (pl, now) => !pl.dead && now < pl.protectedUntil;
-const shielded = (pl, now) => !pl.dead && now < pl.shieldUntil;
+export const isDiving = (pl) => pl.under && !pl.dead;
+export const isProtected = (pl, now) => !pl.dead && now < pl.protectedUntil;
+export const shielded = (pl, now) => !pl.dead && now < pl.shieldUntil;
 export const scoreOf = (pl) => xpTotal(pl.level) + pl.xp;
 const untouchable = (pl, now) => pl.piloting || isDiving(pl, now) || isProtected(pl, now);
 const inSprings = (p) => dist(p, lm.springs) <= PLACES.springs.radius;
 const eclipsed = () => timed !== null && timed.k === 'eclipse';
 const dark = (p) => eclipsed() || isNight(p, sun);
 const moonFoe = (id) => boss !== null && boss.state === 2 && boss.pilot !== id;
-
-function snapshot(now) {
-  const p = [], c = [];
-  for (const pl of players.values()) {
-    const flags = encodeFlags(PLAYER_FLAG, {
-      dead: pl.dead, protected: isProtected(pl, now), diving: isDiving(pl, now), pilot: pl.piloting, healing: regenerating(pl, now),
-      shield: shielded(pl, now), chilled: slowPace(pl.slows, now) < 1, stasis: now < pl.stasisUntil, surging: pl.flow >= 1, gliding: pl.air?.k === 0, burning: pl.burn,
-    });
-    p.push([pl.id, r4(pl.p[0]), r4(pl.p[1]), r4(pl.p[2]), r4(pl.f[0]), r4(pl.f[1]), r4(pl.f[2]), r4(pl.y), pl.mv, Math.ceil(pl.hp), flags]);
-  }
-  for (const critter of critters.values()) c.push(critterView(critter));
-  const v = [];
-  for (const conn of conns) if (conn.tour && v.length < MAX_SAUCERS) v.push([conn.visitor, ...conn.tour]);
-  return { t: 's', now, p, c, v, b: bossView(), ship: shipView(), sea };
-}
 
 function farFromPlayers(points, self) {
   let best = null, bestGap = -1;
@@ -906,7 +629,7 @@ function place(pl, now) {
   pl.heat = 0;
 }
 
-function addPlayer(name, conn, now) {
+export function addPlayer(name, conn, now) {
   const stats = deriveStats('sprout', []);
   const pl = {
     id: nextPlayerId++, name, hue: Math.floor(Math.random() * 360), conn, bot: null,
@@ -929,7 +652,7 @@ function addPlayer(name, conn, now) {
   return pl;
 }
 
-function humanCount() {
+export function humanCount() {
   let n = 0;
   for (const pl of players.values()) if (pl.conn) n++;
   return n;
@@ -984,7 +707,7 @@ export function refreshStats(pl) {
     pl.drones = Array.from({ length: pl.stats.drones }, (_, i) => ((i + 1) * ABILITY.drone.every) / pl.stats.drones);
   }
   pl.meDirty = true;
-  rosterDirty = true;
+  state.rosterDirty = true;
 }
 
 function evolve(pl, cls) {
@@ -1009,7 +732,7 @@ function gainXp(pl, base, kind, name) {
   bump(tally.xp, pl.cls, n);
   if (pl.conn) send(pl.conn, { t: 'xp', n, k: kind, name });
   pl.meDirty = true;
-  rosterDirty = true;
+  state.rosterDirty = true;
   const was = pl.level;
   pl.xp += n;
   while (pl.level < LEVEL_CAP && pl.xp >= xpNeed(pl.level)) {
@@ -1073,7 +796,7 @@ function heal(pl, n) {
   pl.hpDirty = true;
 }
 
-const regenerating = (pl, now) => !pl.dead && pl.hp < pl.maxHp && now - pl.lastHurt >= pl.stats.regenDelay * 1000;
+export const regenerating = (pl, now) => !pl.dead && pl.hp < pl.maxHp && now - pl.lastHurt >= pl.stats.regenDelay * 1000;
 
 function regenerate(pl, now, dt) {
   if (regenerating(pl, now)) {
@@ -1177,7 +900,7 @@ function kill(victim, source, now) {
 function respawn(pl, now) {
   place(pl, now);
   pl.meDirty = true;
-  rosterDirty = true;
+  state.rosterDirty = true;
   broadcast({ t: 'spawn', id: pl.id, p: pl.p.map(r4) });
 }
 
@@ -1261,7 +984,7 @@ function trimOwned(pl, type, max) {
   for (let i = 0; i < owned.length - max; i++) removeCritter(owned[i], 0);
 }
 
-function act(pl, now, at) {
+export function act(pl, now, at) {
   const { stats } = pl;
   if (pl.piloting === 'moon') return moonStorm(pl, now);
   if (pl.piloting === 'ship') return shipRay(pl, now);
@@ -1298,7 +1021,7 @@ function act(pl, now, at) {
   if (pl.conn) send(pl.conn, { t: 'act', cd });
 }
 
-function warp(pl, now) {
+export function warp(pl, now) {
   if (pl.dead || pl.piloting || now < pl.warpAt) return;
   const i = lm.holes.findIndex((hole) => dist(pl.p, hole) <= HOLE_REACH);
   if (i < 0) return;
@@ -2607,7 +2330,7 @@ function endReign() {
   if (boss) boss.hunt = 0;
   Object.assign(reign, { id: 0, into: 0, stage: 0, pods: [], woke: false });
   if (old) setProgress(old);
-  rosterDirty = true;
+  state.rosterDirty = true;
   broadcast({ t: 'reign', id: 0 });
 }
 
@@ -2661,7 +2384,7 @@ function tickReign(now, dt) {
     reign.into = stage > reign.stage ? 0 : REIGN.steps[stage];
     reign.stage = stage;
     setProgress(top);
-    rosterDirty = true;
+    state.rosterDirty = true;
   }
   landPods(now);
   if (top.dead || top.piloting) return;
@@ -2852,7 +2575,7 @@ function moonStorm(pl, now) {
   if (pl.conn) send(pl.conn, { t: 'act', cd: cfg.every });
 }
 
-function ascend(pl, now) {
+export function ascend(pl, now) {
   if (canAscend(pl)) becomeMoon(pl, now);
 }
 
@@ -3099,7 +2822,7 @@ export function addBot(now, brain = HOUSE_BRAIN, skill = BOT_SKILL) {
 }
 
 // Bots hold the first seats of BOT_MIX, so any lobby size keeps the tier shares. Within a tier the lowest scorer leaves first.
-function rebalanceBots() {
+export function rebalanceBots() {
   const bots = [...players.values()].filter((pl) => pl.bot).sort((a, b) => scoreOf(b) - scoreOf(a));
   const seats = BOT_MIX.slice(0, SETTINGS ? SETTINGS.bots : Math.min(devBots, Math.max(0, POPULATION - (players.size - bots.length))));
   for (const bot of bots) {
@@ -3110,7 +2833,7 @@ function rebalanceBots() {
   for (const tier of seats) addBot(clock.now(), TIER_BRAINS[tier], BOT_TIERS[tier]).bot.tier = tier;
 }
 
-function removePlayer(pl) {
+export function removePlayer(pl) {
   players.delete(pl.id);
   if (!timed || timed.target !== pl.id) return;
   const heir = timed.k === 'potato' && pickOne([...players.values()].filter((other) => !other.dead && !other.piloting));
@@ -3753,105 +3476,13 @@ function tick() {
   for (const socket of sockets) socket.uncork();
 }
 
-function upkeep() {
-  const now = performance.now();
-  for (const conn of conns) {
-    if (now - conn.lastSeen > SILENT_MS) {
-      drop(conn);
-    } else if (now - conn.lastPing >= PING_MS) {
-      conn.lastPing = now;
-      conn.ws.ping();
-    }
-  }
-  if (rosterDirty) broadcastRoster();
-  const top = players.get(reign.id);
-  if (top) {
-    const step = REIGN.steps[Math.min(reign.stage, REIGN.stages - 1)];
-    const moonIn = moonFreeAt ? Math.ceil((moonFreeAt - clock.now()) / 1000) : undefined;
-    broadcast({ t: 'reign', id: top.id, name: top.name, stage: reign.stage, into: reign.into, step, moonIn });
-  }
-}
-
-function countByType(things) {
-  const counts = {};
-  for (const thing of things) counts[thing.type] = (counts[thing.type] || 0) + 1;
-  return Object.entries(counts).map(([type, n]) => `${type} ${n}`).join(', ');
-}
-
-function startWorld() {
+export function startWorld() {
   rebalanceBots();
   const firstBot = players.values().next().value;
   if (firstBot) botSense(firstBot, clock.now());
   populateCritters();
   setInterval(tick, TICK_MS);
   setInterval(upkeep, 1000);
-}
-
-function pack(file, data) {
-  fs.writeFileSync(file, data);
-  fs.writeFileSync(`${file}.br`, zlib.brotliCompressSync(data, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: data.length } }));
-  fs.writeFileSync(`${file}.gz`, zlib.gzipSync(data, { level: 9 }));
-}
-
-// Players get hashed, precompressed files from build/www and build/root; source maps go to build/maps, which is never served.
-async function bundle(esbuild) {
-  const [www, root, maps] = ['www', 'root', 'maps'].map((dir) => path.join(BUILD, dir));
-  for (const dir of [www, root, maps]) {
-    fs.rmSync(dir, { recursive: true, force: true });
-    fs.mkdirSync(dir, { recursive: true });
-  }
-  const { outputFiles, metafile } = await esbuild.build({ ...BUNDLE, outdir: www, entryNames: '[name]-[hash]', sourcemap: 'external', write: false, metafile: true });
-  await esbuild.stop();
-  for (const file of outputFiles) {
-    if (file.path.endsWith('.map')) fs.writeFileSync(path.join(maps, path.basename(file.path)), file.contents);
-    else pack(file.path, file.contents);
-  }
-  const entry = Object.keys(metafile.outputs).find((out) => metafile.outputs[out].entryPoint === 'public/main.js');
-  const page = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
-  if (!page.includes('"/build/main.js"')) throw new Error('public/index.html no longer loads /build/main.js');
-  const preloads = metafile.outputs[entry].imports.filter((dep) => dep.kind === 'import-statement').map((dep) => `<link rel="modulepreload" href="/build/${path.basename(dep.path)}">`);
-  pack(path.join(root, 'index.html'), Buffer.from(page.replace('"/build/main.js"', `"/build/${path.basename(entry)}"`).replace('</head>', `${preloads.join('')}</head>`)));
-  pack(path.join(root, 'style.css'), fs.readFileSync(path.join(ROOT, 'public', 'style.css')));
-}
-
-async function startServer() {
-  const [{ default: esbuild }, { default: sirv }] = await Promise.all([import('esbuild'), import('sirv')]);
-  if (DEV) await (await esbuild.context({ ...BUNDLE, outdir: path.join(BUILD, 'dev'), sourcemap: 'linked' })).watch();
-  else await bundle(esbuild);
-  const serve = (dir, options = {}) => sirv(path.join(ROOT, dir), {
-    etag: true, ...(DEV ? { dev: true } : { brotli: true, gzip: true, maxAge: 0 }), ...options, setHeaders: (res) => res.setHeader('X-Content-Type-Options', 'nosniff'),
-  });
-  STATIC = [
-    ['/build/', DEV ? serve('build/dev') : serve('build/www', { maxAge: 31536000, immutable: true })],
-    ['/vendor/fonts/', serve('node_modules/@fontsource-variable/dynapuff/files')],
-    ['/vendor/fonts/', serve('node_modules/@fontsource-variable/nunito/files')],
-    ['/shared/', serve('shared')],
-    ...(DEV ? [] : [['/', serve('build/root')]]),
-    ['/', serve('public')],
-  ];
-  const server = http.createServer(onRequest);
-  server.on('upgrade', onUpgrade);
-  server.listen(PORT, HOST, () => {
-    console.log(`Moonlet on http://${HOST}:${PORT} (seed ${SEED})`);
-    console.log(`${nodes.length} nodes: ${countByType(nodes)}`);
-    startWorld();
-    console.log(`${critters.size} critters: ${countByType(critters.values())}`);
-  });
-}
-
-function startRoom() {
-  let reported = 0;
-  process.on('message', (m, socket) => {
-    if (m.t === 'upgrade' && socket) onUpgrade({ method: 'GET', url: m.url, headers: m.headers }, socket, Buffer.from(m.head, 'base64'));
-    if (m.t === 'closing') broadcast({ t: 'closing', s: Math.round(m.ms / 1000) });
-  });
-  process.on('disconnect', () => process.exit(0));
-  startWorld();
-  setInterval(() => {
-    const n = humanCount();
-    if (n !== reported) process.send({ t: 'humans', n: (reported = n) });
-  }, 1000);
-  process.send({ t: 'ready', seed: SEED });
 }
 
 export function resetArena() {
