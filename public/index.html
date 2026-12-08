@@ -98,7 +98,7 @@
       <form id="play-form" class="join panel" novalidate autocomplete="off">
         <label class="join__label" for="name">Explorer name</label>
         <div class="join__row">
-          <input id="name" class="join__input" name="name" type="text" maxlength="14" placeholder="Who goes there?" spellcheck="false" autocomplete="off" autofocus>
+          <input id="name" class="join__input" name="explorer" type="text" maxlength="14" placeholder="Who goes there?" spellcheck="false" autocomplete="off" autofocus>
           <button class="play" type="submit">Play<i class="play__arrow"></i></button>
         </div>
         <p class="status"><i class="status__dot"></i><span id="status"></span></p>
@@ -131,8 +131,8 @@
           <button id="private-reset" class="chip chip--quiet" type="button">Reset</button>
         </div>
         <form id="code-form" class="code-form" novalidate autocomplete="off">
-          <label class="private__label" for="code-input">Have a code?</label>
-          <input id="code-input" class="code-form__input" maxlength="5" placeholder="CODE" spellcheck="false" autocomplete="off">
+          <span class="private__label">Have a code?</span>
+          <input id="code-input" class="code-form__input" maxlength="5" placeholder="CODE" spellcheck="false" autocomplete="off" aria-label="Private game code">
           <button class="chip" type="submit">Join</button>
           <span id="code-status" class="code-form__status" role="status"></span>
         </form>
