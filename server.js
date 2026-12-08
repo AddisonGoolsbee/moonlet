@@ -1570,7 +1570,7 @@ function sparkTarget(from, owner, skip, now) {
     }
   };
   for (const critter of critters.values()) if (critter.owner !== owner.id) consider(critter, critter.def.radius);
-  for (const pl of players.values()) if (pl !== owner && !pl.dead && !untouchable(pl, now) && !shielded(pl, now)) consider(pl, pl.radius);
+  for (const pl of players.values()) if (pl !== owner && !pl.dead && pl.y <= AIR_DODGE && !untouchable(pl, now) && !shielded(pl, now)) consider(pl, pl.radius);
   if (moonFoe(owner.id)) consider(boss, EVENTS.moon.radius);
   return best;
 }
@@ -1678,7 +1678,7 @@ function collide(shot, owner, from, to, now) {
   }
 }
 
-function blast(pos, reach, damage, owner, now, powered, spared) {
+function blast(pos, reach, damage, owner, now, powered, spared, top = SHELL_CEILING) {
   for (const node of nodes) {
     if (node !== spared && node.hp > 0 && dist(pos, node.p) < reach + node.def.radius) hurtNode(node, damage, owner, now);
   }
@@ -1690,7 +1690,7 @@ function blast(pos, reach, damage, owner, now, powered, spared) {
     leech(owner, hurtBoss(damage, owner, now));
   }
   for (const pl of players.values()) {
-    if (pl === owner || pl === spared || pl.dead || pl.y >= SHELL_CEILING) continue;
+    if (pl === owner || pl === spared || pl.dead || pl.y >= top) continue;
     if (dist(pos, pl.p) < reach + pl.radius) leech(owner, hurtPlayer(pl, damage, owner, now, powered));
   }
 }
@@ -2068,7 +2068,7 @@ function preyOf(critter, sense, now) {
 const radiusOf = (target) => (target.def ? target.def.radius : target === boss ? EVENTS.moon.radius : target.radius);
 
 function bite(critter, prey, power, now) {
-  if (critter.touchIn > 0) return;
+  if (critter.touchIn > 0 || prey.y >= JUMP_DODGE) return;
   critter.touchIn = TOUCH_GAP_S;
   const owner = players.get(critter.owner);
   if (prey.def) hurtCritter(prey, power, owner);
@@ -2212,7 +2212,7 @@ function explode(critter, now) {
   const cfg = critter.def.fuse, owner = players.get(critter.owner);
   broadcast({ t: 'pop', p: critter.p.map(r4), r: cfg.radius });
   removeCritter(critter, 0);
-  if (owner) return blast(critter.p, cfg.radius, cfg.damage, owner, now, 0);
+  if (owner) return blast(critter.p, cfg.radius, cfg.damage, owner, now, 0, null, JUMP_DODGE);
   const source = { id: -1, name: 'a popper' };
   for (const pl of players.values()) {
     if (!pl.dead && pl.y < JUMP_DODGE && dist(pl.p, critter.p) <= cfg.radius + pl.radius) hurtPlayer(pl, cfg.damage, source, now);
@@ -2302,7 +2302,7 @@ function smash(critter, prey, now) {
 function quake(critter, now) {
   const cfg = critter.def.slam, owner = players.get(critter.owner);
   broadcast({ t: 'slam', p: critter.p.map(r4), r: cfg.radius });
-  if (owner) return blast(critter.p, cfg.radius, cfg.damage, owner, now, 0, critter);
+  if (owner) return blast(critter.p, cfg.radius, cfg.damage, owner, now, 0, critter, JUMP_DODGE);
   const source = { id: -1, name: `a ${critter.type}` };
   for (const pl of players.values()) {
     if (pl.dead || pl.y >= JUMP_DODGE || dist(pl.p, critter.p) > cfg.radius + pl.radius) continue;
