@@ -105,7 +105,7 @@ function tone(v, type, f, dur, vol, { at = 0, atk = 0.004, hold = 0, det = 0, vi
   track(v, osc, t + dur);
 }
 
-function noise(v, kind, f, dur, vol, { at = 0, atk = 0.004, hold = 0, q = 0.8 } = {}) {
+function noise(v, kind, f, dur, vol, { at = 0, atk = 0.004, hold = 0, q = 0.8, verb = false } = {}) {
   const t = v.t + at, src = v.ctx.createBufferSource(), filter = v.ctx.createBiquadFilter();
   src.buffer = v.buf;
   src.loop = true;
@@ -113,7 +113,9 @@ function noise(v, kind, f, dur, vol, { at = 0, atk = 0.004, hold = 0, q = 0.8 } 
   filter.type = kind;
   filter.Q.value = q;
   sweep(filter.frequency, f, v.p, t, dur);
-  src.connect(filter).connect(envelope(v.ctx, t, dur, vol, atk, hold)).connect(v.out);
+  const amp = envelope(v.ctx, t, dur, vol, atk, hold);
+  src.connect(filter).connect(amp).connect(v.out);
+  if (verb) amp.connect(v.verb);
   src.start(t, v.rand() * 1.9);
   track(v, src, t + dur);
 }
@@ -149,6 +151,14 @@ function rubble(v, count, at, gap, f, vol) {
   }
 }
 
+const SHOT_NOTES = [64, 67, 69, 72, 74];
+
+function pluck(v, midi, dur, vol, { bright = 2000, bend = 1, vib } = {}) {
+  const f = hz(midi);
+  tone(v, 'sawtooth', [f * bend, f, f], dur, vol, { atk: 0.002, lp: [bright, f * 1.1], vib, verb: true });
+  tone(v, 'sine', [(f * bend) / 2, f / 2, f / 2], dur * 0.7, vol, { verb: true });
+}
+
 function thump(v, at, vol, f = 130, dur = 0.3) {
   tone(v, 'sine', [f, f * 0.28], dur, vol, { at });
   noise(v, 'lowpass', [f * 9, f], dur * 0.8, vol * 0.7, { at });
@@ -156,30 +166,37 @@ function thump(v, at, vol, f = 130, dur = 0.3) {
 
 const FX = {
   shoot(v) {
-    const f = hz(choose(v, [64, 67, 69, 71, 74]));
-    tone(v, 'sawtooth', f, 0.14, 0.15, { atk: 0.002, lp: [2000, f * 1.1], verb: true });
-    tone(v, 'sine', f / 2, 0.1, 0.15, { verb: true });
+    pluck(v, choose(v, SHOT_NOTES), 0.14, 0.15);
     noise(v, 'lowpass', 1800, 0.015, 0.1);
   },
   shootHeavy(v) {
-    tone(v, 'sawtooth', [420, 80], 0.22, 0.26, { lp: [2600, 300] });
-    tone(v, 'sine', [190, 48], 0.24, 0.42);
-    noise(v, 'lowpass', [3200, 400], 0.13, 0.3);
+    pluck(v, choose(v, SHOT_NOTES) - 12, 0.32, 0.17, { bright: 1400 });
+    tone(v, 'sine', [150, 60], 0.14, 0.3);
+    noise(v, 'lowpass', [900, 200], 0.06, 0.18);
   },
   shootSpray(v) {
-    noise(v, 'bandpass', [5400, 2400], 0.07, 0.75, { q: 2 });
-    noise(v, 'bandpass', [4200, 1800], 0.08, 0.55, { at: 0.035, q: 2 });
-    tone(v, 'triangle', [1400, 800], 0.05, 0.16);
+    pluck(v, choose(v, SHOT_NOTES) + 12, 0.07, 0.09, { bright: 2800 });
+    noise(v, 'lowpass', 2400, 0.01, 0.06);
   },
   shootLob(v) {
-    tone(v, 'sine', [240, 640], 0.17, 0.34, { atk: 0.01 });
-    tone(v, 'triangle', [480, 1280], 0.12, 0.07);
+    pluck(v, choose(v, SHOT_NOTES), 0.22, 0.15, { bright: 1600, bend: 0.75 });
     noise(v, 'lowpass', 900, 0.04, 0.14);
   },
+  shootGloop(v) {
+    pluck(v, choose(v, SHOT_NOTES), 0.24, 0.14, { bright: 1400, bend: 0.75, vib: [16, 0.04] });
+    bubbles(v, 2, 0.06, 0.06);
+    noise(v, 'lowpass', 700, 0.04, 0.14);
+  },
+  shootEmber(v) {
+    const f = hz(choose(v, SHOT_NOTES) + 12);
+    tone(v, 'sine', f, 0.22, 0.12, { verb: true });
+    tone(v, 'sine', f * 3, 0.08, 0.03, { verb: true });
+    noise(v, 'bandpass', [700, 2200], 0.12, 0.18, { q: 1.5, verb: true });
+  },
   boulder(v) {
-    tone(v, 'sine', [120, 44], 0.36, 0.5);
-    tone(v, 'triangle', [75, 50], 0.32, 0.22, { vib: [24, 0.3] });
-    noise(v, 'lowpass', [600, 120], 0.38, 0.6, { atk: 0.02 });
+    pluck(v, choose(v, SHOT_NOTES) - 24, 0.5, 0.18, { bright: 900 });
+    tone(v, 'sine', [120, 44], 0.36, 0.4);
+    noise(v, 'lowpass', [600, 120], 0.38, 0.45, { atk: 0.02 });
   },
   splat(v) {
     noise(v, 'lowpass', [2400, 300], 0.14, 0.38);
@@ -327,6 +344,11 @@ const FX = {
   land(v) {
     tone(v, 'sine', [165, 70], 0.09, 0.36);
     noise(v, 'lowpass', 650, 0.05, 0.3);
+  },
+  stompCrash(v) {
+    thump(v, 0, 0.6, 120, 0.34);
+    noise(v, 'bandpass', [6500, 4500], 0.9, 0.16, { atk: 0.002, q: 0.7, verb: true });
+    noise(v, 'highpass', 8000, 0.5, 0.06, { verb: true });
   },
   stomp(v) {
     thump(v, 0, 0.7, 135, 0.36);
@@ -560,7 +582,7 @@ const BIG = new Set([
 ]);
 
 const TUNED = new Set([
-  'shoot', 'hitCrystal', 'luckyBreak', 'xp', 'respawn', 'levelUp', 'cardOffer', 'cardPick', 'evolveOffer', 'evolve',
+  'shoot', 'shootHeavy', 'shootSpray', 'shootLob', 'shootGloop', 'shootEmber', 'boulder', 'hitCrystal', 'luckyBreak', 'xp', 'respawn', 'levelUp', 'cardOffer', 'cardPick', 'evolveOffer', 'evolve',
   'goldenChime', 'meteorWarn', 'gravityStart', 'bountyStart', 'shipBoard', 'uiHover', 'uiClick', 'uiDeny',
   'countdownTick', 'joinGame', 'potatoTick',
 ]);
@@ -924,4 +946,5 @@ export const audio = {
     if (ctx) applyPaused();
   },
   names: Object.keys(FX),
+  moods: Object.keys(MOODS),
 };

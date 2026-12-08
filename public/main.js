@@ -1216,11 +1216,12 @@ function updateLevelFx(dt) {
   }
 }
 
-document.addEventListener('visibilitychange', () => sound.setPaused(document.hidden));
+const syncPaused = () => sound.setPaused(document.hidden || !document.hasFocus());
+for (const type of ['visibilitychange', 'blur', 'focus']) window.addEventListener(type, syncPaused);
 const play = (name, volume = 1, pitch = 1) => {
   if (volume > 0.03) sound.play(name, { volume: Math.min(1, volume), pitch });
 };
-const SHOOT = { longshot: 'shootHeavy', skywire: 'shootHeavy', orbiter: 'shootHeavy', sprayer: 'shootSpray', hedgehog: 'shootSpray', gatling: 'shootSpray', lobber: 'shootLob', gloop: 'shootLob', bertha: 'boulder' };
+const SHOOT = { longshot: 'shootHeavy', skywire: 'shootHeavy', orbiter: 'shootHeavy', sprayer: 'shootSpray', hedgehog: 'shootSpray', gatling: 'shootSpray', lobber: 'shootLob', gloop: 'shootGloop', bertha: 'boulder' };
 const BREAK = { pine: 'breakTree', oak: 'breakTree', elder: 'breakTree', palm: 'breakTree', boom: 'breakBush', crystal: 'breakCrystal', mega: 'breakCrystal' };
 const HIT = { pine: 'hitTree', oak: 'hitTree', elder: 'hitTree', palm: 'hitTree', boom: 'hitFlesh', crystal: 'hitCrystal', mega: 'hitCrystal' };
 let xpAt = 0;
@@ -1484,7 +1485,8 @@ function addShot(r, confirmed) {
   if (s.kind === SHOT_KIND.critter) {
     for (const c of critters.values()) if (c.key === 'spitter' && c.p.distanceTo(s.p0) * R < 3) c.spit = 1;
   }
-  if (s.owner !== me.id) {
+  if (s.kind === SHOT_KIND.ember) play('shootEmber', s.owner === me.id ? 0.5 : nearness(s.p0) * 0.4);
+  else if (s.owner !== me.id) {
     const v = nearness(s.p0);
     const info = roster.get(s.owner);
     if (s.kind === SHOT_KIND.boss) play('sentinelZap', v * 0.5);
@@ -3021,7 +3023,7 @@ const handlers = {
     ringEffect(tmpB, R + ground(tmpB) + 0.3, 0.3, m.r * 0.7, 0.55, '#ffffff', false);
     burst(tmpA.copy(tmpB).multiplyScalar(R + ground(tmpB) + 0.3), tmpB, '#d9c9a0', 18, 7);
     const v = nearness(tmpB);
-    play('stomp', v);
+    play('stompCrash', v);
     me.shake = Math.max(me.shake, v * 1.6);
   },
   thud(m) {

@@ -30,6 +30,8 @@ Every worktree owns a block of 10 ports that no other worktree has. `tools/port`
 
 `node tools/test-rooms.js --port $(($(tools/port) + 1))` runs the end to end test of private games (HTTP API, WebSocket rooms, limits, idle shutdown, the start screen in headless Chrome) against servers it starts itself. Headless Chromium at full quality runs the game at a few frames a second, so time-based browser checks need `?lite`.
 
+`node tools/sound-player/build.js` bundles a page that plays every effect in `public/audio.js` through the game's audio engine and prints its path to open.
+
 Judge world or model art from player height on several sides before landing it, not from one overhead capture.
 
 In-game text (banners, tips, prompts) is a few words that say what to do. No jokes in place of an explanation and no long, specific sentences.
