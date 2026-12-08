@@ -12,10 +12,11 @@ import {
 } from './planet.js';
 import {
   addPlayer, scoreOf, devBots, removePlayer, REWARD, untouchable, swimming, hotHands, runSpeed, firingPace, slams,
-  reachOf, shielded, isProtected, slowed, inSprings, isGiant, eclipsed, shipPace,
-  SHOT_LEAD, sizeFor, act, zipStep, fire, fly, fall, canAscend, evolve, takeCard,
+  shielded, isProtected, inSprings, isGiant, eclipsed,
+  sizeFor, act, zipStep, fly, fall, canAscend, evolve, takeCard,
 } from '../server.js';
 import { uniqueName } from './net.js';
+import { reachOf, slowed, shipPace, SHOT_LEAD, fire } from './shots.js';
 import { newWalker, walk, pushOutOfNodes } from './critters.js';
 import { timedIs, events, holePull, ascend } from './events.js';
 

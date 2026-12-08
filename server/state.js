@@ -16,5 +16,5 @@ export const critters = new Map();
 export const zones = new Map();
 export const sun = [0, 0, 0];
 export const state = {
-  rosterDirty: false, critterReach: 0, crittersMoved: true, timed: null, meteor: null, sea: 0, goldenId: 0, boss: null, moonFreeAt: 0, ship: null,
+  rosterDirty: false, critterReach: 0, crittersMoved: true, timed: null, meteor: null, sea: 0, goldenId: 0, boss: null, moonFreeAt: 0, ship: null, bubbles: [],
 };

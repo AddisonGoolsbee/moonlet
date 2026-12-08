@@ -3,10 +3,11 @@ import { SETTINGS, CLI } from './config.js';
 import { state, players, falling, critters, reign, shots, clock } from './state.js';
 import { tangent, advance, dist, pickOne, spawnPoints, randomLand, scatter, unit, r4, nodes, between, r2, lm, PLAIN_NODES, randomTangent, rotate, carry, flip } from './planet.js';
 import {
-  scoreOf, eclipsed, dark, hurtPlayer, regrowAt, addZone, gainXp, setProgress, runSpeed, marked, isDiving, blast, humanCount, launch, FIRE_SLACK_MS, addShot, canAscend, openOffer, refreshStats,
-  respawn, endShot, reachOf, unDive, relocate,
+  scoreOf, eclipsed, dark, hurtPlayer, regrowAt, addZone, gainXp, setProgress, runSpeed, marked, isDiving, humanCount, canAscend, openOffer, refreshStats,
+  respawn, unDive, relocate,
 } from '../server.js';
 import { broadcast, rockView, shotView, send, broadcastRoster } from './net.js';
+import { blast, launch, FIRE_SLACK_MS, addShot, endShot, reachOf } from './shots.js';
 import { spawnCritter, removeCritter, onLand, hurtCritter, newWalker, walk } from './critters.js';
 
 const WARDEN_GAP = 3.5;
