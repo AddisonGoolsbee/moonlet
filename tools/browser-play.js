@@ -2,6 +2,7 @@
 // Needs Playwright's headless Chromium once: npx playwright-core install chromium-headless-shell
 import fs from 'node:fs';
 import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
 
@@ -22,6 +23,7 @@ const USAGE = `commands:
 keys: ${Object.keys(KEYS).join(' ')}`;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+os.setPriority(os.constants.priority.PRIORITY_LOW);
 const args = process.argv.slice(2);
 const flag = (name) => {
   const i = args.indexOf(`--${name}`);

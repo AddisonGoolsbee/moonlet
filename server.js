@@ -1624,8 +1624,8 @@ function firstHit(shot, owner, from, to, now) {
   const consider = (d, target, kind) => {
     if (d >= 0 && (!hit || d < hit.d)) hit = { d, target, kind };
   };
-  if (shot.owner > 0) {
-    const mid = shotPosition(shot.p0, shot.d, (from + to) / 2, [0, 0, 0]), pad = shot.r + (to - from) / 2;
+  const mid = shotPosition(shot.p0, shot.d, (from + to) / 2, [0, 0, 0]), pad = shot.r + (to - from) / 2;
+  if (shot.owner > 0 || shot.kind === SHOT_KIND.critter) {
     if (pad > nodeReach) {
       nodeReach = pad + 0.1;
       nodeGrid = buildNodeGrid(nodeReach);
@@ -1633,6 +1633,8 @@ function firstHit(shot, owner, from, to, now) {
     for (const node of nodeGrid[cellOf(mid)]) {
       if (node.hp > 0 && unseen(shot, node)) consider(firstTouch(shot, from, to, node.p, shot.r + node.def.radius, 0, node.top), node, 'node');
     }
+  }
+  if (shot.owner > 0) {
     if (pad > critterReach) {
       critterReach = pad + 0.1;
       crittersMoved = true;
@@ -1656,8 +1658,9 @@ function firstHit(shot, owner, from, to, now) {
 
 function impact(shot, owner, { d, target, kind }, now) {
   const pos = shotPosition(shot.p0, shot.d, d, [0, 0, 0]);
-  if (kind === 'node') hurtNode(target, shot.damage, owner, now);
-  else if (kind === 'boss') leech(owner, hurtBoss(shot.damage, owner, now));
+  if (kind === 'node') {
+    if (shot.owner > 0) hurtNode(target, shot.damage, owner, now);
+  } else if (kind === 'boss') leech(owner, hurtBoss(shot.damage, owner, now));
   else if (kind === 'player' && shielded(target, now) && !shot.bounced) {
     deflect(shot, target, pos, d);
     return true;

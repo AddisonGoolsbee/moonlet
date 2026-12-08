@@ -13,6 +13,7 @@ import { ROOM_SETTINGS } from '../shared/rooms.js';
 const GUARDS = 4 + PLACES.volcano.lair.chargers + PLACES.volcano.lair.golems;
 
 const ROOT = path.join(import.meta.dirname, '..');
+os.setPriority(os.constants.priority.PRIORITY_LOW);
 const args = process.argv.slice(2);
 const flag = (name) => (args.includes(`--${name}`) ? args[args.indexOf(`--${name}`) + 1] : undefined);
 const CHROME = process.env.CHROME || (process.platform === 'darwin'

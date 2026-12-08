@@ -26,6 +26,8 @@ Every worktree owns a block of 10 ports that no other worktree has. `tools/port`
 
 `.localhost/serve.sh` serves `main` on http://localhost:8790 and restarts when `main` moves, so Addison only sees work once it lands on `main`. `npm run dev` (`MOONLET_DEV=1`) rebuilds the client on every change instead of bundling once at startup.
 
+Addison playtests on that server while other sessions work on this Mac, and a starved server shows up in the game as shots that register late or fly through things. Start every test server, headless browser and long script with `nice -n 19`. Simulations (`node server.js --ffa` and the other `--` modes) and the tools that spawn servers or browsers lower their own priority. `node tools/lag.js ws://127.0.0.1:8790/ws` measures how late a server is running; a healthy one sends hit messages about 30 ms after impact.
+
 ## Testing
 
 `node tools/test-rooms.js --port $(($(tools/port) + 1))` runs the end to end test of private games (HTTP API, WebSocket rooms, limits, idle shutdown, the start screen in headless Chrome) against servers it starts itself. Headless Chromium at full quality runs the game at a few frames a second, so time-based browser checks need `?lite`.

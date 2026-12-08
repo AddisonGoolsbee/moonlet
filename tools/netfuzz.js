@@ -2,10 +2,12 @@
 // Throws malformed frames, hostile messages, floods, network stalls, speed hacks and movement cheats at a local server, then checks it still serves everyone.
 // node tools/netfuzz.js [--port 8787]    against a server you started yourself; never point it at the live game
 import net from 'node:net';
+import os from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { R, NODE_TYPES, NODE_PAD, BASE_STATS, SWIM, AIR_DODGE, JUMP_GRAVITY, JUMP_COOLDOWN, makeWorld, paceOf, sizeOf } from '../shared/world.js';
 import { PLAYER_ROW, PLAYER_FLAG } from '../shared/protocol.js';
 
+os.setPriority(os.constants.priority.PRIORITY_LOW);
 const ARGV = process.argv.slice(2);
 const PORT = Number(ARGV.includes('--port') ? ARGV[ARGV.indexOf('--port') + 1] : 8787);
 const HOST = '127.0.0.1';

@@ -283,7 +283,8 @@ let nodeGeos = null;
 const ghosts = {};
 const GHOST_MAX = 32;
 let leaderId = 0;
-let serverOffset = 0;
+const LAG_MS = 700, LAG_TOLD_MS = 10000;
+let serverOffset = 0, snapAt = 0, lagToldAt = -Infinity;
 const serverNow = () => performance.now() + serverOffset;
 
 const tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpQ2 = new THREE.Quaternion(), tmpS = new THREE.Vector3();
@@ -401,6 +402,8 @@ function buildNodes() {
       wob: 0,
       lucky: false,
       mineUntil: 0,
+      felt: 0,
+      feltAt: 0,
     };
     nodeViews.push(view);
     view.mesh.setColorAt(view.index, WHITE);
@@ -517,10 +520,12 @@ function setNodeHp(v, hp, by, lucky) {
     v.growTo = 1;
     setLucky(v, lucky === 1);
   } else {
-    v.wob = 1;
+    const felt = by === me.id && v.felt > 0 && performance.now() - v.feltAt < FELT_MS;
+    if (felt) v.felt--;
+    else v.wob = 1;
     if (by === me.id) {
       v.mineUntil = performance.now() + 4000;
-      sfx.hitNode(v.node.type);
+      if (!felt) sfx.hitNode(v.node.type);
     } else {
       play(HIT[v.node.type] || 'hitRock', nearness(v.dir) * 0.35);
     }
@@ -528,6 +533,17 @@ function setNodeHp(v, hp, by, lucky) {
     hurtNodes.add(v);
   }
   liveNodes.add(v);
+}
+
+const FELT_MS = 600;
+
+function feelNode(v) {
+  const now = performance.now();
+  v.felt = now - v.feltAt < FELT_MS ? v.felt + 1 : 1;
+  v.feltAt = now;
+  v.wob = 1;
+  liveNodes.add(v);
+  sfx.hitNode(v.node.type);
 }
 
 function updateNodes(dt) {
@@ -1370,6 +1386,7 @@ function applyRoster(list) {
 
 function applySnapshot(m) {
   serverOffset = Math.max(m.now - performance.now(), serverOffset - 0.25);
+  snapAt = performance.now();
   for (const r of m.p) {
     const id = r[PLAYER_ROW.id];
     let a = avatars.get(id);
@@ -1469,10 +1486,10 @@ function addShot(r, confirmed) {
     strike: r[12] === SHOT_KIND.shell && (r[13] & 1) === 1 && ship.state === 3 && ship.pilot === r[1],
     lift: r[14] || 0,
     h0: r[15] || 0,
-    reach: r[10], checked: 0, stop: Infinity, stopAt: 0, shown: false, target: null, skip: new Set(), passed: [], blocks: null, bi: 0,
+    reach: r[10], checked: 0, stop: Infinity, held: Infinity, stopAt: 0, shown: false, target: null, skip: new Set(), passed: [], blocks: null, bi: 0,
     damage: r[16], damage0: r[16], ct: -Infinity, cut: 0, shift: 0, fix: null, fixAt: 0, fixMs: 0, lag: 0, lagAt: 0, dodged: false,
   };
-  s.blocks = s.owner > 0 && s.kind !== SHOT_KIND.shell ? nodeBlocks(s) : [];
+  s.blocks = s.kind !== SHOT_KIND.shell && (s.owner > 0 || s.kind === SHOT_KIND.critter) ? nodeBlocks(s) : [];
   if (s.kind === SHOT_KIND.shell && !confirmed) shellWarning(s);
   shotColor(s.owner, s.kind, r[13], s.color);
   s.tint = s.color.clone();
@@ -1564,10 +1581,11 @@ function predictHit(s, to) {
     s.skip.add(target);
     return;
   }
-  s.stop = limit;
+  s.stop = s.held = limit;
   s.stopAt = performance.now();
   s.target = target;
   s.shown = !target.av;
+  if (target.node && s.owner === me.id) feelNode(target);
 }
 
 const DODGE_GAP_MS = 700;
@@ -1658,8 +1676,8 @@ function shotSplat(s) {
   play(wet ? 'splash' : 'splat', nearness(tmpB) * 0.5);
 }
 
-const STOP_SLACK = 150, FIX_MS = 160, CATCH_MS = 140, CLASH_BACK = 60, CLASH_AHEAD = 100;
-let rtt = 150;
+const STOP_SLACK = 150, NODE_SLACK = 1000, LATE_MAX = 600, LATE_FADE = 0.9, FIX_MS = 160, CATCH_MS = 140, CLASH_BACK = 60, CLASH_AHEAD = 100;
+let rtt = 150, lateBy = 0;
 
 const clashCells = new Map(), clashDir = new THREE.Vector3(), clashPos = new THREE.Vector3();
 const lastClash = { at: -Infinity, dir: new THREE.Vector3() };
@@ -1741,7 +1759,7 @@ function clashPair(a, b, now) {
 }
 
 function cancelShot(s, dist, by) {
-  Object.assign(s, { stop: dist, stopAt: performance.now(), target: by, shown: true, cut: clashFrame });
+  Object.assign(s, { stop: dist, held: dist, stopAt: performance.now(), target: by, shown: true, cut: clashFrame });
 }
 
 function clashEffect(dir, alt, a, b) {
@@ -1787,7 +1805,7 @@ function updateShots() {
     }
     if (!shell && s.stop === Infinity && dist > s.checked) predictHit(s, dist);
     if (dist >= s.stop) {
-      if (!gone(s.target) && wall - s.stopAt < STOP_SLACK - s.shift) continue;
+      if (!gone(s.target) && wall - s.stopAt + s.shift < (s.target.node ? NODE_SLACK : STOP_SLACK + lateBy)) continue;
       passTarget(s, dist);
     }
     if (n >= SHOT_MAX || age < 0) continue;
@@ -2730,7 +2748,7 @@ const handlers = {
       if (shifts.size > 512) shifts.delete(shifts.keys().next().value);
       const dist = Math.min(s.rg, (s.sp * (now - s.t0)) / 1000);
       if (g) {
-        Object.assign(s, { checked: g.checked, stop: g.stop, stopAt: g.stopAt, shown: g.shown, target: g.target, skip: g.skip, passed: g.passed, ct: g.ct });
+        Object.assign(s, { checked: g.checked, stop: g.stop, held: g.held, stopAt: g.stopAt, shown: g.shown, target: g.target, skip: g.skip, passed: g.passed, ct: g.ct });
         s.damage -= g.damage0 - g.damage;
         if (dist > 0) {
           s.fix = shotAt(g, dist, new THREE.Vector3()).sub(shotAt(s, dist, tmpA));
@@ -2749,6 +2767,7 @@ const handlers = {
     if (!s) return;
     s.end = m.dist;
     s.hit = m.hit;
+    if (Math.abs(m.dist - s.held) < 2) lateBy = Math.max(lateBy * LATE_FADE, Math.min(LATE_MAX, performance.now() - s.stopAt + s.shift));
     if (s.shown && Math.abs(m.dist - s.stop) < 2) shots.delete(s.id);
   },
   sp(m) {
@@ -4285,6 +4304,10 @@ function tick(now) {
   const dt = clamp((now - last) / 1000, 0, 0.1);
   last = now;
   if (!world) return;
+  if (me.playing && now - snapAt > LAG_MS && now - lagToldAt > LAG_TOLD_MS) {
+    lagToldAt = now;
+    hud.toast('Slow connection');
+  }
   if (me.playing) updateMe(dt, now);
   updateAvatars(dt);
   updateGiant(now);
