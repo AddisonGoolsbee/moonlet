@@ -5,7 +5,7 @@ import {
   spawnPoints, highPoints, lm, NO_NODES, bucket, heightAt, world, LAND_MIN, unit, advance, dist, tangent, rotate, cellOf, randomTangent, scatter, between, flip, CRITTER_BODY, r4,
 } from './planet.js';
 import {
-  farFromPlayers, slams, trimOwned, untouchable, nearestFoe, hurtPlayer, dark,
+  farFromPlayers, trimOwned, untouchable, nearestFoe, hurtPlayer, dark,
   trackMotion,
 } from '../server.js';
 import { broadcast, shotView } from './net.js';
@@ -42,6 +42,7 @@ const NAV_LOOK = 16;
 const NAV_AHEAD = 3;
 const NAV_MS = 1000;
 export const critterQueue = [];
+export const slams = new Set();
 const CRITTER_SHARE = SETTINGS ? SETTINGS.critters * SETTINGS.size ** 2 : 1;
 const critterCount = (def) => Math.round(def.count * CRITTER_SHARE);
 let nextCritterId = 1;

@@ -6,7 +6,7 @@ import {
   WARP, arc, arcY, arcV, arcLeft, diveY, noSlows, diveScale,
 } from './shared/world.js';
 import { CLI, ROOM } from './server/config.js';
-import { clock, critters, players, reign, state, bump, tally, shots, zones, falling, conns, arena, sun } from './server/state.js';
+import { clock, critters, players, reign, state, bump, tally, shots, zones, conns, arena, sun } from './server/state.js';
 import {
   lm, spawnPoints, dist, unit, tangent, advance, cellOf, r4, heightAt, pickOne, dot, nodes, PLAIN_NODES, rollLucky,
   world,
@@ -15,10 +15,10 @@ import { broadcast, send, broadcastRoster, shotView, zoneView, snapshot, flushMe
 import { refreshStats, scoreOf, gainXp, lineage, setProgress, refreshEvo, openOffer } from './server/progression.js';
 import { slowed, shipPace, nodeGrid, fire, MAX_SHOTS, launch, SHOT_LEAD, shipRay, SHELL_CEILING, smoulder, sweepShots } from './server/shots.js';
 import {
-  removeCritter, hurtCritter, spawnCritter, refillCritters, tickCritters, populateCritters, critterQueue, posts,
+  removeCritter, hurtCritter, spawnCritter, refillCritters, tickCritters, populateCritters,
 } from './server/critters.js';
 import {
-  timedIs, holeStrength, becomeMoon, startShip, events, passPotato, endReign, fellGiant, moonStorm, hurtBoss, tickReign, tickEvents, spitLava, EVENT_FIRST, EVENT_CYCLE,
+  timedIs, holeStrength, becomeMoon, startShip, events, passPotato, endReign, fellGiant, moonStorm, hurtBoss, tickReign, tickEvents, spitLava,
 } from './server/events.js';
 import { rebalanceBots, fairGame, botClose, botTick, botSense } from './server/bots.js';
 
@@ -56,8 +56,7 @@ const DEV_SHIP_GAP = 12;
 const FIRING_MS = 300;
 export const REWARD = { xp: 1, xpCap: 3, dealt: 1, taken: 0.5, ko: 3, bully: 0.5, death: 1.5, deathLevel: 0.25, stall: 5 };
 
-const fuses = new Set();
-export const slams = new Set();
+export const fuses = new Set();
 
 const mending = new Set();
 export let devBots = Infinity;
@@ -825,31 +824,6 @@ export function startWorld() {
   populateCritters();
   setInterval(tick, TICK_MS);
   setInterval(upkeep, 1000);
-}
-
-export function resetArena() {
-  players.clear();
-  shots.clear();
-  critters.clear();
-  slams.clear();
-  zones.clear();
-  fuses.clear();
-  critterQueue.length = 0;
-  for (const post of posts) Object.assign(post, { critter: null, left: 0 });
-  for (const node of nodes) Object.assign(node, { hp: node.def.hp, lucky: arena.world && rollLucky(node), fuse: null, respawnAt: 0 });
-  state.boss = null;
-  state.moonFreeAt = 0;
-  state.ship = null;
-  state.meteor = null;
-  state.timed = null;
-  state.goldenId = 0;
-  state.bubbles = [];
-  geyserRest.fill(0);
-  state.sea = 0;
-  falling.length = 0;
-  Object.assign(reign, { id: 0, into: 0, stage: 0, pods: [], woke: false });
-  Object.assign(events, { wait: EVENT_FIRST, order: [...EVENT_CYCLE], index: 0, active: null });
-  for (const table of Object.values(tally)) for (const key of Object.keys(table)) delete table[key];
 }
 
 if (CLI) import('./sim/cli.js').then((cli) => (CLI === 'worker' ? cli.runWorker() : cli.runCli()));

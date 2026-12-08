@@ -2,21 +2,46 @@ import fs from 'node:fs';
 import { TICK_MS, CRITTERS, ABILITY, CLASSES, LEVEL_CAP, EVOLVE_LEVELS, CLASS_KEYS, SWIM, PLACES, mulberry32, POPULATION } from '../shared/world.js';
 import { forward, N_IN, N_LOGITS, N_HEADS, makeNet, setWeights, HEAD_OFFSET, accumulate } from '../brain.js';
 import { option, ARGV, SEED, CLI } from '../server/config.js';
-import { clock, bump, tally, arena, players } from '../server/state.js';
-import { tangent, scatter, dist, pickOne, spawnPoints, r2, heightAt, nodes, lm } from '../server/planet.js';
+import { clock, bump, tally, arena, players, shots, critters, zones, state, falling, reign } from '../server/state.js';
+import { tangent, scatter, dist, pickOne, spawnPoints, r2, heightAt, nodes, lm, rollLucky } from '../server/planet.js';
 import {
-  simulate, resetArena,
-  REWARD,
+  simulate,
+  REWARD, fuses, geyserRest,
 } from '../server.js';
 import { refreshStats, openOffer, takeCard, setProgress, scoreOf } from '../server/progression.js';
-import { RAISABLE, onLand, spawnCritter, populateCritters } from '../server/critters.js';
-import { shuffled } from '../server/events.js';
+import { RAISABLE, onLand, spawnCritter, populateCritters, critterQueue, posts, slams } from '../server/critters.js';
+import { shuffled, events, EVENT_FIRST, EVENT_CYCLE } from '../server/events.js';
 import { HOUSE_BRAIN, BOT_SKILL, addBot, BOT_THINK_S, botSense, botClose, sense, book } from '../server/bots.js';
 
 const DUEL_SPREAD = [20, 30];
 const DUEL_LIMIT_S = 90;
 const FFA_BOTS = 10;
 const GAP_PAIRS = [[1, 5], [5, 10], [10, 15], [10, 20], [20, 30], [1, 10], [1, 20]];
+
+function resetArena() {
+  players.clear();
+  shots.clear();
+  critters.clear();
+  slams.clear();
+  zones.clear();
+  fuses.clear();
+  critterQueue.length = 0;
+  for (const post of posts) Object.assign(post, { critter: null, left: 0 });
+  for (const node of nodes) Object.assign(node, { hp: node.def.hp, lucky: arena.world && rollLucky(node), fuse: null, respawnAt: 0 });
+  state.boss = null;
+  state.moonFreeAt = 0;
+  state.ship = null;
+  state.meteor = null;
+  state.timed = null;
+  state.goldenId = 0;
+  state.bubbles = [];
+  geyserRest.fill(0);
+  state.sea = 0;
+  falling.length = 0;
+  Object.assign(reign, { id: 0, into: 0, stage: 0, pods: [], woke: false });
+  Object.assign(events, { wait: EVENT_FIRST, order: [...EVENT_CYCLE], index: 0, active: null });
+  for (const table of Object.values(tally)) for (const key of Object.keys(table)) delete table[key];
+}
 
 function step() {
   clock.ms += TICK_MS;

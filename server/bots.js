@@ -11,14 +11,14 @@ import {
   pickOne, world, lm, dist, waterSpots, waterDepths, nodes, NODE_RATE, NODE_AT, tangent, cross, dot, BOT_BODY, unit, GRID_REACH, buildNodeGrid, COVER_STEP, cellOf, advance, heightAt, rotate,
 } from './planet.js';
 import {
-  addPlayer, devBots, removePlayer, REWARD, untouchable, swimming, hotHands, runSpeed, firingPace, slams,
+  addPlayer, devBots, removePlayer, REWARD, untouchable, swimming, hotHands, runSpeed, firingPace,
   shielded, isProtected, inSprings, isGiant, eclipsed,
   sizeFor, act, zipStep, fly, fall, canAscend,
 } from '../server.js';
 import { uniqueName } from './net.js';
 import { scoreOf, evolve, takeCard } from './progression.js';
 import { reachOf, slowed, shipPace, SHOT_LEAD, fire } from './shots.js';
-import { newWalker, walk, pushOutOfNodes } from './critters.js';
+import { newWalker, walk, pushOutOfNodes, slams } from './critters.js';
 import { timedIs, events, holePull, ascend } from './events.js';
 
 const BRAIN_DIR = option('brains') || process.env.BOT_BRAINS || path.join(import.meta.dirname, '..', 'brains');
