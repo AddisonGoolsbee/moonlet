@@ -502,11 +502,27 @@ const FX = {
     for (const [i, m] of [74, 78, 81, 86].entries()) tone(v, 'sawtooth', hz(m), 0.16, 0.1, { at: 0.1 + i * 0.07, lp: [2800, 900] });
     tone(v, 'sine', [110, 220], 0.5, 0.2, { at: 0.08, atk: 0.1, hold: 0.15 });
   },
-  strike(v) {
-    tone(v, 'sine', [2600, 340], 0.5, 0.2, { atk: 0.3 });
-    tone(v, 'triangle', [2620, 345], 0.5, 0.06, { atk: 0.3 });
-    thump(v, 0.5, 0.8, 150, 0.36);
-    noise(v, 'bandpass', 2200, 0.04, 0.5, { at: 0.5, q: 2 });
+  laser(v) {
+    tone(v, 'square', [2300, 520], 0.09, 0.1, { lp: [5200, 1500] });
+    tone(v, 'sine', [3100, 700], 0.08, 0.16);
+  },
+  laserHit(v) {
+    noise(v, 'bandpass', [3600, 1200], 0.06, 0.4, { q: 3 });
+    tone(v, 'sine', [900, 300], 0.07, 0.12);
+  },
+  deathRay(v) {
+    tone(v, 'sawtooth', [70, 260, 110], 3, 0.24, { atk: 0.2, hold: 2.4, vib: [34, 0.3], lp: [500, 2400, 700] });
+    tone(v, 'sine', [1400, 2300, 1100], 3, 0.07, { atk: 0.2, hold: 2.4, vib: [11, 0.5] });
+    noise(v, 'bandpass', [900, 2600, 800], 3, 0.3, { atk: 0.25, hold: 2.3, q: 2 });
+  },
+  rayGun(v) {
+    tone(v, 'sine', [1900, 420], 0.2, 0.26, { vib: [42, 0.5] });
+    tone(v, 'triangle', [2850, 630], 0.16, 0.07, { vib: [42, 0.5] });
+  },
+  moonRock(v) {
+    thump(v, 0, 0.55, 96, 0.3);
+    tone(v, 'sine', [660, 150], 0.3, 0.1, { atk: 0.02, vib: [14, 0.08], echo: true });
+    noise(v, 'bandpass', [600, 1900], 0.22, 0.3, { atk: 0.05, q: 1.2 });
   },
   shipCrash(v) {
     noise(v, 'bandpass', [2400, 700], 0.5, 0.8, { q: 0.8 });
@@ -578,7 +594,7 @@ const FX = {
 const BIG = new Set([
   'luckyBreak', 'boomPod', 'hurt', 'knockedOut', 'respawn', 'levelUp', 'cardOffer', 'evolveOffer', 'evolve',
   'meteorWarn', 'meteorImpact', 'meteorFinale', 'eclipseStart', 'swarmStart', 'gravityStart', 'bountyStart',
-  'moonWake', 'moonHit', 'moonDown', 'shipLand', 'shipBoard', 'strike', 'shipCrash', 'joinGame', 'potatoBlast',
+  'moonWake', 'moonHit', 'moonDown', 'shipLand', 'shipBoard', 'deathRay', 'shipCrash', 'joinGame', 'potatoBlast',
 ]);
 
 const TUNED = new Set([

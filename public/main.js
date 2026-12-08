@@ -1470,11 +1470,22 @@ shotOutline.count = 0;
 scene.add(shotOutline);
 const SHOT_RIM = 0.1;
 const EMBER_SPARKS = ['#ffd34a', '#ff7a2e', '#ff3b2f'];
+const LASER = '#6dff8a', MOON_ROCK = '#d3d6ec', MOON_DUST = '#bfc4e4', MOON_ROCK_LOOK = 1.3;
+const Z_AXIS = new THREE.Vector3(0, 0, 1);
+const RAY_MAX = 48;
+const rayMesh = new THREE.InstancedMesh(new THREE.TorusGeometry(1, 0.2, 6, 18), new THREE.MeshBasicMaterial({ color: LASER }), RAY_MAX);
+rayMesh.frustumCulled = false;
+rayMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+rayMesh.count = 0;
+scene.add(rayMesh);
+const ploughs = (s) => s.kind === SHOT_KIND.boulder || s.kind === SHOT_KIND.moon;
 
 function shotColor(owner, kind, flags, out) {
   if (kind === SHOT_KIND.boss) return out.set('#ff3b2f');
   if (kind === SHOT_KIND.critter) return out.set('#b6ff5a');
   if (kind === SHOT_KIND.ember) return out.set('#ff7a2e');
+  if (kind === SHOT_KIND.moon) return out.set(MOON_ROCK);
+  if (kind === SHOT_KIND.ray) return out.set(LASER);
   const info = roster.get(owner);
   return out.setHSL((info ? info.hue : 50) / 360, 0.9, flags & 1 ? 0.85 : 0.62);
 }
@@ -1489,9 +1500,10 @@ function addShot(r, confirmed) {
     reach: r[10], checked: 0, stop: Infinity, held: Infinity, stopAt: 0, shown: false, target: null, skip: new Set(), passed: [], blocks: null, bi: 0,
     damage: r[16], damage0: r[16], ct: -Infinity, cut: 0, shift: 0, fix: null, fixAt: 0, fixMs: 0, lag: 0, lagAt: 0, dodged: false,
   };
-  s.blocks = s.kind !== SHOT_KIND.shell && (s.owner > 0 || s.kind === SHOT_KIND.critter) ? nodeBlocks(s) : [];
-  if (s.kind === SHOT_KIND.shell && !confirmed) shellWarning(s);
+  s.blocks = s.kind !== SHOT_KIND.shell && (s.owner > 0 || s.kind === SHOT_KIND.critter || s.kind === SHOT_KIND.ray) ? nodeBlocks(s) : [];
+  if (s.kind === SHOT_KIND.shell && !s.strike && !confirmed) shellWarning(s);
   shotColor(s.owner, s.kind, r[13], s.color);
+  if (s.strike) s.color.set(LASER);
   s.tint = s.color.clone();
   shots.set(s.id, s);
   const a = avatars.get(s.owner);
@@ -1508,6 +1520,9 @@ function addShot(r, confirmed) {
     const info = roster.get(s.owner);
     if (s.kind === SHOT_KIND.boss) play('sentinelZap', v * 0.5);
     else if (s.kind === SHOT_KIND.critter) play('spitterSpit', v * 0.7);
+    else if (s.kind === SHOT_KIND.ray) play('rayGun', v * 0.7);
+    else if (s.kind === SHOT_KIND.moon) play('moonRock', Math.max(0.15, v) * 0.6);
+    else if (s.strike) play('laser', Math.max(0.15, v) * 0.5);
     else sfx.fire(v * 0.4, info ? info.cls : 'sprout');
   }
   return s;
@@ -1572,7 +1587,8 @@ function predictHit(s, to) {
   }
   s.checked = Math.max(s.checked, limit);
   if (!target) return;
-  if (s.kind === SHOT_KIND.boulder) {
+  if (ploughs(s)) {
+    if (s.kind === SHOT_KIND.moon) shotImpact(s, limit, true);
     s.skip.add(target);
     return;
   }
@@ -1654,10 +1670,20 @@ function shotImpact(s, dist, big) {
   tmpA.copy(s.p0).multiplyScalar(Math.cos(a)).addScaledVector(s.d, Math.sin(a));
   const up = tmpB.copy(tmpA);
   tmpA.multiplyScalar(R + ground(tmpA) + drawAlt(s, dist));
-  if (s.kind === SHOT_KIND.shell) {
+  if (s.strike) {
+    ringEffect(up, tmpA.length(), 0.4, EVENTS.ship.laser.splash, 0.2, LASER, false);
+    burst(tmpA, up, LASER, 7, 6, 1.1);
+    play('laserHit', nearness(up) * 0.35);
+  } else if (s.kind === SHOT_KIND.shell) {
     burst(tmpA, up, s.color, 22, 8, 1.5);
     burst(tmpA, up, '#ffffff', 8, 5, 1.2);
-    play(s.strike ? 'strike' : 'meteorImpact', nearness(up) * 0.6);
+    play('meteorImpact', nearness(up) * 0.6);
+  } else if (s.kind === SHOT_KIND.moon) {
+    ringEffect(up, tmpA.length(), 0.6, 3.4, 0.3, MOON_DUST, false);
+    burst(tmpA, up, MOON_ROCK, 12, 8, 1.4);
+    burst(tmpA, up, '#8d939c', 6, 5, 1.2);
+    play('hitRock', nearness(up) * 0.7);
+    me.shake = Math.max(me.shake, nearness(up) * 0.8);
   } else {
     ringEffect(up, tmpA.length(), s.r * 0.8, s.r * 1.8 + 0.25, 0.14, s.color, false);
     burst(tmpA, up, s.color, 3, 4, 1.1);
@@ -1780,8 +1806,10 @@ function clashEffect(dir, alt, a, b) {
 // Drawn jump height and size are exaggerated so a jump reads from straight above; the boost is small below the height where shots still hit.
 const JUMP_SHOW = { lift: 1.6, grow: 0.28, at: 1.9 };
 const hopOf = (y) => (y > 0 ? 1 - Math.exp(-((y / JUMP_SHOW.at) ** 2)) : 0);
+const MOON_MOUTH = EVENTS.moon.radius + 1.5, MOON_DROP = 9;
 
 function drawAlt(s, dist) {
+  if (s.kind === SHOT_KIND.moon) return Math.max(shotAltitude(dist, s.rg, 0), s.r * 0.8) + MOON_MOUTH * Math.max(0, 1 - dist / MOON_DROP) ** 2;
   if (s.kind === SHOT_KIND.shell) return SHOT_ALT + (s.strike ? (1 - dist / s.rg) * EVENTS.ship.altitude : Math.sin((Math.PI * dist) / s.rg) * s.rg * ABILITY.lob.arc);
   const round = s.kind === SHOT_KIND.boulder || s.kind === SHOT_KIND.ember;
   return Math.max(shotAltitude(dist, s.rg, s.lift), round ? s.r : 0.15) + (s.h0 + JUMP_SHOW.lift * hopOf(s.h0)) * Math.max(0, 1 - dist / LAUNCH_FADE);
@@ -1789,11 +1817,11 @@ function drawAlt(s, dist) {
 
 function updateShots() {
   const now = serverNow(), wall = performance.now();
-  let n = 0;
+  let n = 0, rays = 0;
   predictClashes(now);
   for (const s of shots.values()) {
     const age = (now - s.t0) / 1000;
-    const shell = s.kind === SHOT_KIND.shell, round = shell || s.kind === SHOT_KIND.boulder || s.kind === SHOT_KIND.ember;
+    const shell = s.kind === SHOT_KIND.shell, round = shell || s.kind === SHOT_KIND.boulder || s.kind === SHOT_KIND.ember || s.kind === SHOT_KIND.moon;
     const dist = s.sp * age, last = Math.min(s.rg, s.end);
     if (dist >= last) {
       const fresh = (dist - last) / s.sp < 0.5;
@@ -1820,16 +1848,25 @@ function updateShots() {
     tmpC.copy(tmpA).multiplyScalar(R + ground(tmpA) + drawAlt(s, drawn));
     tmpD.crossVectors(tmpA, tmpB);
     tmpQ.setFromRotationMatrix(tmpM.makeBasis(tmpD, tmpA, tmpB));
-    const fat = shell ? 0.9 : s.r;
-    tmpS.set(fat, fat, fat * (round ? 1 : 1.2));
+    if (s.kind === SHOT_KIND.ray) {
+      const wide = s.r * (1.5 + 0.5 * Math.sin(age * 26 + s.id));
+      if (rays < RAY_MAX) rayMesh.setMatrixAt(rays++, tmpM.compose(tmpC, tmpQ, tmpS.set(wide, wide, wide)));
+      continue;
+    }
+    if (s.strike) tmpQ.setFromUnitVectors(Z_AXIS, tmpD.copy(tmpB).multiplyScalar(s.rg).addScaledVector(tmpA, -EVENTS.ship.altitude).normalize());
+    const fat = s.strike ? 0.26 : shell ? 0.9 : s.kind === SHOT_KIND.moon ? s.r * MOON_ROCK_LOOK : s.r, long = s.strike ? 2.4 : fat * (round ? 1 : 1.2);
+    tmpS.set(fat, fat, long);
     shotMesh.setMatrixAt(n, tmpM.compose(tmpC, tmpQ, tmpS));
     shotMesh.setColorAt(n, s.color);
     if (s.kind === SHOT_KIND.ember && Math.random() < 0.4) burst(tmpC, tmpA, EMBER_SPARKS[Math.floor(Math.random() * 3)], 1, 1.4, 0.7);
+    if (s.kind === SHOT_KIND.moon && Math.random() < 0.6) burst(tmpC, tmpA, MOON_DUST, 1, 1.6, 0.9);
     const rim = SHOT_RIM + fat * 0.12;
-    tmpS.set(fat + rim, fat + rim, fat * (round ? 1 : 1.2) + rim);
+    tmpS.set(fat + rim, fat + rim, long + rim);
     shotOutline.setMatrixAt(n, tmpM.compose(tmpC, tmpQ, tmpS));
     n++;
   }
+  rayMesh.count = rays;
+  rayMesh.instanceMatrix.needsUpdate = true;
   shotMesh.count = shotOutline.count = n;
   shotMesh.instanceMatrix.needsUpdate = true;
   shotOutline.instanceMatrix.needsUpdate = true;
@@ -2136,7 +2173,7 @@ function flashEffect(pos, from, to, seconds, color) {
 
 function shellWarning(s) {
   const info = roster.get(s.owner);
-  const splash = s.strike ? EVENTS.ship.strikeSplash : info ? CLASSES[info.cls].mods.splash || 3 : 3;
+  const splash = info ? CLASSES[info.cls].mods.splash || 3 : 3;
   const a = s.rg / R;
   tmpB.copy(s.p0).multiplyScalar(Math.cos(a)).addScaledVector(s.d, Math.sin(a));
   ringEffect(tmpB, R + ground(tmpB) + 0.3, splash, splash, s.rg / s.sp, s.owner === me.id ? '#ffffff' : '#ff4a2e', true);
@@ -2225,7 +2262,26 @@ function updateBars() {
   barFill.instanceColor.needsUpdate = true;
 }
 
-const ship = { state: 0, dir: new THREE.Vector3(0, 1, 0), pilot: 0, fuel: 0, mesh: null, alt: 0 };
+const ship = { state: 0, dir: new THREE.Vector3(0, 1, 0), pilot: 0, fuel: 0, mesh: null, alt: 0, rayUntil: 0, rayHot: 0, rayAt: 0 };
+const deathRay = new THREE.Mesh(
+  new THREE.CylinderGeometry(0.7, EVENTS.ship.ray.radius, EVENTS.ship.altitude, 24, 1, true),
+  new THREE.MeshBasicMaterial({ color: LASER, transparent: true, opacity: 0.4, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }),
+);
+deathRay.visible = false;
+scene.add(deathRay);
+
+function updatePrey() {
+  let prey = null, best = Infinity;
+  if (me.pilot && !me.dead) {
+    for (const a of avatars.values()) {
+      const gap = me.p.distanceToSquared(a.p);
+      if (a.id === me.id || a.dead || a.pilot || gap >= best) continue;
+      best = gap;
+      prey = a;
+    }
+  }
+  guide('prey', prey ? prey.p : me.p, prey !== null);
+}
 
 function applyShip(row) {
   if (!row) {
@@ -2241,6 +2297,8 @@ function applyShip(row) {
 function updateShip(dt, now) {
   ship.mesh.visible = ship.state > 0;
   guide('ship', ship.dir, ship.state === 1 || ship.state === 2);
+  updatePrey();
+  deathRay.visible = ship.state === 3 && serverNow() < ship.rayUntil;
   if (!ship.mesh.visible) return;
   const pilot = ship.state === 3 ? avatars.get(ship.pilot) : null;
   const dir = pilot ? pilot.p : ship.dir;
@@ -2250,6 +2308,18 @@ function updateShip(dt, now) {
   tangentize(tmpA, dir);
   orient(ship.mesh, dir, tmpA);
   ship.mesh.rotateY(now / 900);
+  if (!deathRay.visible) return;
+  const floor = R + ground(dir);
+  deathRay.position.copy(dir).multiplyScalar(floor + ship.alt / 2);
+  deathRay.quaternion.setFromUnitVectors(Y_AXIS, dir);
+  const hot = serverNow() >= ship.rayHot, wide = hot ? 1 : 0.12;
+  deathRay.scale.set(wide, Math.max(0.01, ship.alt / EVENTS.ship.altitude), wide);
+  deathRay.material.opacity = hot ? 0.34 + Math.sin(now / 28) * 0.1 : 0.5 + Math.sin(now / 20) * 0.3;
+  if (hot) burst(tmpB.copy(dir).multiplyScalar(floor + 0.4), dir, LASER, 3, 9, 1.2);
+  if (now < ship.rayAt) return;
+  ship.rayAt = now + 180;
+  if (hot) ringEffect(dir, floor + 0.3, 0.6, EVENTS.ship.ray.radius, 0.3, LASER, false);
+  else ringEffect(dir, floor + 0.3, EVENTS.ship.ray.radius, EVENTS.ship.ray.radius, 0.2, LASER, true);
 }
 
 const TOUR = { altitude: 15, scale: 1.5, speed: 11, maxSpeed: 22, accel: 8, turn: 0.7, reach: 24, dist: 15, pitch: 0.4, entry: 2.5 };
@@ -2397,6 +2467,7 @@ makeGuide('gold', '#ffe066', '★');
 makeGuide('hill', '#6dff9a', '▲');
 makeGuide('blackhole', '#a26bff', '◉');
 makeGuide('giant', '#ff4d6d', '◆');
+makeGuide('prey', '#ff5a4f', '◎');
 
 function guide(kind, dir, show) {
   const g = guides[kind], on = show && me.playing && !me.dead;
@@ -2560,19 +2631,20 @@ const landing = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: '#f
 landing.visible = false;
 scene.add(landing);
 
-const lobTilt = () => (me.stats.lob === 1 && !me.pilot ? clamp((me.pitch - 0.25) * 1.5, 0, MAX_ELEVATION) : 0);
+const laserReach = () => EVENTS.ship.laser.range + (EVENTS.ship.laser.near - EVENTS.ship.laser.range) * clamp((me.pitch - 0.3) / 0.8, 0, 1);
+const lobTilt = () => (moonPilot() ? 0 : me.pilot ? Math.acos(laserReach() / EVENTS.ship.laser.range) : me.stats.lob === 1 ? clamp((me.pitch - 0.25) * 1.5, 0, MAX_ELEVATION) : 0);
 
 function updateAim() {
   aimLine.visible = false;
   landing.visible = me.playing && !me.dead && !me.stats.lap;
   if (!landing.visible) return;
   {
-    const a = (me.pilot ? EVENTS.ship.strikeRange : shotRange(me.stats) * Math.cos(lobTilt())) / R;
+    const a = (moonPilot() ? ASCEND.rocks.range : me.pilot ? laserReach() : shotRange(me.stats) * Math.cos(lobTilt())) / R;
     tmpA.copy(me.p).multiplyScalar(Math.cos(a)).addScaledVector(me.c, Math.sin(a));
     landing.position.copy(tmpA).multiplyScalar(R + ground(tmpA) + 0.3);
     landing.quaternion.setFromUnitVectors(tmpB.set(0, 0, 1), tmpA);
-    landing.scale.setScalar(me.pilot ? EVENTS.ship.strikeSplash : me.stats.lob ? me.stats.splash : 0.5 + me.stats.shotRadius);
-    landing.material.opacity = me.pilot || me.stats.lob ? 0.5 : 0.28;
+    landing.scale.setScalar(moonPilot() ? ASCEND.rocks.radius : me.pilot ? EVENTS.ship.laser.splash : me.stats.lob ? me.stats.splash : 0.5 + me.stats.shotRadius);
+    landing.material.opacity = (me.pilot && !moonPilot()) || me.stats.lob ? 0.5 : 0.28;
   }
 }
 
@@ -3191,7 +3263,7 @@ const handlers = {
       me.shake = Math.max(me.shake, 2);
     } else if (m.k === 'ascend') {
       setTimed('ascend', m.name, until);
-      banner(`${m.name} has become the Moon`, 'Shoot it down', 'ascend');
+      banner(`${m.name} has become the Moon`, 'Team up to shoot it down', 'ascend');
       play('moonWake');
       me.shake = Math.max(me.shake, 3);
     } else if (m.k === 'descend') {
@@ -3206,12 +3278,16 @@ const handlers = {
       boss.hiddenUntil = performance.now() + 15000;
       moon.group.position.set(300, 90, 0);
     } else if (m.k === 'ship') {
-      banner('A spaceship has landed', 'Beat its warden to fly it', 'ship');
+      banner('A UFO has landed', 'Beat the alien to fly it', 'ship');
       play('shipLand');
     } else if (m.k === 'shipfly') {
       setTimed('ship', m.name, until);
-      banner(`${m.name} took the spaceship`, 'Stay out of the red rings', 'ship');
+      banner(`${m.name} took the UFO`, 'Keep moving. Stay out from under it', 'ship');
       play('shipBoard');
+    } else if (m.k === 'shipray') {
+      ship.rayUntil = until;
+      ship.rayHot = serverNow() + m.warm * 1000;
+      play('deathRay', Math.max(0.3, nearness(ship.dir)));
     } else if (m.k === 'shipcrash') {
       timed.delete('ship');
       tmpB.set(m.p[0], m.p[1], m.p[2]).normalize();
@@ -3222,7 +3298,7 @@ const handlers = {
       play('shipCrash', Math.max(0.4, nearness(tmpB)));
       me.shake = Math.max(me.shake, nearness(tmpB) * 4);
     } else if (m.k === 'shipgone') {
-      hud.toast('The spaceship left without a pilot');
+      hud.toast('The UFO left without a pilot');
     } else if (m.k === 'end') {
       timed.delete(m.what);
       if (m.what === 'hill') endHill();
@@ -3646,13 +3722,12 @@ function ability(now) {
   if (moonPilot()) {
     send({ t: 'act' });
     me.abilityAt = now + ASCEND.storm.every * 1000;
-    play('blobSquish');
+    play('meteorWarn');
     return;
   }
   if (me.pilot) {
     send({ t: 'act' });
-    me.abilityAt = now + EVENTS.ship.ring.cooldown * 1000;
-    play('strike');
+    me.abilityAt = now + EVENTS.ship.ray.cooldown * 1000;
     return;
   }
   if (!(me.stats.dash || me.stats.turrets || me.stats.reflect || me.stats.grapple || me.stats.stasis)) return;
@@ -3793,7 +3868,7 @@ function updateMe(dt, now) {
     } else if (ix || iz) {
       rightDir.crossVectors(me.c, me.p);
       moveDir.copy(me.c).multiplyScalar(iz).addScaledVector(rightDir, ix).normalize();
-      const pace = slow * (moonPilot() ? ASCEND.speed : me.pilot ? EVENTS.ship.speed : dashing ? ABILITY.dash.speed : stride);
+      const pace = slow * (moonPilot() ? ASCEND.speed : me.pilot ? EVENTS.ship.speed * (serverNow() < ship.rayUntil ? EVENTS.ship.ray.slow : 1) : dashing ? ABILITY.dash.speed : stride);
       me.pace = pace * (1 + me.stats.momentum * me.flow);
       stepTo(moveDir, (run * pace * dt) / R);
       coach.did('move', run * pace * dt);
@@ -3863,11 +3938,11 @@ function updateMe(dt, now) {
         burst(tmpA.copy(mine.av.group.position).addScaledVector(me.p, 0.6), me.p, '#6dff9a', 5, 2.4, 0.8);
       }
     }
-    hud.setTag(moonPilot() ? `You are the Moon: click to bombard, Shift calls a meteor storm, survive for ${ASCEND.surviveStars} stars` : me.pilot ? 'Piloting: fire calls strikes, Shift drops a ring of them' : avatars.get(me.id)?.prot ? 'Spawn shield' : soaking ? 'Hot springs: healing, no shooting' : me.diving ? 'Diving: nothing can hit you' : me.swimming ? 'Swimming: no shooting' : eventOn('eclipse') || isNight(me.p.toArray(), sunNow) ? 'Dark side: more points, more danger' : eventOn('gravity') ? 'Low gravity' : me.heat >= 1 ? 'Spun up: top fire rate, slow walk' : me.heat > 0 ? 'Spinning up' : me.auto ? 'Auto fire on' : null);
+    hud.setTag(moonPilot() ? 'Click throws moon rocks' : me.pilot ? 'Look down to aim closer' : avatars.get(me.id)?.prot ? 'Spawn shield' : soaking ? 'Hot springs: healing, no shooting' : me.diving ? 'Diving: nothing can hit you' : me.swimming ? 'Swimming: no shooting' : eventOn('eclipse') || isNight(me.p.toArray(), sunNow) ? 'Dark side: more points, more danger' : eventOn('gravity') ? 'Low gravity' : me.heat >= 1 ? 'Spun up: top fire rate, slow walk' : me.heat > 0 ? 'Spinning up' : me.auto ? 'Auto fire on' : null);
     if (me.stats.ramp && held && now - me.lastFire < 500) me.heat = Math.min(1, me.heat + dt / ABILITY.ramp.time);
     else if (!held || now - me.lastFire > 600) me.heat = 0;
-    const rate = (moonPilot() ? ASCEND.volley.rate : me.pilot ? EVENTS.ship.strikeRate : me.stats.fireRate * (me.stats.ramp ? 1 + (me.stats.ramp - 1) * me.heat : 1)) * 0.97;
-    const ready = !soaking && !me.swimming && me.y < FIRE_CEILING && now - me.lastFire >= 1000 / rate;
+    const rate = (moonPilot() ? ASCEND.rocks.rate : me.pilot ? EVENTS.ship.laser.rate : me.stats.fireRate * (me.stats.ramp ? 1 + (me.stats.ramp - 1) * me.heat : 1)) * 0.97;
+    const ready = (me.pilot || !soaking) && !me.swimming && me.y < FIRE_CEILING && now - me.lastFire >= 1000 / rate;
     const charging = me.stats.charge === 1 && !me.pilot && mouseFire && ready;
     if (charging) me.charge = Math.min(1, me.charge + dt / ABILITY.charge.time);
     const release = me.charge > 0 && !mouseFire;
@@ -3880,8 +3955,10 @@ function updateMe(dt, now) {
       sendPosition(now, true);
       send({ t: 'fire', d: [me.c.x, me.c.y, me.c.z].map((v) => Math.round(v * 10000) / 10000), e: Math.round(lobTilt() * 1000) / 1000, c, h: held ? 1 : 0, n: ++fireSeq });
       if (!me.pilot) predictVolley(now, c, fireSeq);
-      sfx.fire(1, me.pilot ? 'lobber' : me.cls);
-      me.shake = Math.max(me.shake, 0.18);
+      if (moonPilot()) play('moonRock');
+      else if (me.pilot) play('laser', 0.6);
+      else sfx.fire(1, me.cls);
+      me.shake = Math.max(me.shake, moonPilot() ? 0.5 : 0.18);
       if (held) coach.did('shoot');
     }
   }
@@ -3981,7 +4058,7 @@ function updateAvatars(dt) {
   }
   const leader = avatars.get(leaderId);
   guide('crown', leader ? leader.p : me.p, Boolean(leader) && leaderId !== me.id && !leader.dead);
-  guide('boss', boss.dir, boss.state === 1 || boss.state === 2);
+  guide('boss', boss.dir, (boss.state === 1 || boss.state === 2) && !moonPilot());
   let golden = null;
   for (const c of critters.values()) if (c.key === 'golden' && !c.dying) golden = c;
   guide('gold', golden ? golden.p : me.p, Boolean(golden));
@@ -4134,8 +4211,8 @@ function sendPosition(now, force) {
 }
 
 function abilityState(now) {
-  const label = moonPilot() ? 'Meteor storm' : me.pilot ? 'Strike ring' : me.stats.dash ? 'Dash' : me.stats.turrets ? 'Plant turret' : me.stats.stasis ? 'Stasis' : me.stats.reflect ? 'Shield' : me.stats.grapple ? 'Grapple' : null;
-  const span = (moonPilot() ? ASCEND.storm.every : me.pilot ? EVENTS.ship.ring.cooldown : me.stats.dash ? ABILITY.dash.cooldown : me.stats.stasis ? ABILITY.stasis.cooldown : me.stats.reflect ? ABILITY.reflect.cooldown : me.stats.grapple ? ABILITY.grapple.cooldown : ABILITY.turret.cooldown) * 1000;
+  const label = moonPilot() ? 'Meteor storm' : me.pilot ? 'Death ray' : me.stats.dash ? 'Dash' : me.stats.turrets ? 'Plant turret' : me.stats.stasis ? 'Stasis' : me.stats.reflect ? 'Shield' : me.stats.grapple ? 'Grapple' : null;
+  const span = (moonPilot() ? ASCEND.storm.every : me.pilot ? EVENTS.ship.ray.cooldown : me.stats.dash ? ABILITY.dash.cooldown : me.stats.stasis ? ABILITY.stasis.cooldown : me.stats.reflect ? ABILITY.reflect.cooldown : me.stats.grapple ? ABILITY.grapple.cooldown : ABILITY.turret.cooldown) * 1000;
   return { label: me.playing && !me.dead ? label : null, ready: clamp(1 - (me.abilityAt - now) / span, 0, 1) };
 }
 
@@ -4274,7 +4351,7 @@ function updateHud(now) {
   hud.setBurning(Boolean(avatars.get(me.id)?.burning));
   hud.setHealth(me.hp, me.maxHp);
   const names = {
-    swarm: () => 'Swarm', gravity: () => 'Low gravity', eclipse: () => 'Eclipse', bounty: (n) => `Bounty on ${n}`, ship: (n) => `${n} is flying the ship`,
+    swarm: () => 'Swarm', gravity: () => 'Low gravity', eclipse: () => 'Eclipse', bounty: (n) => `Bounty on ${n}`, ship: (n) => `${n} is flying the UFO`,
     hill: () => 'King of the hill', flood: () => 'Flood', rush: () => 'Gold rush', erupt: () => 'Eruption', ascend: (n) => `${n} is the Moon`,
     shuffle: () => 'Shuffle', fog: () => 'Fog', potato: (n) => `Hot potato: ${n}`, blackhole: () => 'Black hole', giant: (n) => `Giant: ${n}`,
   };
@@ -4348,4 +4425,4 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 
-window.__moonlet = { me, avatars, nodeViews, roster, shots, critters, boss, keys, tour, places, tick, get R() { return R; } };
+window.__moonlet = { me, avatars, nodeViews, roster, shots, critters, boss, ship, keys, tour, places, tick, send, get R() { return R; } };

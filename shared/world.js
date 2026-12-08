@@ -21,9 +21,9 @@ export const REIGN = {
   giant: 0.15,
 };
 export const ASCEND = {
-  duration: 75, cooldown: 900, hp: 4000, hpPerPlayer: 350, speed: 2.4, ringEvery: 2.2, ringShots: 14, xp: 2500, starHp: 0.05, maxStars: 5, surviveStars: 2,
-  volley: { rate: 3, shots: 3, spread: 0.2, range: 22, damage: 60, splash: 4 },
-  storm: { every: 6, rocks: 10, near: 14 },
+  duration: 75, cooldown: 900, hp: 1800, hpPerPlayer: 200, speed: 2.4, ringEvery: 2.2, ringShots: 14, xp: 2500, starHp: 0.05, maxStars: 5, surviveStars: 2,
+  rocks: { rate: 1.2, speed: 22, range: 48, radius: 0.9, damage: 220 },
+  storm: { every: 6, near: 7 },
 };
 export const DEATH_SCORE_KEEP = 0.5;
 export const SPAWN_CLEARANCE = 18;
@@ -195,10 +195,10 @@ export const EVENTS = {
   flood: { duration: 35, rise: 1.4, swell: 5 },
   rush: { duration: 25 },
   erupt: { duration: 22, every: 0.14, warn: 1.2, radius: 4, damage: 90, aimed: 0.75 },
-  ship: { wait: 360, board: 3, fuel: 35, strikeRate: 2.5, strikeRange: 16, strikeDelay: 1.1, strikeSplash: 3.5, strikeDamage: 70, crashRadius: 9, crashDamage: 220, altitude: 16, speed: 1.8, ring: { count: 8, range: 9, cooldown: 7 } },
+  ship: { wait: 360, board: 3, fuel: 50, crashRadius: 9, crashDamage: 220, altitude: 16, speed: 1.8, laser: { rate: 7, range: 24, near: 1.5, delay: 0.6, splash: 1.2, damage: 36 }, ray: { warm: 0.8, seconds: 3, radius: 4.5, dps: 150, every: 0.25, cooldown: 9, slow: 0.15 } },
 };
 
-export const SHOT_KIND = { normal: 0, shell: 1, boss: 2, critter: 3, boulder: 4, ember: 5 };
+export const SHOT_KIND = { normal: 0, shell: 1, boss: 2, critter: 3, boulder: 4, ember: 5, moon: 6, ray: 7 };
 
 export const BASE_STATS = {
   damage: 26.4, fireRate: 1.68, shotSpeed: 28, range: 23, shotRadius: 0.38, pierce: 0, barrels: 1, rear: 0, split: 0, blast: 0,

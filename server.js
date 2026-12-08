@@ -125,6 +125,7 @@ const RUSH_REGROW_MS = 4000;
 const POD_WARN_MS = 1000;
 const HUNT_PACKS = 3;
 const MOON = { id: 0, name: 'the Moon' };
+const MOON_ROCK_PIERCE = 99;
 const METEOR = { id: 0, name: 'a meteor' };
 const LAVA = { id: 0, name: 'the lava' };
 const FIRE = { id: 0, name: 'the fire' };
@@ -137,6 +138,8 @@ const BOT_NAMES = [
 ].map((name) => `${name} (bot)`);
 const BOT_BODY = 0.4;
 const DEGREE = Math.PI / 180;
+const BOT_MOON_GAP = 12;
+const DEV_SHIP_GAP = 12;
 export const BOT_THINK_S = 0.2;
 export const BOT_SKILL = { aim: 3, dodge: 0.3, react: BOT_THINK_S };
 const BOT_TIERS = {
@@ -208,6 +211,7 @@ let goldenId = 0;
 let boss = null;
 const mending = new Set();
 let moonFreeAt = 0;
+let devBots = Infinity;
 const geyserRest = lm.geysers.map(() => 0);
 let ship = null;
 let nextPlayerId = 1;
@@ -482,6 +486,7 @@ function onMessage(conn, text) {
     case 'warp': return warp(pl, now);
     case 'ascend': return ascend(pl, now);
     case 'geyser': return onGeyser(pl, msg.i, now);
+    case 'dev': return DEV ? onDev(pl, msg, now) : undefined;
   }
 }
 
@@ -555,7 +560,7 @@ function paceNow(pl, now) {
   const { stats } = pl;
   const run = stats.moveSpeed * paceOf(paceSize(pl)) * slowed(pl, now) * (stats.charge > 0 ? 1 + ABILITY.charge.run : 1) * (adrenal(pl) ? ABILITY.adrenaline.run : 1) * surge(pl);
   const stride = (pl.diveUntil ? SWIM.diveSpeed : !pl.piloting && swimming(pl) ? SWIM.speed : 1) * firingPace(pl, now);
-  const pace = pl.piloting === 'moon' ? ASCEND.speed : pl.piloting ? EVENTS.ship.speed : now < pl.dashUntil ? ABILITY.dash.speed : stride;
+  const pace = pl.piloting === 'moon' ? ASCEND.speed : pl.piloting ? shipPace() : now < pl.dashUntil ? ABILITY.dash.speed : stride;
   return run * (pace + (timedIs('blackhole') && !pl.piloting ? stride * EVENTS.blackhole.pull * holeStrength() : 0));
 }
 
@@ -697,6 +702,35 @@ function onFire(pl, d, e, c, now, h, n) {
   pl.fireN = n;
   const aim = tangent(pl.p, d);
   if (aim) fire(pl, aim, Math.min(MAX_ELEVATION, Math.max(0, e)), now, Math.min(1, Math.max(0, c ?? 0)), h === 1);
+}
+
+// Test controls, only with MOONLET_DEV=1. `id` picks another player.
+function onDev(sender, msg, now) {
+  const pl = msg.id ? players.get(msg.id) : sender;
+  if (!pl) return;
+  if (msg.k === 'level') {
+    Object.assign(pl, { level: msg.n, cls: msg.cls ?? pl.cls, cards: msg.cards ?? pl.cards });
+    refreshStats(pl);
+    pl.hp = pl.maxHp;
+    pl.meDirty = true;
+    broadcastRoster();
+  } else if (msg.k === 'go') {
+    const p = Array.isArray(msg.p) && msg.p.length === 3 && msg.p.every(Number.isFinite) ? unit(msg.p) : null;
+    if (!p) return;
+    pl.p = p;
+    if (pl.conn) send(pl.conn, { t: 'pos', p: pl.p.map(r4) });
+  } else if (msg.k === 'moon') {
+    becomeMoon(pl, now);
+  } else if (msg.k === 'ship') {
+    if (ship) return;
+    startShip(advance(pl.p, pl.f, DEV_SHIP_GAP / R));
+    if (msg.board) removeCritter(ship.warden, 0);
+  } else if (msg.k === 'calm') {
+    events.wait = Infinity;
+    devBots = msg.bots;
+    rebalanceBots();
+    broadcastRoster();
+  }
 }
 
 function onLeave(conn, pl) {
@@ -1228,7 +1262,7 @@ function trimOwned(pl, type, max) {
 function act(pl, now, at) {
   const { stats } = pl;
   if (pl.piloting === 'moon') return moonStorm(pl, now);
-  if (pl.piloting === 'ship') return shipRing(pl, now);
+  if (pl.piloting === 'ship') return shipRay(pl, now);
   if (pl.dead || pl.piloting || inSprings(pl.p) || (swimming(pl) && !stats.grapple) || now < pl.actAt) return;
   let cd = 0;
   if (stats.dash > 0) {
@@ -1350,28 +1384,26 @@ function launch(origin, dir, lead, spec) {
   return addShot({ ...spec, p0: advance(origin, dir, lead / R), d: carry(origin, dir, lead / R) });
 }
 
-function shipRing(pl, now) {
-  const cfg = EVENTS.ship;
+const shipPace = () => EVENTS.ship.speed * (ship.rayLeft > 0 ? EVENTS.ship.ray.slow : 1);
+
+function shipRay(pl, now) {
+  const cfg = EVENTS.ship.ray;
   if (now < pl.actAt) return;
-  pl.actAt = now + cfg.ring.cooldown * 1000;
-  const made = [];
-  for (let i = 0; i < cfg.ring.count && shots.size < MAX_SHOTS; i++) {
-    made.push(addShot({
-      owner: pl.id, p0: pl.p, d: rotate(pl.p, pl.f, (2 * Math.PI * i) / cfg.ring.count), sp: r2(cfg.ring.range / cfg.strikeDelay), rg: cfg.ring.range,
-      r: r3(pl.stats.shotRadius), t0: now, kind: SHOT_KIND.shell, flags: 1, damage: cfg.strikeDamage, pierce: 0, splash: cfg.strikeSplash,
-    }));
-  }
-  broadcast({ t: 'sh', s: made.map(shotView) });
-  if (pl.conn) send(pl.conn, { t: 'act', cd: cfg.ring.cooldown });
+  pl.actAt = now + cfg.cooldown * 1000;
+  ship.rayLeft = cfg.warm + cfg.seconds;
+  ship.rayIn = cfg.warm;
+  broadcast({ t: 'ev', k: 'shipray', dur: cfg.warm + cfg.seconds, warm: cfg.warm });
+  if (pl.conn) send(pl.conn, { t: 'act', cd: cfg.cooldown });
 }
 
-function strikeFromOrbit(pl, aim, now) {
-  const cfg = EVENTS.ship;
+function shipLaser(pl, aim, e, now) {
+  const cfg = EVENTS.ship.laser;
   if (now < pl.fireAt - FIRE_SLACK_MS) return;
-  pl.fireAt = Math.max(pl.fireAt, now - FIRE_SLACK_MS) + 1000 / cfg.strikeRate;
+  pl.fireAt = Math.max(pl.fireAt, now - FIRE_SLACK_MS) + 1000 / cfg.rate;
+  const rg = r2(Math.max(cfg.near, cfg.range * Math.cos(e)));
   const shot = addShot({
-    owner: pl.id, p0: pl.p, d: aim, sp: r2(cfg.strikeRange / cfg.strikeDelay), rg: cfg.strikeRange, r: r3(pl.stats.shotRadius),
-    t0: now, kind: SHOT_KIND.shell, flags: 1, damage: cfg.strikeDamage, pierce: 0, splash: cfg.strikeSplash,
+    owner: pl.id, p0: pl.p, d: aim, sp: r2(rg / cfg.delay), rg, r: 0.3,
+    t0: now, kind: SHOT_KIND.shell, flags: 1, damage: cfg.damage, pierce: 0, splash: cfg.splash,
   });
   broadcast({ t: 'sh', s: [shotView(shot)] });
 }
@@ -1379,8 +1411,8 @@ function strikeFromOrbit(pl, aim, now) {
 function fire(pl, aim, e, now, c, spin) {
   const { stats } = pl;
   if (pl.dead || shots.size >= MAX_SHOTS) return;
-  if (pl.piloting === 'moon') return moonVolley(pl, aim, now);
-  if (pl.piloting) return strikeFromOrbit(pl, aim, now);
+  if (pl.piloting === 'moon') return moonRocks(pl, aim, now);
+  if (pl.piloting) return shipLaser(pl, aim, e, now);
   const flat = Math.cos(e), held = stats.charge > 0 ? c : 0;
   if (inSprings(pl.p) || swimming(pl) || now < pl.fireAt - FIRE_SLACK_MS + held * ABILITY.charge.time * 1000) return;
   if (pl.air && Math.min(pl.y, arcY(pl.air, now + FIRE_CEILING_S * 1000)) >= FIRE_CEILING) return;
@@ -1604,7 +1636,7 @@ function firstHit(shot, owner, from, to, now) {
     if (d >= 0 && (!hit || d < hit.d)) hit = { d, target, kind };
   };
   const mid = shotPosition(shot.p0, shot.d, (from + to) / 2, [0, 0, 0]), pad = shot.r + (to - from) / 2;
-  if (shot.owner > 0 || shot.kind === SHOT_KIND.critter) {
+  if (shot.owner > 0 || shot.kind === SHOT_KIND.critter || shot.kind === SHOT_KIND.ray) {
     if (pad > nodeReach) {
       nodeReach = pad + 0.1;
       nodeGrid = buildNodeGrid(nodeReach);
@@ -2064,7 +2096,7 @@ function critterShot(critter, prey, now) {
   critter.f = aim;
   const shot = launch(critter.p, aim, critter.def.radius + 0.3, {
     owner: owner ? owner.id : -1, source: owner ? null : { id: -1, name: `a ${critter.type}` },
-    sp: spec.speed, rg: spec.range, r: spec.radius, t0: now, kind: owner ? SHOT_KIND.normal : SHOT_KIND.critter, flags: 0,
+    sp: spec.speed, rg: spec.range, r: spec.radius, t0: now, kind: owner ? SHOT_KIND.normal : critter.type === 'warden' ? SHOT_KIND.ray : SHOT_KIND.critter, flags: 0,
     damage: critter.type === 'turret' ? owner.stats.damage * spec.damage : spec.damage, pierce: 0, splash: 0,
   });
   broadcast({ t: 'sh', s: [shotView(shot)] });
@@ -2674,11 +2706,10 @@ function farthestSpawnPoint() {
   return best.slice();
 }
 
-function startShip() {
-  const p = farthestSpawnPoint();
+function startShip(p = farthestSpawnPoint()) {
   const post = advance(p, randomTangent(p), WARDEN_GAP / R);
   ship = {
-    state: 1, p, pilot: 0, left: EVENTS.ship.wait, fuel: 0,
+    state: 1, p, pilot: 0, left: EVENTS.ship.wait, fuel: 0, rayLeft: 0, rayIn: 0,
     warden: spawnCritter('warden', onLand(post) ? post : p.slice(), { temp: true, anchor: p }),
   };
   broadcast({ t: 'ev', k: 'ship', p: p.map(r4) });
@@ -2718,11 +2749,21 @@ function crashShip(pilot, now) {
   ship = null;
 }
 
+function burnRay(pilot, now, dt) {
+  const cfg = EVENTS.ship.ray;
+  ship.rayLeft -= dt;
+  ship.rayIn -= dt;
+  if (ship.rayIn > 0) return;
+  ship.rayIn += cfg.every;
+  blast(ship.p, cfg.radius, cfg.dps * cfg.every, pilot, now, 0);
+}
+
 function runShip(now, dt) {
   if (ship.state === 3) {
     const pilot = players.get(ship.pilot);
     if (pilot) ship.p = pilot.p;
     ship.fuel -= dt;
+    if (pilot && ship.rayLeft > 0) burnRay(pilot, now, dt);
     if (pilot && ship.fuel > 0) return true;
     crashShip(pilot, now);
     return false;
@@ -2791,31 +2832,36 @@ function driveBoss(now, dt) {
   }
 }
 
-function moonVolley(pl, aim, now) {
-  const cfg = ASCEND.volley;
+function moonRocks(pl, aim, now) {
+  const cfg = ASCEND.rocks;
   if (now < pl.fireAt - FIRE_SLACK_MS) return;
   pl.fireAt = Math.max(pl.fireAt, now - FIRE_SLACK_MS) + 1000 / cfg.rate;
-  const made = [];
-  for (let i = 0; i < cfg.shots; i++) {
-    made.push(addShot({
-      owner: pl.id, p0: pl.p, d: rotate(pl.p, aim, (i - (cfg.shots - 1) / 2) * cfg.spread), sp: r2(cfg.range / EVENTS.ship.strikeDelay), rg: cfg.range,
-      r: 0.8, t0: now, kind: SHOT_KIND.shell, flags: 1, damage: cfg.damage, pierce: 0, splash: cfg.splash,
-    }));
-  }
-  broadcast({ t: 'sh', s: made.map(shotView) });
+  const rock = addShot({
+    owner: pl.id, p0: pl.p, d: aim, sp: cfg.speed, rg: cfg.range,
+    r: cfg.radius, t0: now, kind: SHOT_KIND.moon, flags: 0, damage: cfg.damage, pierce: MOON_ROCK_PIERCE, splash: 0,
+  });
+  broadcast({ t: 'sh', s: [shotView(rock)] });
 }
 
 function moonStorm(pl, now) {
-  const cfg = ASCEND.storm;
+  const cfg = ASCEND.storm, warn = EVENTS.meteor.warn;
   if (now < pl.actAt) return;
   pl.actAt = now + cfg.every * 1000;
-  for (let i = 0; i < cfg.rocks; i++) dropRock(scatter(pl.p, cfg.near), EVENTS.meteor.warn, 'shower', now);
+  for (const prey of players.values()) {
+    if (prey === pl || prey.dead) continue;
+    dropRock(prey.p, warn, 'shower', now);
+    dropRock(prey.p.map((v, i) => v + prey.vel[i] * warn), warn, 'shower', now);
+    dropRock(scatter(prey.p, cfg.near), warn, 'shower', now);
+  }
   bossBlobs();
   if (pl.conn) send(pl.conn, { t: 'act', cd: cfg.every });
 }
 
 function ascend(pl, now) {
-  if (!canAscend(pl)) return;
+  if (canAscend(pl)) becomeMoon(pl, now);
+}
+
+function becomeMoon(pl, now) {
   const maxHp = ASCEND.hp + ASCEND.hpPerPlayer * (players.size - 1);
   boss = {
     state: 2, p: pl.p, dir: pl.f, hp: maxHp, maxHp, left: ASCEND.duration, pilot: pl.id, name: pl.name, hunt: 0,
@@ -3060,7 +3106,7 @@ export function addBot(now, brain = HOUSE_BRAIN, skill = BOT_SKILL) {
 // Bots hold the first seats of BOT_MIX, so any lobby size keeps the tier shares. Within a tier the lowest scorer leaves first.
 function rebalanceBots() {
   const bots = [...players.values()].filter((pl) => pl.bot).sort((a, b) => b.score - a.score);
-  const seats = BOT_MIX.slice(0, SETTINGS ? SETTINGS.bots : Math.max(0, POPULATION - (players.size - bots.length)));
+  const seats = BOT_MIX.slice(0, SETTINGS ? SETTINGS.bots : Math.min(devBots, Math.max(0, POPULATION - (players.size - bots.length))));
   for (const bot of bots) {
     const at = seats.indexOf(bot.bot.tier);
     if (at < 0) removePlayer(bot);
@@ -3475,7 +3521,7 @@ export function botClose(bot, done, bonus = 0) {
 }
 
 function botMove(bot, heading, dt, now, allowed) {
-  const speed = botStride(bot, now) * (now < bot.dashUntil ? ABILITY.dash.speed : 1);
+  const speed = botStride(bot, now) * (bot.piloting === 'moon' ? ASCEND.speed : bot.piloting ? shipPace() : now < bot.dashUntil ? ABILITY.dash.speed : 1);
   const step = heading && walk(bot.bot.walker, bot.p, heading, (speed * dt) / R, dt, allowed);
   bot.mv = step ? 1 : 0;
   if (!step) return;
@@ -3584,8 +3630,22 @@ function botZip(bot, now) {
   bot.zip = null;
 }
 
+function botPilot(bot, now, dt) {
+  const moon = bot.piloting === 'moon', ray = EVENTS.ship.ray, laser = EVENTS.ship.laser;
+  const prey = [...players.values()].filter((pl) => pl !== bot && targetable(pl, now)).reduce((best, pl) => (best && dist(bot.p, best.p) <= dist(bot.p, pl.p) ? best : pl), null);
+  if (!prey) return;
+  const at = moon ? leadPoint(bot, prey, ASCEND.rocks.speed) : unit(prey.p.map((v, i) => v + prey.vel[i] * laser.delay)), gap = dist(bot.p, at);
+  const line = tangent(bot.p, at) ?? bot.f;
+  if (gap > (moon ? BOT_MOON_GAP : ray.radius / 2)) botMove(bot, line, dt, now, anywhere);
+  bot.f = rotate(bot.p, line, (Math.random() * 2 - 1) * bot.bot.skill.aim * DEGREE);
+  if (moon) act(bot, now);
+  else if (dist(bot.p, prey.p) < ray.radius) act(bot, now);
+  if (gap < (moon ? ASCEND.rocks.range : laser.range)) fire(bot, bot.f, Math.acos(Math.min(1, gap / laser.range)), now, 0, false);
+}
+
 function botBody(bot, now, dt) {
   const s = bot.bot;
+  if (bot.piloting) return botPilot(bot, now, dt);
   if (bot.zip) {
     botZip(bot, now);
   } else {
@@ -3635,7 +3695,6 @@ function botTick(bot, now, dt) {
   if (timedIs('blackhole') && !bot.piloting) bot.p = pushOutOfNodes(holePull(bot.p, botStride(bot, now), dt), BOT_BODY);
   if (!bot.zip && !s.diving) fall(bot, now);
   if (canAscend(bot)) ascend(bot, now);
-  if (bot.piloting === 'moon') act(bot, now);
   if (bot.evo) evolve(bot, pickOne(bot.evo));
   if (bot.offer) takeCard(bot, Math.floor(Math.random() * bot.offer.length));
   s.incoming = botIncoming(bot, now);

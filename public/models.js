@@ -480,29 +480,65 @@ function turret() {
   ]);
 }
 
-const GUNMETAL = '#5d6675';
-const HAZARD = '#ffc823';
+const ALIEN = { skin: '#7bd957', shade: '#58b743', eye: '#0b0d17', suit: '#eef1f6', pack: '#c3cad8', trim: '#7a4fe0', dark: '#3a2f6b', metal: '#9aa3b8', gun: '#e8483f', gold: '#ffd23f' };
+const round = (color, position, radii, rotation) => ({ geo: new THREE.IcosahedronGeometry(1, 2), color, matrix: xf(position, rotation, radii) });
+const band = (radius, tube, color, position, rotation) => ({ geo: new THREE.TorusGeometry(radius, tube, 5, 14), color, matrix: xf(position, rotation) });
+
+function alienEye(side) {
+  return [
+    round(ALIEN.eye, [side * 0.46, 2.72, 0.74], [0.36, 0.52, 0.2], [-0.12, side * 0.52, -side * 0.5]),
+    ball(0.09, '#ffffff', [side * 0.37, 2.98, 0.9]),
+    ball(0.045, '#ffffff', [side * 0.6, 2.62, 0.84]),
+  ];
+}
+
+function rayGun(x, y, z) {
+  return [
+    { geo: new THREE.BoxGeometry(0.13, 0.34, 0.16), color: ALIEN.dark, matrix: xf([x, y - 0.2, z - 0.08], [0.25, 0, 0]) },
+    round(ALIEN.gun, [x, y, z + 0.06], [0.2, 0.2, 0.38]),
+    { geo: new THREE.BoxGeometry(0.05, 0.26, 0.34), color: ALIEN.gold, matrix: xf([x, y + 0.22, z - 0.12], [-0.3, 0, 0]) },
+    prism(0.06, 0.09, 0.62, 8, ALIEN.metal, [x, y, z + 0.66], [Math.PI / 2, 0, 0]),
+    band(0.2, 0.05, ALIEN.gold, [x, y, z + 0.5]),
+    band(0.15, 0.045, ALIEN.gold, [x, y, z + 0.68]),
+    band(0.1, 0.04, ALIEN.gold, [x, y, z + 0.84]),
+    ball(0.11, glow('#6dff8a', 2), [x, y, z + 1.0]),
+  ];
+}
 
 function warden() {
   return merge([
-    ball(1, GUNMETAL, [0, 1.75, 0], [1.05, 1, 0.95]),
-    ball(1, '#4a5260', [0, 2.78, 0], [0.55, 0.4, 0.5]),
-    { geo: new THREE.BoxGeometry(0.74, 0.18, 0.2), color: '#20242c', matrix: xf([0, 2.82, 0.4]) },
-    ball(0.12, glow('#ff3b30', 2.2), [0, 2.82, 0.5], [1.6, 1, 0.6]),
-    ball(0.08, glow(HAZARD, 1.6), [0, 3.2, 0]),
-    ...around(10, (a, i) => ({
-      geo: new THREE.BoxGeometry(0.62, 0.26, 0.2),
-      color: i % 2 ? '#22252b' : HAZARD,
-      matrix: xf([Math.sin(a) * 1.01, 1.55, Math.cos(a) * 0.92], [0, a, 0]),
-    })),
+    round(ALIEN.suit, [0, 1.36, 0], [0.74, 0.64, 0.6]),
+    prism(0.68, 0.64, 0.16, 12, ALIEN.trim, [0, 0.96, 0]),
+    { geo: new THREE.BoxGeometry(0.5, 0.34, 0.14), color: ALIEN.dark, matrix: xf([0, 1.5, 0.52], [-0.18, 0, 0]) },
+    ...[['#ff5a4f', -0.14], [ALIEN.gold, 0], ['#6dff8a', 0.14]].map(([color, x]) => ball(0.055, glow(color, 1.8), [x, 1.52, 0.61])),
+    band(0.5, 0.12, ALIEN.metal, [0, 1.96, 0], [Math.PI / 2, 0, 0]),
+    { geo: new THREE.BoxGeometry(0.8, 0.84, 0.36), color: ALIEN.pack, matrix: xf([0, 1.5, -0.66]) },
+    ...[1, -1].map((side) => prism(0.15, 0.15, 0.78, 8, ALIEN.trim, [side * 0.22, 1.52, -0.9])),
+    prism(0.02, 0.02, 0.6, 5, ALIEN.metal, [0.3, 2.2, -0.74]),
+    ball(0.07, glow('#ff5a4f', 2), [0.3, 2.52, -0.74]),
+    round(ALIEN.skin, [0, 2.3, 0.06], [0.6, 0.52, 0.58]),
+    round(ALIEN.skin, [0, 2.9, -0.02], [1.04, 0.8, 0.96]),
+    round(ALIEN.shade, [0, 3.02, -0.3], [0.9, 0.7, 0.78]),
+    ...alienEye(1),
+    ...alienEye(-1),
+    ball(0.03, ALIEN.eye, [0.07, 2.36, 0.65]),
+    ball(0.03, ALIEN.eye, [-0.07, 2.36, 0.65]),
+    { geo: new THREE.BoxGeometry(0.2, 0.035, 0.06), color: ALIEN.eye, matrix: xf([0, 2.14, 0.6]) },
     ...[1, -1].flatMap((side) => [
-      ball(0.4, '#4a5260', [side * 1.12, 2.05, 0]),
-      prism(0.26, 0.3, 1.1, 8, GUNMETAL, [side * 1.25, 1.78, 0.45], [Math.PI / 2, 0, 0]),
-      prism(0.34, 0.34, 0.16, 8, HAZARD, [side * 1.25, 1.78, 0.98], [Math.PI / 2, 0, 0]),
-      prism(0.2, 0.2, 0.04, 8, '#20242c', [side * 1.25, 1.78, 1.07], [Math.PI / 2, 0, 0]),
-      prism(0.3, 0.36, 0.72, 8, '#4a5260', [side * 0.5, 0.5, 0]),
-      { geo: new THREE.BoxGeometry(0.66, 0.28, 0.9), color: '#353b46', matrix: xf([side * 0.5, 0.14, 0.08]) },
+      prism(0.025, 0.035, 0.5, 5, ALIEN.shade, [side * 0.5, 3.75, -0.1], [0, 0, -side * 0.4]),
+      ball(0.1, glow(ALIEN.gold, 1.7), [side * 0.6, 4, -0.1]),
+      ball(0.25, ALIEN.suit, [side * 0.8, 1.66, 0]),
+      prism(0.25, 0.29, 0.62, 8, ALIEN.suit, [side * 0.4, 0.62, 0]),
+      prism(0.3, 0.3, 0.1, 8, ALIEN.trim, [side * 0.4, 0.36, 0]),
+      round(ALIEN.dark, [side * 0.42, 0.16, 0.12], [0.34, 0.26, 0.5]),
     ]),
+    prism(0.17, 0.19, 0.62, 8, ALIEN.suit, [0.98, 1.36, 0.04], [0, 0, 0.3]),
+    prism(0.2, 0.2, 0.09, 8, ALIEN.trim, [1.06, 1.12, 0.04], [0, 0, 0.3]),
+    ball(0.2, ALIEN.skin, [1.1, 0.96, 0.05]),
+    prism(0.17, 0.19, 0.66, 8, ALIEN.suit, [-0.86, 1.56, 0.36], [Math.PI / 2 - 0.2, 0, 0]),
+    prism(0.2, 0.2, 0.09, 8, ALIEN.trim, [-0.86, 1.5, 0.66], [Math.PI / 2 - 0.2, 0, 0]),
+    ball(0.2, ALIEN.skin, [-0.86, 1.46, 0.8]),
+    ...rayGun(-0.86, 1.68, 0.86),
   ]);
 }
 

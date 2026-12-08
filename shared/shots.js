@@ -10,6 +10,7 @@ export const altitudeOf = (shot, travelled) => shotAltitude(travelled, shot.rg, 
 export const overlaps = (alt, radius, bottom, top) => alt - radius <= top && alt + radius >= bottom;
 
 export function settleClash(a, b, da, db) {
+  if (a.kind === SHOT_KIND.moon || b.kind === SHOT_KIND.moon) return null;
   const rockA = a.kind === SHOT_KIND.boulder, rockB = b.kind === SHOT_KIND.boulder;
   if (rockA && rockB) return null;
   if (rockA || rockB) return rockA ? [b, db, a, da, false] : [a, da, b, db, false];
