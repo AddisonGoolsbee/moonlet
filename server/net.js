@@ -11,9 +11,10 @@ import { SETTINGS, ROOM, SEED } from './config.js';
 import { conns, clock, players, shots, critters, zones, falling, state, reign } from './state.js';
 import { unit, r4, r2, r3, nodes } from './planet.js';
 import {
-  removePlayer, onMove, onFire, onRespawn, onPick, act, warp, onGeyser, onDev, humanCount, addPlayer, scoreOf, sizeFor, geyserRest,
+  removePlayer, onMove, onFire, onRespawn, act, warp, onGeyser, onDev, humanCount, addPlayer, sizeFor, geyserRest,
   canAscend, isProtected, isDiving, regenerating, shielded, startWorld,
 } from '../server.js';
+import { onPick, scoreOf } from './progression.js';
 import { ascend } from './events.js';
 import { rebalanceBots } from './bots.js';
 

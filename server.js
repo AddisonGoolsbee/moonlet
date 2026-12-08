@@ -1,17 +1,18 @@
 import {
-  R, TICK_MS, JUMP_DODGE, PLAYER_RADIUS, LEVEL_CAP, EVOLVE_LEVELS, PROTECT_MS, RESPAWN_MS,
-  DEATH_LEVEL_KEEP, RARITY_WEIGHTS, REIGN, ASCEND, STOMP_RADIUS, STOMP_FALLOFF, STOMP_HOP, SWIM, SPAWN_CLEARANCE, LUCKY, maxHpAt, xpNeed, xpTotal, bounty, sizeOf, paceOf, sunDirection, isNight,
-  DARK_XP, ABILITY, PLACES, EVENTS, SHOT_KIND, CLASSES, evolutionsOf,
-  classForLevel, CARDS, deriveStats, MEND, MAX_ELEVATION, PLAYER_HEIGHT, JUMP_GRAVITY, GRAVITY, JUMP_COOLDOWN,
+  R, TICK_MS, JUMP_DODGE, PLAYER_RADIUS, EVOLVE_LEVELS, PROTECT_MS, RESPAWN_MS,
+  DEATH_LEVEL_KEEP, REIGN, ASCEND, STOMP_RADIUS, STOMP_FALLOFF, STOMP_HOP, SWIM, SPAWN_CLEARANCE, LUCKY, maxHpAt, bounty, sizeOf, paceOf, sunDirection, isNight,
+  ABILITY, PLACES, EVENTS, SHOT_KIND, CLASSES, evolutionsOf,
+  classForLevel, deriveStats, MEND, MAX_ELEVATION, PLAYER_HEIGHT, JUMP_GRAVITY, GRAVITY, JUMP_COOLDOWN,
   WARP, arc, arcY, arcV, arcLeft, diveY, noSlows, diveScale,
 } from './shared/world.js';
-import { CLI, SETTINGS, ROOM } from './server/config.js';
+import { CLI, ROOM } from './server/config.js';
 import { clock, critters, players, reign, state, bump, tally, shots, zones, falling, conns, arena, sun } from './server/state.js';
 import {
   lm, spawnPoints, dist, unit, tangent, advance, cellOf, r4, heightAt, pickOne, dot, nodes, PLAIN_NODES, rollLucky,
   world,
 } from './server/planet.js';
 import { broadcast, send, broadcastRoster, shotView, zoneView, snapshot, flushMe, upkeep, startRoom, startServer } from './server/net.js';
+import { refreshStats, scoreOf, gainXp, lineage, setProgress, refreshEvo, openOffer } from './server/progression.js';
 import { slowed, shipPace, nodeGrid, fire, MAX_SHOTS, launch, SHOT_LEAD, shipRay, SHELL_CEILING, smoulder, sweepShots } from './server/shots.js';
 import {
   removeCritter, hurtCritter, spawnCritter, refillCritters, tickCritters, populateCritters, critterQueue, posts,
@@ -21,7 +22,6 @@ import {
 } from './server/events.js';
 import { rebalanceBots, fairGame, botClose, botTick, botSense } from './server/bots.js';
 
-const XP_SCALE = Number(process.env.XP_SCALE || 1) * (SETTINGS ? SETTINGS.xp : 1);
 const TEST_CLASS = process.env.TEST_CLASS;
 
 const SNAPSHOT_TICKS = Math.round(100 / TICK_MS);
@@ -44,7 +44,6 @@ const HOLE_EXIT = 2.5;
 const LAVA_CEILING = 0.8;
 const HAZARD_S = HAZARD_TICKS * TICK_MS / 1000;
 
-const RARE_ONLY = [0, 0, 1];
 const STOMP_GUARD = 0.5;
 
 const SPAWN_SUN = 1 / 3;
@@ -278,13 +277,6 @@ export function onRespawn(pl, now) {
   if (pl.dead && now >= pl.respawnAt) respawn(pl, now);
 }
 
-export function onPick(pl, i) {
-  const open = pl.evo || pl.offer;
-  if (!open || !Number.isInteger(i) || i < 0 || i >= open.length) return;
-  if (pl.evo) evolve(pl, pl.evo[i]);
-  else takeCard(pl, i);
-}
-
 export const swimming = (pl) => wetAt(pl.p);
 export const isGiant = (pl) => state.timed !== null && state.timed.k === 'giant' && state.timed.target === pl.id;
 const paceSize = (pl) => sizeOf(pl.level);
@@ -297,7 +289,6 @@ export const regrowAt = (node, now) => now + (rushing() ? RUSH_REGROW_MS : node.
 export const isDiving = (pl) => pl.under && !pl.dead;
 export const isProtected = (pl, now) => !pl.dead && now < pl.protectedUntil;
 export const shielded = (pl, now) => !pl.dead && now < pl.shieldUntil;
-export const scoreOf = (pl) => xpTotal(pl.level) + pl.xp;
 export const untouchable = (pl, now) => pl.piloting || isDiving(pl, now) || isProtected(pl, now);
 export const inSprings = (p) => dist(p, lm.springs) <= PLACES.springs.radius;
 export const eclipsed = () => state.timed !== null && state.timed.k === 'eclipse';
@@ -393,127 +384,6 @@ export function humanCount() {
   let n = 0;
   for (const pl of players.values()) if (pl.conn) n++;
   return n;
-}
-
-export function setProgress(pl) {
-  pl.radius = PLAYER_RADIUS * sizeFor(pl);
-  pl.tall = PLAYER_HEIGHT * sizeFor(pl);
-  pl.meDirty = true;
-}
-
-function refreshEvo(pl) {
-  const gate = EVOLVE_LEVELS[CLASSES[pl.cls].tier];
-  if (gate === undefined || pl.level < gate) pl.evo = null;
-  else if (!pl.evo || pl.evo.some((id) => CLASSES[id].from !== pl.cls)) {
-    pl.evo = evolutionsOf(pl.cls).map((id) => [Math.random(), id]).sort((a, b) => a[0] - b[0]).slice(0, 3).map(([, id]) => id);
-  }
-  pl.meDirty = true;
-}
-
-function lineage(cls) {
-  const line = [cls];
-  while (CLASSES[line[0]].from) line.unshift(CLASSES[line[0]].from);
-  return line;
-}
-
-function refreshMaxHp(pl) {
-  const before = pl.maxHp;
-  pl.maxHp = Math.round(maxHpAt(pl.stats, pl.level) * (1 + ASCEND.starHp * pl.stars) * (isGiant(pl) ? EVENTS.giant.hp : 1));
-  if (!pl.dead) pl.hp = Math.min(pl.maxHp, pl.hp + Math.max(0, pl.maxHp - before));
-}
-
-export function refreshStats(pl) {
-  pl.stats = deriveStats(pl.cls, pl.cards);
-  if (isGiant(pl)) {
-    pl.stats.damage *= EVENTS.giant.damage;
-    pl.stats.stompBoost *= EVENTS.giant.damage;
-  }
-  refreshMaxHp(pl);
-  if (pl.drones.length !== pl.stats.drones) {
-    pl.drones = Array.from({ length: pl.stats.drones }, (_, i) => ((i + 1) * ABILITY.drone.every) / pl.stats.drones);
-  }
-  pl.meDirty = true;
-  state.rosterDirty = true;
-}
-
-export function evolve(pl, cls) {
-  pl.cls = cls;
-  bump(tally.chosen, cls);
-  const banned = (id) => CLASSES[cls].bans?.includes(id), kept = pl.cards.filter((id) => !banned(id));
-  pl.pending.push(...Array(pl.cards.length - kept.length).fill(true));
-  pl.cards = kept;
-  if (pl.offer) pl.offer = pl.offer.map((id) => (banned(id) ? drawCard(pl, pl.offer, RARITY_WEIGHTS) : id));
-  refreshStats(pl);
-  openOffer(pl);
-  refreshEvo(pl);
-  broadcastRoster();
-}
-
-export function gainXp(pl, base, kind, name) {
-  if (pl.dead || pl.frozen) return;
-  const n = Math.round(kind === 'kill' || kind === 'assist' ? base : base * XP_SCALE * pl.stats.xpGain * (dark(pl.p) ? DARK_XP : 1));
-  if (n <= 0) return;
-  if (pl.bot) pl.bot.rew += REWARD.xp * Math.min(REWARD.xpCap, n / xpNeed(pl.level));
-  if (pl.id === reign.id && reign.stage < REIGN.stages) reign.into = Math.min(REIGN.steps[reign.stage], reign.into + n);
-  bump(tally.xp, pl.cls, n);
-  if (pl.conn) send(pl.conn, { t: 'xp', n, k: kind, name });
-  pl.meDirty = true;
-  state.rosterDirty = true;
-  const was = pl.level;
-  pl.xp += n;
-  while (pl.level < LEVEL_CAP && pl.xp >= xpNeed(pl.level)) {
-    pl.xp -= xpNeed(pl.level);
-    pl.level++;
-    pl.pending.push(false);
-  }
-  if (was < EVOLVE_LEVELS[0] && pl.level >= EVOLVE_LEVELS[0] && !pl.at10) pl.at10 = clock.now();
-  if (was < EVOLVE_LEVELS[1] && pl.level >= EVOLVE_LEVELS[1] && !pl.at20) pl.at20 = clock.now();
-  if (pl.level === was) return;
-  setProgress(pl);
-  refreshMaxHp(pl);
-  openOffer(pl);
-  refreshEvo(pl);
-  broadcastRoster();
-}
-
-function drawCard(pl, taken, weights) {
-  const pools = weights.map(() => []);
-  for (const card of CARDS) {
-    if (taken.includes(card.id) || CLASSES[pl.cls].bans?.includes(card.id) || pl.cards.filter((id) => id === card.id).length >= card.max) continue;
-    pools[card.rarity].push(card.id);
-  }
-  const open = pools.filter((pool, rarity) => pool.length && weights[rarity] > 0);
-  const shares = weights.filter((weight, rarity) => pools[rarity].length && weight > 0);
-  let roll = Math.random() * shares.reduce((sum, weight) => sum + weight, 0);
-  for (let i = 0; i < open.length; i++) {
-    roll -= shares[i];
-    if (roll < 0 || i === open.length - 1) return pickOne(open[i]);
-  }
-  return null;
-}
-
-function drawOffer(pl, rare) {
-  const offer = [];
-  for (let i = 0; i < 3; i++) {
-    const id = (rare && drawCard(pl, offer, RARE_ONLY)) || drawCard(pl, offer, RARITY_WEIGHTS);
-    if (id) offer.push(id);
-  }
-  return offer;
-}
-
-export function openOffer(pl) {
-  while (!pl.offer && pl.pending.length) {
-    const offer = drawOffer(pl, pl.pending.shift());
-    if (offer.length) pl.offer = offer;
-  }
-  pl.meDirty = true;
-}
-
-export function takeCard(pl, i) {
-  pl.cards.push(pl.offer[i]);
-  pl.offer = null;
-  refreshStats(pl);
-  openOffer(pl);
 }
 
 export function heal(pl, n) {

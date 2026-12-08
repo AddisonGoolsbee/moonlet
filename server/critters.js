@@ -5,10 +5,11 @@ import {
   spawnPoints, highPoints, lm, NO_NODES, bucket, heightAt, world, LAND_MIN, unit, advance, dist, tangent, rotate, cellOf, randomTangent, scatter, between, flip, CRITTER_BODY, r4,
 } from './planet.js';
 import {
-  farFromPlayers, slams, gainXp, openOffer, trimOwned, untouchable, nearestFoe, hurtPlayer, dark,
+  farFromPlayers, slams, trimOwned, untouchable, nearestFoe, hurtPlayer, dark,
   trackMotion,
 } from '../server.js';
 import { broadcast, shotView } from './net.js';
+import { gainXp, openOffer } from './progression.js';
 import { nodeGrid, MAX_SHOTS, launch, smoulder, slowed, blast, shove } from './shots.js';
 import { hurtBoss, timedIs, holePull } from './events.js';
 
