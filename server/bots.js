@@ -6,17 +6,18 @@ import { altitudeOf } from '../shared/shots.js';
 import { BOT_DIFFICULTY, ROOM_SETTINGS } from '../shared/rooms.js';
 import { N_HEADS, SLOTS, makeNet, readBrain, N_IN, N_LOGITS, HEADS, HEAD, HEAD_OFFSET, decide, MOVES } from '../brain.js';
 import { option, SETTINGS, CLI } from './config.js';
-import { players, clock, zones, falling, shots, critters, reign } from './state.js';
+import { players, clock, zones, falling, shots, critters, reign, state } from './state.js';
 import {
   pickOne, world, lm, dist, waterSpots, waterDepths, nodes, NODE_RATE, NODE_AT, tangent, cross, dot, BOT_BODY, unit, GRID_REACH, buildNodeGrid, COVER_STEP, cellOf, advance, heightAt, rotate,
 } from './planet.js';
 import {
-  addPlayer, scoreOf, devBots, removePlayer, REWARD, untouchable, swimming, hotHands, runSpeed, firingPace, timedIs, timed, slams, sea,
-  reachOf, shielded, isProtected, slowed, inSprings, isGiant, goldenId, ship, eclipsed, events, boss, shipPace,
-  SHOT_LEAD, sizeFor, act, zipStep, fire, fly, holePull, fall, canAscend, ascend, evolve, takeCard,
+  addPlayer, scoreOf, devBots, removePlayer, REWARD, untouchable, swimming, hotHands, runSpeed, firingPace, slams,
+  reachOf, shielded, isProtected, slowed, inSprings, isGiant, eclipsed, shipPace,
+  SHOT_LEAD, sizeFor, act, zipStep, fire, fly, fall, canAscend, evolve, takeCard,
 } from '../server.js';
 import { uniqueName } from './net.js';
 import { newWalker, walk, pushOutOfNodes } from './critters.js';
+import { timedIs, events, holePull, ascend } from './events.js';
 
 const BRAIN_DIR = option('brains') || process.env.BOT_BRAINS || path.join(import.meta.dirname, '..', 'brains');
 const MAX_BOTS = 9;
@@ -122,7 +123,7 @@ const slamReach = (critter) => critter.def.slam.radius + BOT_SLAM_GAP;
 
 function hazardAt(p) {
   if (world.lavaGap(p[0], p[1], p[2]) < LAVA_MARGIN) return lm.volcano;
-  if (timedIs('blackhole') && dist(p, timed.p) < EVENTS.blackhole.core + BOT_HOLE_GAP) return timed.p;
+  if (timedIs('blackhole') && dist(p, state.timed.p) < EVENTS.blackhole.core + BOT_HOLE_GAP) return state.timed.p;
   for (const zone of zones.values()) if (dist(p, zone.p) < zone.r + 0.5) return zone.p;
   for (const rock of falling) if (dist(p, rock.p) < rock.r + 0.5) return rock.p;
   for (const critter of slams) if (dist(p, slamAt(critter)) < slamReach(critter)) return slamAt(critter);
@@ -153,7 +154,7 @@ function nearestWater(p) {
     const spot = waterSpots[i], dx = p[0] - spot[0], dy = p[1] - spot[1], dz = p[2] - spot[2];
     if ((dx * dx + dy * dy + dz * dz) * R * R > bestGap * bestGap * 1.0001) continue;
     const gap = dist(p, spot);
-    if (gap < bestGap && waterDepths[i] < SWIM.depth + sea) {
+    if (gap < bestGap && waterDepths[i] < SWIM.depth + state.sea) {
       best = spot;
       bestGap = gap;
     }
@@ -343,7 +344,7 @@ export function botSense(bot, now) {
     put(back && pl.f ? dot(pl.f, back) : 0);
     flag(pl.y > STOMP_HOP);
     flag(swimming(pl));
-    flag(pl.id === reign.id || isGiant(pl) || (timedIs('bounty') && timed.target === pl.id));
+    flag(pl.id === reign.id || isGiant(pl) || (timedIs('bounty') && state.timed.target === pl.id));
     put(to ? clamp((-R * dot(rel, to)) / 15) : 0);
     put(to ? clamp((R * dot(rel, cross(bot.p, to))) / 15) : 0);
     flag(gap <= inReach);
@@ -379,7 +380,7 @@ export function botSense(bot, now) {
     flag(wild);
     put(wild ? Math.min(2, critterPower(def) / 60) : 0);
     flag(gap <= inReach);
-    flag(wild && thing.id === goldenId);
+    flag(wild && thing.id === state.goldenId);
   }
 
   const shot = s.incoming;
@@ -404,30 +405,30 @@ export function botSense(bot, now) {
   aim(peril && peril[1]);
   flag(hazardAt(bot.p));
 
-  const hill = timedIs('hill'), hole = timedIs('blackhole'), docked = ship && ship.state === 2, golden = critters.get(goldenId);
+  const hill = timedIs('hill'), hole = timedIs('blackhole'), docked = state.ship && state.ship.state === 2, golden = critters.get(state.goldenId);
   flag(hill);
-  flag(hill && dist(bot.p, timed.p) <= EVENTS.hill.radius);
-  put(hill ? dist(bot.p, timed.p) / (2 * R) : 0);
-  aim(hill && timed.p);
+  flag(hill && dist(bot.p, state.timed.p) <= EVENTS.hill.radius);
+  put(hill ? dist(bot.p, state.timed.p) / (2 * R) : 0);
+  aim(hill && state.timed.p);
   flag(hole);
-  put(hole ? Math.min(1, dist(bot.p, timed.p) / 60) : 0);
-  aim(hole && timed.p);
+  put(hole ? Math.min(1, dist(bot.p, state.timed.p) / 60) : 0);
+  aim(hole && state.timed.p);
   flag(docked);
-  put(docked ? dist(bot.p, ship.p) / (2 * R) : 0);
-  aim(docked && ship.p);
+  put(docked ? dist(bot.p, state.ship.p) / (2 * R) : 0);
+  aim(docked && state.ship.p);
   flag(golden);
   put(golden ? dist(bot.p, golden.p) / (2 * R) : 0);
   aim(golden && golden.p);
-  flag(timedIs('bounty') && timed.target === bot.id);
-  flag(timedIs('potato') && timed.target === bot.id);
+  flag(timedIs('bounty') && state.timed.target === bot.id);
+  flag(timedIs('potato') && state.timed.target === bot.id);
   flag(isGiant(bot));
-  flag(timedIs('giant') && timed.target !== bot.id);
+  flag(timedIs('giant') && state.timed.target !== bot.id);
   flag(timedIs('flood'));
   flag(eclipsed());
   skip(1);
   flag(timedIs('fog'));
   flag(events.active === 'meteor' || timedIs('erupt') || timedIs('swarm'));
-  flag(boss);
+  flag(state.boss);
   if (k !== N_IN) throw new Error(`bot senses fill ${k} inputs, the brain expects ${N_IN}`);
 
   const armed = slots.some(Boolean) && (bot.piloting || (!inSprings(bot.p) && !swimming(bot)));
@@ -556,7 +557,7 @@ function grappleSpot(bot) {
   if (!line) return null;
   for (const share of GRAPPLE_REACH) {
     const p = advance(bot.p, line, (share * ABILITY.grapple.range) / R);
-    if (heightAt(p) >= SWIM.depth + sea + 0.1 && !hazardAt(p)) return p;
+    if (heightAt(p) >= SWIM.depth + state.sea + 0.1 && !hazardAt(p)) return p;
   }
   return null;
 }

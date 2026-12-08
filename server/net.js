@@ -11,9 +11,10 @@ import { SETTINGS, ROOM, SEED } from './config.js';
 import { conns, clock, players, shots, critters, zones, falling, state, reign } from './state.js';
 import { unit, r4, r2, r3, nodes } from './planet.js';
 import {
-  removePlayer, onMove, onFire, onRespawn, onPick, act, warp, ascend, onGeyser, onDev, humanCount, addPlayer, boss, ship, scoreOf, sizeFor, geyserRest,
-  timed, canAscend, isProtected, isDiving, regenerating, shielded, sea, moonFreeAt, startWorld,
+  removePlayer, onMove, onFire, onRespawn, onPick, act, warp, onGeyser, onDev, humanCount, addPlayer, scoreOf, sizeFor, geyserRest,
+  canAscend, isProtected, isDiving, regenerating, shielded, startWorld,
 } from '../server.js';
+import { ascend } from './events.js';
 import { rebalanceBots } from './bots.js';
 
 const ROOT = path.join(import.meta.dirname, '..');
@@ -208,8 +209,8 @@ function onLeave(conn, pl) {
 
 export const shotView = (s) => [s.id, s.owner, ...s.p0, ...s.d, s.sp, s.rg, s.r, s.t0, s.kind, s.flags, s.lift, s.h0, r2(s.damage)];
 const critterView = (c) => [c.id, c.ti, r4(c.p[0]), r4(c.p[1]), r4(c.p[2]), r4(c.f[0]), r4(c.f[1]), r4(c.f[2]), Math.ceil(c.hp), c.owner];
-const bossView = () => boss && [boss.state, r4(boss.p[0]), r4(boss.p[1]), r4(boss.p[2]), Math.ceil(boss.hp), boss.maxHp, boss.pilot];
-const shipView = () => ship && [ship.state, r4(ship.p[0]), r4(ship.p[1]), r4(ship.p[2]), ship.pilot, Math.ceil(ship.fuel)];
+const bossView = () => state.boss && [state.boss.state, r4(state.boss.p[0]), r4(state.boss.p[1]), r4(state.boss.p[2]), Math.ceil(state.boss.hp), state.boss.maxHp, state.boss.pilot];
+const shipView = () => state.ship && [state.ship.state, r4(state.ship.p[0]), r4(state.ship.p[1]), r4(state.ship.p[2]), state.ship.pilot, Math.ceil(state.ship.fuel)];
 export const zoneView = ({ id, p, r, until, kind }) => ({ id, p, r, until, kind });
 export const rockView = ({ id, p, at, kind }) => ({ id, p: p.map(r4), at, big: kind === 'big' ? 1 : undefined, fire: kind === 'fire' ? 1 : undefined });
 
@@ -237,8 +238,8 @@ function helloMessage() {
     zones: [...zones.values()].map(zoneView),
     geysers: geyserRest,
     rocks: falling.map(rockView),
-    ev: timed && { k: timed.k, id: timed.target, name: timed.name, p: timed.p, until: Math.round(now + timed.left * 1000) },
-    flights: [ship?.pilot && flight('ship', ship.pilot, ship.fuel, now), boss?.pilot && flight('ascend', boss.pilot, boss.left, now)].filter(Boolean),
+    ev: state.timed && { k: state.timed.k, id: state.timed.target, name: state.timed.name, p: state.timed.p, until: Math.round(now + state.timed.left * 1000) },
+    flights: [state.ship?.pilot && flight('ship', state.ship.pilot, state.ship.fuel, now), state.boss?.pilot && flight('ascend', state.boss.pilot, state.boss.left, now)].filter(Boolean),
   };
 }
 
@@ -273,7 +274,7 @@ export function snapshot(now) {
   for (const critter of critters.values()) c.push(critterView(critter));
   const v = [];
   for (const conn of conns) if (conn.tour && v.length < MAX_SAUCERS) v.push([conn.visitor, ...conn.tour]);
-  return { t: 's', now, p, c, v, b: bossView(), ship: shipView(), sea };
+  return { t: 's', now, p, c, v, b: bossView(), ship: shipView(), sea: state.sea };
 }
 
 export function upkeep() {
@@ -290,7 +291,7 @@ export function upkeep() {
   const top = players.get(reign.id);
   if (top) {
     const step = REIGN.steps[Math.min(reign.stage, REIGN.stages - 1)];
-    const moonIn = moonFreeAt ? Math.ceil((moonFreeAt - clock.now()) / 1000) : undefined;
+    const moonIn = state.moonFreeAt ? Math.ceil((state.moonFreeAt - clock.now()) / 1000) : undefined;
     broadcast({ t: 'reign', id: top.id, name: top.name, stage: reign.stage, into: reign.into, step, moonIn });
   }
 }

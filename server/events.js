@@ -1,0 +1,733 @@
+import { EVENTS, R, sunDirection, isNight, xpNeed, PLACES, EVOLVE_LEVELS, LEVEL_CAP, REIGN, SHOT_KIND, ASCEND } from '../shared/world.js';
+import { SETTINGS, CLI } from './config.js';
+import { state, players, falling, critters, reign, shots, clock } from './state.js';
+import { tangent, advance, dist, pickOne, spawnPoints, randomLand, scatter, unit, r4, nodes, between, r2, lm, PLAIN_NODES, randomTangent, rotate, carry, flip } from './planet.js';
+import {
+  scoreOf, eclipsed, dark, hurtPlayer, regrowAt, addZone, gainXp, setProgress, runSpeed, marked, isDiving, blast, humanCount, launch, FIRE_SLACK_MS, addShot, canAscend, openOffer, refreshStats,
+  respawn, endShot, reachOf, unDive, relocate,
+} from '../server.js';
+import { broadcast, rockView, shotView, send, broadcastRoster } from './net.js';
+import { spawnCritter, removeCritter, onLand, hurtCritter, newWalker, walk } from './critters.js';
+
+const WARDEN_GAP = 3.5;
+const METEOR_NEAR = 9;
+const METEOR_NEAR_SHARE = 0.8;
+const FINALE_CROWD = 20;
+const DARK_TRIES = 40;
+const FINALE_BURN_RADIUS = 8;
+const GOLD_RING = [16.5, 23.5];
+const SWARM_SPREAD = 5;
+const BOSS_BLOBS = 3;
+const BOSS_BLOB_GAP = 1.5;
+const BOSS_BLOB_LIFE = 30;
+const BOSS_XP_FLOOR = 50;
+const TIMED = new Set(['swarm', 'gravity', 'eclipse', 'bounty', 'hill', 'flood', 'rush', 'erupt', 'shuffle', 'fog', 'potato', 'blackhole', 'giant']);
+const FIREBALL = { id: 0, name: 'a fireball' };
+const FIREBALL_BURN_S = 3;
+const FIREBALL_NEAR = 10;
+const POD_WARN_MS = 1000;
+const HUNT_PACKS = 3;
+const MOON = { id: 0, name: 'the Moon' };
+const MOON_ROCK_PIERCE = 99;
+const METEOR = { id: 0, name: 'a meteor' };
+const WRECK = { id: 0, name: 'the ship' };
+export const EVENT_CYCLE = SETTINGS ? SETTINGS.eventList : EVENTS.cycle;
+const EVENT_GAP = EVENTS.gap / (SETTINGS ? SETTINGS.events : 1);
+export const EVENT_FIRST = EVENTS.firstDelay / (SETTINGS ? SETTINGS.events : 1);
+export const events = { wait: EVENT_FIRST, order: [...EVENT_CYCLE], index: 0, active: null };
+let nextMeteorId = 1;
+
+export const holeStrength = () => Math.max(0, Math.min(1, (EVENTS.blackhole.duration - state.timed.left) / EVENTS.blackhole.grow, state.timed.left / EVENTS.blackhole.grow));
+
+export function holePull(p, speed, dt) {
+  const toward = tangent(p, state.timed.p);
+  if (!toward) return p;
+  return advance(p, toward, Math.min(dist(p, state.timed.p), speed * EVENTS.blackhole.pull * holeStrength() * dt) / R);
+}
+
+const randomHuman = () => pickOne([...players.values()].filter((pl) => pl.conn || CLI));
+
+function leader() {
+  let best = null, most = 0;
+  for (const pl of players.values()) {
+    const score = scoreOf(pl);
+    if (!pl.dead && score > most) [best, most] = [pl, score];
+  }
+  return best;
+}
+
+function spawnPointNear(p, want) {
+  let best = null, bestMiss = Infinity;
+  for (const point of spawnPoints) {
+    const miss = Math.abs(dist(point, p) - want);
+    if (miss < bestMiss) {
+      best = point;
+      bestMiss = miss;
+    }
+  }
+  return best.slice();
+}
+
+function shadeAt(r, at) {
+  const then = sunDirection(at, [0, 0, 0]);
+  return (p) => eclipsed() || isNight(p, then, r / R);
+}
+
+function darkLand(shaded) {
+  for (let i = 0; i < DARK_TRIES; i++) {
+    const p = randomLand();
+    if (shaded(p)) return p;
+  }
+  return null;
+}
+
+function meteorTarget(shaded) {
+  const prey = [...players.values()].filter((pl) => !pl.dead && dark(pl.p));
+  const p = prey.length && Math.random() < METEOR_NEAR_SHARE ? scatter(pickOne(prey).p, METEOR_NEAR) : null;
+  return p && shaded(p) ? p : darkLand(shaded);
+}
+
+function crowdSpot(fits = () => true) {
+  const alive = [...players.values()].filter((pl) => !pl.dead && fits(pl.p));
+  let best = null, bestCount = 0;
+  for (const pl of alive) {
+    const count = alive.filter((other) => dist(pl.p, other.p) <= FINALE_CROWD).length;
+    if (count > bestCount) {
+      best = pl.p;
+      bestCount = count;
+    }
+  }
+  return best;
+}
+
+function rockSpec(kind) {
+  const m = EVENTS.meteor, e = EVENTS.erupt;
+  if (kind === 'big') return { r: m.finaleRadius, damage: m.finaleDamage, smash: true, burn: FINALE_BURN_RADIUS, seconds: m.burn, source: METEOR };
+  if (kind === 'fire') return { r: e.radius, damage: e.damage, smash: false, burn: e.radius, seconds: FIREBALL_BURN_S, source: FIREBALL };
+  return { r: m.radius, damage: m.damage, smash: true, burn: m.radius, seconds: m.burn, source: METEOR };
+}
+
+function dropRock(p, warn, kind, now) {
+  const rock = { id: nextMeteorId++, p: unit(p.map(r4)), at: now + warn * 1000, kind, r: rockSpec(kind).r };
+  falling.push(rock);
+  broadcast({ t: 'met', ...rockView(rock) });
+}
+
+function meteorImpact(rock, now) {
+  const spec = rockSpec(rock.kind);
+  for (const pl of players.values()) {
+    if (!pl.dead && dist(pl.p, rock.p) <= spec.r) hurtPlayer(pl, spec.damage, spec.source, now);
+  }
+  for (const node of nodes) {
+    if (!spec.smash || node.hp <= 0 || dist(node.p, rock.p) > spec.r) continue;
+    node.hp = 0;
+    node.lucky = false;
+    node.respawnAt = regrowAt(node, now);
+    broadcast({ t: 'n', id: node.id, hp: 0, by: 0 });
+  }
+  addZone(rock.p, spec.burn, now, spec.seconds);
+}
+
+function landRocks(now) {
+  for (const rock of falling.filter((entry) => now >= entry.at)) {
+    falling.splice(falling.indexOf(rock), 1);
+    meteorImpact(rock, now);
+  }
+}
+
+function startMeteor() {
+  state.meteor = { left: EVENTS.meteor.duration, nextIn: 0, finale: false };
+  broadcast({ t: 'ev', k: 'meteor', dur: EVENTS.meteor.duration });
+}
+
+function runMeteor(now, dt) {
+  const cfg = EVENTS.meteor;
+  state.meteor.left -= dt;
+  state.meteor.nextIn -= dt;
+  if (state.meteor.left > 0 && state.meteor.nextIn <= 0) {
+    state.meteor.nextIn += cfg.every;
+    const p = meteorTarget(shadeAt(cfg.radius, now + cfg.warn * 1000));
+    if (p) dropRock(p, cfg.warn, 'shower', now);
+  }
+  if (state.meteor.left <= 0 && !state.meteor.finale) {
+    state.meteor.finale = true;
+    const shaded = shadeAt(cfg.finaleRadius, now + cfg.finaleWarn * 1000), p = crowdSpot(shaded) ?? darkLand(shaded);
+    if (p) dropRock(p, cfg.finaleWarn, 'big', now);
+  }
+  if (!state.meteor.finale || falling.some((rock) => rock.kind === 'shower' || rock.kind === 'big')) return true;
+  state.meteor = null;
+  return false;
+}
+
+function startGold() {
+  const near = randomHuman().p, p = spawnPointNear(near, between(GOLD_RING));
+  state.goldenId = spawnCritter('golden', p, { life: EVENTS.gold.life, temp: true }).id;
+  broadcast({ t: 'ev', k: 'gold', p: p.map(r4) });
+}
+
+const runGold = () => critters.has(state.goldenId);
+
+function startTimed(k, target, extra) {
+  state.timed = { k, name: target ? target.name : undefined, target: target ? target.id : 0, left: EVENTS[k].duration, tickIn: 0, ...extra };
+  broadcast({ t: 'ev', k, id: state.timed.target, name: state.timed.name, dur: state.timed.left, ...extra });
+}
+
+function tickHill(now, dt) {
+  state.timed.tickIn -= dt;
+  if (state.timed.tickIn > 0) return;
+  const cfg = EVENTS.hill;
+  state.timed.tickIn += cfg.every;
+  for (const pl of players.values()) {
+    if (!pl.dead && dist(pl.p, state.timed.p) <= cfg.radius) gainXp(pl, Math.max(cfg.xp, cfg.share * xpNeed(pl.level)), 'hill');
+  }
+}
+
+function tickFlood() {
+  const cfg = EVENTS.flood, elapsed = cfg.duration - state.timed.left;
+  state.sea = r2(cfg.rise * Math.max(0, Math.min(1, elapsed / cfg.swell, state.timed.left / cfg.swell)));
+}
+
+let spitIn = PLACES.volcano.spit.every;
+export function spitLava(now, dt) {
+  spitIn -= dt;
+  if (spitIn > 0) return;
+  const cfg = PLACES.volcano.spit;
+  spitIn = cfg.every;
+  const near = [...players.values()].filter((pl) => !pl.dead && !pl.piloting && dist(pl.p, lm.volcano) < PLACES.volcano.crater);
+  if (near.length) dropRock(scatter(pickOne(near).p, cfg.near), EVENTS.erupt.warn, 'fire', now);
+}
+
+function tickErupt(now, dt) {
+  const cfg = EVENTS.erupt;
+  state.timed.tickIn -= dt;
+  if (state.timed.tickIn > 0 || state.timed.left <= 0) return;
+  state.timed.tickIn += cfg.every;
+  const alive = [...players.values()].filter((pl) => !pl.dead);
+  dropRock(alive.length && Math.random() < cfg.aimed ? scatter(pickOne(alive).p, FIREBALL_NEAR) : randomLand(), cfg.warn, 'fire', now);
+}
+
+function startRush() {
+  startTimed('rush', null);
+  for (const node of nodes) {
+    const lucky = !PLAIN_NODES.has(node.type);
+    if (node.hp > 0 && node.lucky === lucky) continue;
+    Object.assign(node, { hp: node.hp > 0 ? node.hp : node.def.hp, lucky });
+    broadcast({ t: 'n', id: node.id, hp: Math.ceil(node.hp), by: 0, l: lucky ? 1 : undefined });
+  }
+}
+
+function endSwarm() {
+  for (const critter of critters.values()) if (critter.prey && !critter.hunt) removeCritter(critter, 0);
+}
+
+const TIMED_TICK = { hill: tickHill, flood: tickFlood, erupt: tickErupt, shuffle: tickShuffle };
+export const timedIs = (k) => state.timed !== null && state.timed.k === k;
+const TIMED_END = { swarm: endSwarm, flood: () => { state.sea = 0; }, potato: endPotato, giant: endGiant };
+
+function runTimed(now, dt) {
+  state.timed.left -= dt;
+  if (Object.hasOwn(TIMED_TICK, state.timed.k)) TIMED_TICK[state.timed.k](now, dt);
+  if (state.timed.left > 0) return true;
+  if (Object.hasOwn(TIMED_END, state.timed.k)) TIMED_END[state.timed.k]();
+  broadcast({ t: 'ev', k: 'end', what: state.timed.k });
+  state.timed = null;
+  return false;
+}
+
+function swarmPack(level) {
+  const { pack: [low, high], mix, golem } = EVENTS.swarm;
+  const big = level >= EVOLVE_LEVELS[0] && Math.random() < golem ? 1 : 0, small = Math.round(low + ((high - low) * (level - 1)) / (LEVEL_CAP - 1)) - big;
+  const shares = mix.map(([type, share]) => [type, share * 2 * Math.random()]);
+  const total = shares.reduce((sum, [, share]) => sum + share, 0);
+  return [...shares.flatMap(([type, share]) => Array(Math.round((small * share) / total)).fill(type)), ...Array(big).fill('golem')];
+}
+
+function startSwarm() {
+  for (const pl of players.values()) {
+    if (pl.dead) continue;
+    const clump = spawnPointNear(pl.p, EVENTS.swarm.near);
+    for (const type of swarmPack(pl.level)) {
+      const p = scatter(clump, SWARM_SPREAD);
+      spawnCritter(type, onLand(p) ? p : clump.slice(), { temp: true, frenzy: true, prey: pl.id });
+    }
+  }
+  startTimed('swarm');
+}
+
+export function endReign() {
+  const old = players.get(reign.id);
+  for (const critter of critters.values()) if (critter.hunt) removeCritter(critter, 0);
+  if (state.boss) state.boss.hunt = 0;
+  Object.assign(reign, { id: 0, into: 0, stage: 0, pods: [], woke: false });
+  if (old) setProgress(old);
+  state.rosterDirty = true;
+  broadcast({ t: 'reign', id: 0 });
+}
+
+function huntPack(top, stage) {
+  const { near } = REIGN.hunters, clump = spawnPointNear(top.p, near);
+  const { blobs, poppers, spitters, chargers, golems } = REIGN.hunters;
+  const pack = [['blob', blobs[stage]], ['popper', poppers[stage]], ['spitter', spitters[stage]], ['charger', chargers[stage]], ['golem', golems[stage]]];
+  const size = pack.reduce((n, [, count]) => n + count, 0);
+  let out = 0;
+  for (const critter of critters.values()) if (critter.hunt) out++;
+  if (out >= HUNT_PACKS * size) return;
+  for (const [type, count] of pack) {
+    for (let i = 0; i < count; i++) {
+      const p = scatter(clump, SWARM_SPREAD);
+      spawnCritter(type, onLand(p) ? p : clump.slice(), { temp: true, frenzy: true, prey: top.id, hunt: true });
+    }
+  }
+}
+
+function dropPods(top, stage, now) {
+  const [near, far] = REIGN.pods.gap;
+  for (let i = 0; i < REIGN.pods.count[stage]; i++) {
+    const spots = Array.from({ length: 8 }, () => advance(top.p, randomTangent(top.p), (near + Math.random() * (far - near)) / R));
+    const spot = spots.find(onLand);
+    if (!spot) continue;
+    const pod = { p: spot, at: now + POD_WARN_MS };
+    reign.pods.push(pod);
+    broadcast({ t: 'pod', p: pod.p.map(r4), at: pod.at });
+  }
+}
+
+function landPods(now) {
+  while (reign.pods.length && now >= reign.pods[0].at) {
+    spawnCritter('sentinel', reign.pods.shift().p, { temp: true, life: REIGN.pods.life });
+  }
+}
+
+export function tickReign(now, dt) {
+  const top = leader();
+  if ((top ? top.id : 0) !== reign.id) {
+    if (reign.id) endReign();
+    if (top) Object.assign(reign, { id: top.id, huntIn: REIGN.hunters.every, barrageIn: REIGN.barrage.every, podIn: REIGN.pods.every });
+  }
+  if (state.moonFreeAt && now >= state.moonFreeAt) {
+    state.moonFreeAt = 0;
+    if (top) top.meDirty = true;
+  }
+  if (!top) return;
+  const stage = Math.min(state.moonFreeAt ? REIGN.stages - 1 : REIGN.stages, reign.stage + (reign.into >= REIGN.steps[reign.stage] ? 1 : 0));
+  if (stage !== reign.stage) {
+    reign.into = stage > reign.stage ? 0 : REIGN.steps[stage];
+    reign.stage = stage;
+    setProgress(top);
+    state.rosterDirty = true;
+  }
+  landPods(now);
+  if (top.dead || top.piloting) return;
+  reign.huntIn -= dt;
+  reign.barrageIn -= dt;
+  reign.podIn -= dt;
+  if (stage >= 1 && reign.huntIn <= 0) {
+    reign.huntIn = REIGN.hunters.every;
+    huntPack(top, stage);
+  }
+  if (stage >= 2 && reign.barrageIn <= 0) {
+    reign.barrageIn = REIGN.barrage.every;
+    const warn = Math.max(EVENTS.meteor.warn, (REIGN.barrage.escape * (EVENTS.meteor.radius + top.radius)) / runSpeed(top, now));
+    dropRock(top.p, warn, 'stray', now);
+    for (let i = 0; i < REIGN.barrage.rocks[stage]; i++) dropRock(scatter(top.p, REIGN.barrage.spread), warn, 'stray', now);
+  }
+  if (stage >= 3 && reign.podIn <= 0) {
+    reign.podIn = REIGN.pods.every;
+    dropPods(top, stage, now);
+  }
+  if (stage < REIGN.stages) return;
+  if (!state.boss && !reign.woke) startMoon();
+  reign.woke = true;
+  if (state.boss && !state.boss.pilot) state.boss.hunt = top.id;
+}
+
+function farthestSpawnPoint() {
+  let best = null, bestGap = -1;
+  for (const p of spawnPoints) {
+    let gap = Infinity;
+    for (const pl of players.values()) gap = Math.min(gap, dist(p, pl.p));
+    if (gap > bestGap) {
+      best = p;
+      bestGap = gap;
+    }
+  }
+  return best.slice();
+}
+
+export function startShip(p = farthestSpawnPoint()) {
+  const post = advance(p, randomTangent(p), WARDEN_GAP / R);
+  state.ship = {
+    state: 1, p, pilot: 0, left: EVENTS.ship.wait, fuel: 0, rayLeft: 0, rayIn: 0,
+    warden: spawnCritter('warden', onLand(post) ? post : p.slice(), { temp: true, anchor: p }),
+  };
+  broadcast({ t: 'ev', k: 'ship', p: p.map(r4) });
+}
+
+function boardShip(now) {
+  for (const pl of players.values()) {
+    if (pl.dead || pl.piloting || marked(pl) || isDiving(pl, now) || dist(pl.p, state.ship.p) > EVENTS.ship.board) continue;
+    state.ship.state = 3;
+    state.ship.pilot = pl.id;
+    state.ship.fuel = EVENTS.ship.fuel;
+    pl.piloting = 'ship';
+    pl.fireAt = 0;
+    pl.actAt = 0;
+    broadcast({ t: 'ev', k: 'shipfly', name: pl.name, dur: EVENTS.ship.fuel });
+    return;
+  }
+}
+
+function crashShip(pilot, now) {
+  const cfg = EVENTS.ship, source = pilot ?? WRECK;
+  broadcast({ t: 'ev', k: 'shipcrash', p: state.ship.p.map(r4) });
+  if (pilot) {
+    pilot.piloting = false;
+    pilot.fireAt = 0;
+  }
+  for (const pl of players.values()) {
+    if (pl === pilot || pl.dead || dist(pl.p, state.ship.p) > cfg.crashRadius) continue;
+    hurtPlayer(pl, cfg.crashDamage, source, now);
+  }
+  if (pilot) {
+    for (const critter of critters.values()) {
+      if (critter.owner !== pilot.id && dist(critter.p, state.ship.p) <= cfg.crashRadius) hurtCritter(critter, cfg.crashDamage, pilot);
+    }
+  }
+  addZone(state.ship.p, cfg.crashRadius, now, EVENTS.meteor.burn);
+  state.ship = null;
+}
+
+function burnRay(pilot, now, dt) {
+  const cfg = EVENTS.ship.ray;
+  state.ship.rayLeft -= dt;
+  state.ship.rayIn -= dt;
+  if (state.ship.rayIn > 0) return;
+  state.ship.rayIn += cfg.every;
+  blast(state.ship.p, cfg.radius, cfg.dps * cfg.every, pilot, now, 0);
+}
+
+function runShip(now, dt) {
+  if (state.ship.state === 3) {
+    const pilot = players.get(state.ship.pilot);
+    if (pilot) state.ship.p = pilot.p;
+    state.ship.fuel -= dt;
+    if (pilot && state.ship.rayLeft > 0) burnRay(pilot, now, dt);
+    if (pilot && state.ship.fuel > 0) return true;
+    crashShip(pilot, now);
+    return false;
+  }
+  state.ship.left -= dt;
+  if (state.ship.state === 1 && !critters.has(state.ship.warden.id)) state.ship.state = 2;
+  if (state.ship.state === 2) boardShip(now);
+  if (state.ship.state === 3 || state.ship.left > 0) return true;
+  if (critters.has(state.ship.warden.id)) removeCritter(state.ship.warden, 0);
+  state.ship = null;
+  broadcast({ t: 'ev', k: 'shipgone' });
+  return false;
+}
+
+function startMoon() {
+  const cfg = EVENTS.moon, p = farthestSpawnPoint();
+  const maxHp = cfg.baseHp + cfg.hpPerHuman * humanCount();
+  state.boss = {
+    state: 1, p, dir: randomTangent(p), hp: maxHp, maxHp, left: cfg.descend, pilot: 0, hunt: 0,
+    ringIn: cfg.ringEvery, spawnIn: cfg.spawnEvery, hits: new Map(), walker: newWalker(),
+  };
+  broadcast({ t: 'ev', k: 'moon' });
+}
+
+function bossRing(owner, count, now) {
+  const cfg = EVENTS.moon;
+  const spec = {
+    owner: owner.id, source: owner === MOON ? MOON : null, sp: cfg.shotSpeed, rg: cfg.shotRange, r: cfg.shotRadius, t0: now,
+    kind: SHOT_KIND.boss, flags: 0, damage: cfg.shotDamage, pierce: 0, splash: 0,
+  };
+  const first = randomTangent(state.boss.p), made = [];
+  for (let i = 0; i < count; i++) {
+    made.push(launch(state.boss.p, rotate(state.boss.p, first, (i * 2 * Math.PI) / count), cfg.radius, spec));
+  }
+  broadcast({ t: 'sh', s: made.map(shotView) });
+}
+
+function bossBlobs() {
+  for (let i = 0; i < BOSS_BLOBS; i++) {
+    const p = advance(state.boss.p, randomTangent(state.boss.p), (EVENTS.moon.radius + BOSS_BLOB_GAP) / R);
+    if (onLand(p)) spawnCritter('blob', p, { temp: true, life: BOSS_BLOB_LIFE });
+  }
+}
+
+function driveBoss(now, dt) {
+  const cfg = EVENTS.moon, prey = players.get(state.boss.hunt);
+  const chase = prey && !prey.dead ? tangent(state.boss.p, prey.p) : null;
+  const angle = (cfg.speed * (chase ? 2 : 1) * dt) / R;
+  const step = chase ? { pos: advance(state.boss.p, chase, angle), dir: chase } : walk(state.boss.walker, state.boss.p, state.boss.dir, angle, dt, onLand);
+  state.boss.walker.detourLeft = 0;
+  if (step) {
+    state.boss.dir = carry(state.boss.p, step.dir, angle);
+    state.boss.p = step.pos;
+  } else {
+    state.boss.dir = flip(state.boss.dir);
+  }
+  state.boss.ringIn -= dt;
+  if (state.boss.ringIn <= 0) {
+    state.boss.ringIn += cfg.ringEvery;
+    bossRing(MOON, cfg.ringShots, now);
+  }
+  state.boss.spawnIn -= dt;
+  if (state.boss.spawnIn <= 0) {
+    state.boss.spawnIn += cfg.spawnEvery;
+    bossBlobs();
+  }
+}
+
+export function moonRocks(pl, aim, now) {
+  const cfg = ASCEND.rocks;
+  if (now < pl.fireAt - FIRE_SLACK_MS) return;
+  pl.fireAt = Math.max(pl.fireAt, now - FIRE_SLACK_MS) + 1000 / cfg.rate;
+  const rock = addShot({
+    owner: pl.id, p0: pl.p, d: aim, sp: cfg.speed, rg: cfg.range,
+    r: cfg.radius, t0: now, kind: SHOT_KIND.moon, flags: 0, damage: cfg.damage, pierce: MOON_ROCK_PIERCE, splash: 0,
+  });
+  broadcast({ t: 'sh', s: [shotView(rock)] });
+}
+
+export function moonStorm(pl, now) {
+  const cfg = ASCEND.storm, warn = EVENTS.meteor.warn;
+  if (now < pl.actAt) return;
+  pl.actAt = now + cfg.every * 1000;
+  for (const prey of players.values()) {
+    if (prey === pl || prey.dead) continue;
+    dropRock(prey.p, warn, 'shower', now);
+    dropRock(prey.p.map((v, i) => v + prey.vel[i] * warn), warn, 'shower', now);
+    dropRock(scatter(prey.p, cfg.near), warn, 'shower', now);
+  }
+  bossBlobs();
+  if (pl.conn) send(pl.conn, { t: 'act', cd: cfg.every });
+}
+
+export function ascend(pl, now) {
+  if (canAscend(pl)) becomeMoon(pl, now);
+}
+
+export function becomeMoon(pl, now) {
+  const maxHp = ASCEND.hp + ASCEND.hpPerPlayer * (players.size - 1);
+  state.boss = {
+    state: 2, p: pl.p, dir: pl.f, hp: maxHp, maxHp, left: ASCEND.duration, pilot: pl.id, name: pl.name, hunt: 0,
+    ringIn: 0, spawnIn: 0, ringAt: now + ASCEND.ringEvery * 1000, hits: new Map(), walker: newWalker(),
+  };
+  Object.assign(pl, { piloting: 'moon', fireAt: 0, actAt: 0, meDirty: true });
+  broadcast({ t: 'ev', k: 'ascend', name: pl.name, dur: ASCEND.duration });
+}
+
+function descend(now, survived) {
+  const { hits, maxHp, name } = state.boss, pilot = players.get(state.boss.pilot);
+  state.boss = null;
+  state.moonFreeAt = now + ASCEND.cooldown * 1000;
+  const present = [...hits].map(([id, dealt]) => ({ pl: players.get(id), dealt })).filter((entry) => entry.pl);
+  const top = present.reduce((best, entry) => (best && best.dealt >= entry.dealt ? best : entry), null);
+  broadcast({ t: 'ev', k: 'descend', name, byName: top ? top.pl.name : null, survived: survived ? 1 : undefined });
+  if (top) top.pl.pending.unshift(true);
+  for (const { pl, dealt } of present) gainXp(pl, (ASCEND.xp * dealt) / maxHp, 'boss');
+  if (top) openOffer(top.pl);
+  if (!pilot) return;
+  Object.assign(pilot, {
+    piloting: false, level: 1, xp: 0, cls: 'sprout', cards: [], offer: null, pending: [], evo: null,
+    stars: Math.min(ASCEND.maxStars, pilot.stars + (survived ? ASCEND.surviveStars : 1)),
+  });
+  refreshStats(pilot);
+  setProgress(pilot);
+  respawn(pilot, now);
+  broadcastRoster();
+}
+
+function flyMoon(now, dt) {
+  const pilot = players.get(state.boss.pilot);
+  state.boss.left -= dt;
+  if (pilot) state.boss.p = pilot.p;
+  if (pilot && now >= state.boss.ringAt) {
+    state.boss.ringAt = now + ASCEND.ringEvery * 1000;
+    bossRing(pilot, ASCEND.ringShots, now);
+  }
+  if (!pilot || state.boss.left <= 0) descend(now, Boolean(pilot));
+}
+
+function runMoon(now, dt) {
+  if (!state.boss) return false;
+  if (state.boss.pilot) return flyMoon(now, dt);
+  state.boss.left -= dt;
+  if (state.boss.state === 2) driveBoss(now, dt);
+  if (state.boss.left > 0) return true;
+  if (state.boss.state < 3) {
+    state.boss.left = state.boss.state === 1 ? EVENTS.moon.duration : EVENTS.moon.descend;
+    state.boss.state++;
+    return true;
+  }
+  state.boss = null;
+  broadcast({ t: 'ev', k: 'moongone' });
+  return false;
+}
+
+export function hurtBoss(damage, owner, now) {
+  const dealt = Math.min(state.boss.hp, damage);
+  state.boss.hp -= dealt;
+  state.boss.hits.set(owner.id, (state.boss.hits.get(owner.id) || 0) + dealt);
+  if (state.boss.hp > 0) return dealt;
+  if (state.boss.pilot) descend(now);
+  else slayBoss(now);
+  return dealt;
+}
+
+function slayBoss(now) {
+  const { hits, maxHp } = state.boss;
+  state.boss = null;
+  const present = [...hits].map(([id, dealt]) => ({ pl: players.get(id), dealt })).filter((entry) => entry.pl);
+  const top = present.reduce((best, entry) => (best && best.dealt >= entry.dealt ? best : entry), null);
+  broadcast({ t: 'ev', k: 'moondead', byName: top ? top.pl.name : null });
+  for (const shot of shots.values()) if (shot.owner === 0) endShot(shot, reachOf(shot, now), 0);
+  if (top) top.pl.pending.unshift(true);
+  for (const { pl, dealt } of present) gainXp(pl, Math.max(BOSS_XP_FLOOR, (EVENTS.moon.xp * dealt) / maxHp), 'boss');
+  if (top) openOffer(top.pl);
+}
+
+const EVENT_START = {
+  meteor: startMeteor,
+  swarm: startSwarm,
+  ship: startShip,
+  gold: startGold,
+  gravity: () => startTimed('gravity', null),
+  moon: startMoon,
+  hill: () => startTimed('hill', null, { p: pickOne(spawnPoints).map(r4) }),
+  flood: () => startTimed('flood', null, { rise: EVENTS.flood.rise }),
+  rush: startRush,
+  erupt: () => startTimed('erupt', null),
+  eclipse: () => startTimed('eclipse', null),
+  bounty: () => startTimed('bounty', leader() ?? randomHuman()),
+  shuffle: () => startTimed('shuffle', null, { tickIn: EVENTS.shuffle.delay }),
+  fog: () => startTimed('fog', null),
+  potato: startPotato,
+  blackhole: () => startTimed('blackhole', null, { p: spawnPointNear(crowdSpot() ?? randomLand(), EVENTS.blackhole.near).map(r4) }),
+  giant: startGiant,
+};
+
+function startGiant() {
+  const alive = [...players.values()].filter((pl) => !pl.dead && !pl.piloting);
+  if (!alive.length) return startTimed('giant', null);
+  const giant = pickOne(alive);
+  startTimed('giant', giant);
+  state.timed.hits = new Map();
+  refreshStats(giant);
+  setProgress(giant);
+  broadcastRoster();
+}
+
+export function fellGiant(giant, source) {
+  const top = [...state.timed.hits].reduce((best, entry) => (best && best[1] >= entry[1] ? best : entry), null);
+  const most = top && players.get(top[0]);
+  Object.assign(state.timed, { target: 0, left: 0 });
+  broadcast({ t: 'ev', k: 'giantdown', name: giant.name, byName: source.name, topName: most ? most.name : null });
+  for (const pl of new Set([players.get(source.id), most])) if (pl && pl !== giant) gainXp(pl, EVENTS.giant.xp, 'boss');
+}
+
+function endGiant() {
+  const giant = players.get(state.timed.target);
+  if (!giant) return;
+  const share = giant.hp / giant.maxHp;
+  state.timed.target = 0;
+  refreshStats(giant);
+  giant.hp = Math.max(1, Math.round(share * giant.maxHp));
+  giant.hpDirty = true;
+  setProgress(giant);
+  broadcastRoster();
+  broadcast({ t: 'ev', k: 'giantkept', name: giant.name });
+  gainXp(giant, EVENTS.giant.survive, 'boss');
+}
+
+function startPotato() {
+  const alive = [...players.values()].filter((pl) => !pl.dead && !pl.piloting);
+  if (!alive.length) return startTimed('potato', null);
+  const holder = pickOne(alive);
+  startTimed('potato', holder, { passAt: 0 });
+  holder.meDirty = true;
+  broadcast({ t: 'potato', id: holder.id, name: holder.name });
+}
+
+export function passPotato(from, to, now) {
+  if (!timedIs('potato') || state.timed.target !== from.id || to.dead || to.piloting || now < state.timed.passAt) return;
+  Object.assign(state.timed, { target: to.id, name: to.name, passAt: now + EVENTS.potato.pass * 1000 });
+  from.meDirty = to.meDirty = true;
+  broadcast({ t: 'potato', id: to.id, name: to.name, from: from.id });
+}
+
+function endPotato() {
+  const holder = players.get(state.timed.target), now = clock.now();
+  broadcast({ t: 'potato', id: 0 });
+  if (!holder || holder.dead) return;
+  const cfg = EVENTS.potato, potato = { id: -2, name: 'the hot potato' };
+  broadcast({ t: 'pop', p: holder.p.map(r4), r: cfg.near, big: 1 });
+  for (const pl of players.values()) {
+    if (pl === holder || pl.dead || dist(pl.p, holder.p) > cfg.near) continue;
+    hurtPlayer(pl, cfg.blast, potato, now);
+  }
+  holder.protectedUntil = 0;
+  holder.standSpent = true;
+  unDive(holder, now);
+  hurtPlayer(holder, holder.maxHp * 10, potato, now);
+}
+
+function tickShuffle(now, dt) {
+  if (state.timed.tickIn <= 0) return;
+  state.timed.tickIn -= dt;
+  if (state.timed.tickIn > 0) return;
+  const movers = [...players.values()].filter((pl) => !pl.dead && !pl.piloting);
+  if (movers.length < 2) return;
+  const spots = movers.map((pl) => pl.p);
+  const shift = 1 + Math.floor(Math.random() * (movers.length - 1));
+  const order = shuffled(movers);
+  order.forEach((pl, i) => {
+    relocate(pl, spots[movers.indexOf(order[(i + shift) % order.length])], now);
+    pl.warpAt = now + PLACES.hole.cooldown * 1000;
+  });
+  for (const pl of order) broadcast({ t: 'swap', id: pl.id, p: pl.p.map(r4) });
+}
+const EVENT_RUN = { meteor: runMeteor, gold: runGold };
+const SIDE_EVENTS = { ship: () => state.ship !== null, moon: () => state.boss !== null };
+
+export function shuffled(list) {
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+function nextEvent() {
+  for (let tries = 0; tries < EVENT_CYCLE.length; tries++) {
+    if (events.index === events.order.length) {
+      events.order = shuffled(EVENT_CYCLE);
+      events.index = 0;
+    }
+    const name = events.order[events.index++];
+    if (!(Object.hasOwn(SIDE_EVENTS, name) && SIDE_EVENTS[name]())) return name;
+  }
+  return null;
+}
+
+export function tickEvents(now, dt) {
+  landRocks(now);
+  if (state.ship) runShip(now, dt);
+  if (state.boss) runMoon(now, dt);
+  if (events.active) {
+    if ((TIMED.has(events.active) ? runTimed : EVENT_RUN[events.active])(now, dt)) return;
+    events.active = null;
+    events.wait = EVENT_GAP;
+    return;
+  }
+  if (!CLI && !humanCount()) return;
+  events.wait -= dt;
+  if (events.wait > 0) return;
+  const name = nextEvent();
+  if (name) EVENT_START[name]();
+  if (!name || Object.hasOwn(SIDE_EVENTS, name)) events.wait = EVENT_GAP;
+  else events.active = name;
+}

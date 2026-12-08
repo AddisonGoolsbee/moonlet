@@ -6,9 +6,10 @@ import { clock, bump, tally, arena, players } from '../server/state.js';
 import { tangent, scatter, dist, pickOne, spawnPoints, r2, heightAt, nodes, lm } from '../server/planet.js';
 import {
   simulate, refreshStats, openOffer, takeCard, setProgress, resetArena,
-  shuffled, REWARD, scoreOf,
+  REWARD, scoreOf,
 } from '../server.js';
 import { RAISABLE, onLand, spawnCritter, populateCritters } from '../server/critters.js';
+import { shuffled } from '../server/events.js';
 import { HOUSE_BRAIN, BOT_SKILL, addBot, BOT_THINK_S, botSense, botClose, sense, book } from '../server/bots.js';
 
 const DUEL_SPREAD = [20, 30];

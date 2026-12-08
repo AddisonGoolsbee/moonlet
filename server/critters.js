@@ -1,14 +1,15 @@
 import { CRITTERS, PLACES, R, CRITTER_KEYS, noSlows, ABILITY, EVENTS, JUMP_DODGE, SHOT_KIND, ENRAGE, sunDirection } from '../shared/world.js';
 import { SETTINGS } from './config.js';
-import { critters, state, players, shots } from './state.js';
+import { critters, state, players, shots, sun } from './state.js';
 import {
   spawnPoints, highPoints, lm, NO_NODES, bucket, heightAt, world, LAND_MIN, unit, advance, dist, tangent, rotate, cellOf, randomTangent, scatter, between, flip, CRITTER_BODY, r4,
 } from './planet.js';
 import {
-  nodeGrid, farFromPlayers, slams, goldenId, gainXp, openOffer, trimOwned, untouchable, nearestFoe, boss, hurtBoss, hurtPlayer, MAX_SHOTS, launch, smoulder, timedIs, dark, slowed, timed, holePull,
-  blast, shove, sun, trackMotion,
+  nodeGrid, farFromPlayers, slams, gainXp, openOffer, trimOwned, untouchable, nearestFoe, hurtPlayer, MAX_SHOTS, launch, smoulder, dark, slowed,
+  blast, shove, trackMotion,
 } from '../server.js';
 import { broadcast, shotView } from './net.js';
+import { hurtBoss, timedIs, holePull } from './events.js';
 
 const CRITTER_RESPAWN_S = [20, 40];
 const PACK = [3, 4];
@@ -268,7 +269,7 @@ export function hurtCritter(critter, damage, owner) {
   if (owner?.level < ROOKIE_LEVEL) (critter.foes ??= new Set()).add(owner.id);
   if (critter.hp > 0) return dealt;
   removeCritter(critter, owner.id);
-  if (critter.id === goldenId) owner.pending.unshift(true);
+  if (critter.id === state.goldenId) owner.pending.unshift(true);
   gainXp(owner, critter.def.xp * (critter.minion ? 0.5 : 1), 'critter');
   openOffer(owner);
   if (critter.owner === 0 && owner.stats.raise > 0 && RAISABLE.has(critter.type)) {
@@ -304,14 +305,14 @@ function preyOf(critter, sense, now) {
   return marked && !marked.dead && !untouchable(marked, now) ? marked : null;
 }
 
-const radiusOf = (target) => (target.def ? target.def.radius : target === boss ? EVENTS.moon.radius : target.radius);
+const radiusOf = (target) => (target.def ? target.def.radius : target === state.boss ? EVENTS.moon.radius : target.radius);
 
 function bite(critter, prey, power, now) {
   if (critter.touchIn > 0 || prey.y >= JUMP_DODGE) return;
   critter.touchIn = TOUCH_GAP_S;
   const owner = players.get(critter.owner);
   if (prey.def) hurtCritter(prey, power, owner);
-  else if (prey === boss) hurtBoss(power, owner, now);
+  else if (prey === state.boss) hurtBoss(power, owner, now);
   else hurtPlayer(prey, power, owner ?? { id: -1, name: `a ${critter.type}` }, now);
 }
 
@@ -417,7 +418,7 @@ function critterTick(critter, now, dt) {
 }
 
 function drawIn(critter, now, dt) {
-  if (dist(critter.p, timed.p) <= EVENTS.blackhole.core) {
+  if (dist(critter.p, state.timed.p) <= EVENTS.blackhole.core) {
     removeCritter(critter, -1);
     return true;
   }
