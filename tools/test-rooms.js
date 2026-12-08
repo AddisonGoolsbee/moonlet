@@ -261,9 +261,24 @@ check('room is listed', (await api(`/api/rooms/${clamped.code}`)).status === 200
     step.p = clearOf(step.p, nodes, radius);
     if (step.f) c.send({ t: 'm', d: [...step.p, ...step.f, 0, 1] });
   }, 130);
-  const died = await c.next((m) => m.t === 'dead' && m.id === you.id, 40000).catch(() => null);
+  // The volcano spits fireballs at anyone in its crater, so a fireball can land on the walker before the lava does. Then it respawns and walks in again.
+  const deaths = [];
+  let died = null;
+  while (deaths.length < 5) {
+    died = await c.next((m) => m.t === 'dead' && m.id === you.id, 40000).catch(() => null);
+    deaths.push(died);
+    if (died?.byName !== 'a fireball') break;
+    c.inbox.splice(c.inbox.indexOf(died), 1);
+    const spawned = c.next((m) => m.t === 'spawn' && m.id === you.id);
+    const ask = setInterval(() => c.send({ t: 'respawn' }), 250);
+    const back = await spawned.catch(() => null);
+    clearInterval(ask);
+    if (!back) break;
+    c.inbox.splice(c.inbox.indexOf(back), 1);
+    step = { p: back.p, f: null };
+  }
   clearInterval(walk);
-  check('walking into the lava knocks the player out', died?.byName === 'the lava', JSON.stringify(died));
+  check('walking into the lava knocks the player out', died?.byName === 'the lava', JSON.stringify(deaths));
   c.send({ t: 'leave' });
   const left = await c.next((m) => m.t === 'roster' && !m.r.some((r) => r.id === you.id)).catch(() => null);
   check('going home after a knockout takes the player out of the world', Boolean(left) && (await humansIn(body.code, 0)) === 0);
