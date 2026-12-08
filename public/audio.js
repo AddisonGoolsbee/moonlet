@@ -32,8 +32,23 @@ function echoSend(ctx, dest) {
   return { input, delay };
 }
 
+function reverbSend(ctx, dest, rand) {
+  const input = ctx.createGain(), verb = ctx.createConvolver(), damp = ctx.createBiquadFilter();
+  const len = Math.floor(ctx.sampleRate * 1.4), impulse = ctx.createBuffer(2, len, ctx.sampleRate);
+  for (let c = 0; c < 2; c++) {
+    const data = impulse.getChannelData(c);
+    for (let i = 0; i < len; i++) data[i] = (rand() * 2 - 1) * (1 - i / len) ** 3;
+  }
+  verb.buffer = impulse;
+  input.gain.value = 0.7;
+  damp.type = 'lowpass';
+  damp.frequency.value = 3000;
+  input.connect(verb).connect(damp).connect(dest);
+  return input;
+}
+
 function voice(kit, out, t, p) {
-  return { ctx: kit.ctx, buf: kit.buf, rand: kit.rand, echo: kit.echo, out, t, p, end: t, srcs: [] };
+  return { ctx: kit.ctx, buf: kit.buf, rand: kit.rand, echo: kit.echo, verb: kit.verb, out, t, p, end: t, srcs: [] };
 }
 
 function sweep(param, f, mul, t, dur) {
@@ -75,7 +90,7 @@ function lowpass(ctx, f, t, dur) {
   return filter;
 }
 
-function tone(v, type, f, dur, vol, { at = 0, atk = 0.004, hold = 0, det = 0, vib, lp, echo = false } = {}) {
+function tone(v, type, f, dur, vol, { at = 0, atk = 0.004, hold = 0, det = 0, vib, lp, echo = false, verb = false } = {}) {
   const t = v.t + at, osc = v.ctx.createOscillator(), amp = envelope(v.ctx, t, dur, vol, atk, hold);
   osc.type = type;
   osc.detune.value = det;
@@ -85,6 +100,7 @@ function tone(v, type, f, dur, vol, { at = 0, atk = 0.004, hold = 0, det = 0, vi
   else osc.connect(amp);
   amp.connect(v.out);
   if (echo) amp.connect(v.echo);
+  if (verb) amp.connect(v.verb);
   osc.start(t);
   track(v, osc, t + dur);
 }
@@ -140,9 +156,10 @@ function thump(v, at, vol, f = 130, dur = 0.3) {
 
 const FX = {
   shoot(v) {
-    tone(v, 'triangle', [980, 260], 0.11, 0.3);
-    tone(v, 'square', [1960, 700], 0.05, 0.05);
-    noise(v, 'highpass', 2600, 0.04, 0.16);
+    const f = hz(choose(v, [64, 67, 69, 71, 74]));
+    tone(v, 'sawtooth', f, 0.14, 0.15, { atk: 0.002, lp: [2000, f * 1.1], verb: true });
+    tone(v, 'sine', f / 2, 0.1, 0.15, { verb: true });
+    noise(v, 'lowpass', 1800, 0.015, 0.1);
   },
   shootHeavy(v) {
     tone(v, 'sawtooth', [420, 80], 0.22, 0.26, { lp: [2600, 300] });
@@ -543,7 +560,7 @@ const BIG = new Set([
 ]);
 
 const TUNED = new Set([
-  'hitCrystal', 'luckyBreak', 'xp', 'respawn', 'levelUp', 'cardOffer', 'cardPick', 'evolveOffer', 'evolve',
+  'shoot', 'hitCrystal', 'luckyBreak', 'xp', 'respawn', 'levelUp', 'cardOffer', 'cardPick', 'evolveOffer', 'evolve',
   'goldenChime', 'meteorWarn', 'gravityStart', 'bountyStart', 'shipBoard', 'uiHover', 'uiClick', 'uiDeny',
   'countdownTick', 'joinGame', 'potatoTick',
 ]);
@@ -872,7 +889,7 @@ function start([classes, global]) {
   sfx.gain.value = SFX_GAIN;
   Tone.connect(sfx, dest);
   const rand = mulberry32(Date.now()), echo = echoSend(ctx, sfx);
-  kit = { ctx, rand, buf: noiseBuffer(ctx, rand), echo: echo.input, echoDelay: echo.delay };
+  kit = { ctx, rand, buf: noiseBuffer(ctx, rand), echo: echo.input, echoDelay: echo.delay, verb: reverbSend(ctx, sfx, rand) };
   music = new Tone.Gain(MUSIC_GAIN).connect(dest);
   startMusic();
   getContext().transport.scheduleRepeat((time) => current.play(time), '16n');
