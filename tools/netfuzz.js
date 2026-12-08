@@ -224,7 +224,7 @@ await check('random bytes and frames', async () => {
 
 const VALUES = [null, true, 0, -1, 0.5, 1e308, '', 'x'.repeat(6000), [], {}, [0, 0, 0], [1e308, 1e308, 1e308], [1e-300, 0, 0], ['1', '0', '0'], Array(8).fill(1e308), Array(8).fill(0), Array(2000).fill(1)];
 const RAW = ['1e999', '-1e999', '[1e999,0,0]', '{"__proto__":{"x":1}}'];
-const TYPES = ['join', 'm', 'fire', 'act', 'respawn', 'pick', 'evolve', 'warp', 'ascend', 'geyser', 'nope', '__proto__', 'constructor', 'toString'];
+const TYPES = ['join', 'm', 'fire', 'act', 'respawn', 'pick', 'warp', 'ascend', 'geyser', 'nope', '__proto__', 'constructor', 'toString'];
 await check('hostile messages before and after joining', async () => {
   const early = await new Client().ready;
   for (const t of TYPES.filter((type) => type !== 'join')) early.send({ t, d: [1, 0, 0, 0, 1, 0, 0, 1], e: 0, i: 0, c: 'x', p: [1, 0, 0] });

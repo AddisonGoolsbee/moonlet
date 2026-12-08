@@ -2705,29 +2705,18 @@ function applyMe(m) {
   hud.setLevel(m.level, m.xp, m.need, CLASSES[m.cls].name);
   hud.setScore(m.score, topScore);
   hud.setRookie(coach.rookie(m.level));
-  if (m.evo) hud.showEvolve(m.evo.map((id) => ({ id, name: CLASSES[id].name, desc: CLASSES[id].desc })));
-  else hud.hideEvolve();
   const counts = countCards(m.cards);
   hud.setBuild(perksOf(counts));
-  if (m.offer) hud.showCards(m.offer.map((id) => ({ id, name: CARD_BY_ID[id].name, desc: cardText(id, counts.get(id) || 0), rarity: CARD_BY_ID[id].rarity })), m.picks);
+  if (m.evo) hud.showCards(m.evo.map((id) => ({ id, name: CLASSES[id].name, desc: CLASSES[id].desc, cls: true })), m.picks);
+  else if (m.offer) hud.showCards(m.offer.map((id) => ({ id, name: CARD_BY_ID[id].name, desc: cardText(id, counts.get(id) || 0), rarity: CARD_BY_ID[id].rarity })), m.picks);
   else hud.hideCards();
 }
 
 function pick(i) {
-  if (!me.playing) return;
-  if (me.evo) {
-    if (i < me.evo.length && hud.evolveReady()) evolve(me.evo[i]);
-    return;
-  }
-  if (!me.offer || i > 2 || !hud.cardsReady()) return;
+  const open = me.evo || me.offer;
+  if (!me.playing || !open || i >= open.length || !hud.cardsReady()) return;
   send({ t: 'pick', i });
-  play('cardPick');
-}
-
-function evolve(id) {
-  if (!me.playing || !me.evo) return;
-  send({ t: 'evolve', c: id });
-  play('evolve');
+  play(me.evo ? 'evolve' : 'cardPick');
 }
 
 const HELD = new Set(['potato', 'giant', 'bounty']);
@@ -2916,7 +2905,6 @@ const handlers = {
       resetMotion();
       play('knockedOut');
       hud.hideCards();
-      hud.hideEvolve();
       hud.clearPrompt();
       hud.setTag(null);
       document.exitPointerLock();
@@ -3345,7 +3333,6 @@ ws.onclose = () => {
   hud.setPlaying(false);
   hud.hideDeath();
   hud.hideCards();
-  hud.hideEvolve();
   hud.showStart();
   if (roomCode && !ROOM_CODE.test(roomCode)) return lobby.gone();
   hud.setStatus('Lost the server. Reconnecting…');
@@ -3392,11 +3379,10 @@ hud.onHome(() => {
   hud.hideDeath();
   hud.showStart();
 });
-hud.onEvolve(evolve);
 
 const keys = new Set();
 let mouseFire = false, yawDelta = 0;
-const PICK_KEYS = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3, Digit5: 4 };
+const PICK_KEYS = { Digit1: 0, Digit2: 1, Digit3: 2 };
 window.addEventListener('keydown', (e) => {
   if (tour.on) {
     if (e.code === 'Escape') return leaveTour();

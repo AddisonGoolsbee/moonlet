@@ -69,7 +69,6 @@ const tag = $('tag');
 const vitals = $('vitals');
 const ability = $('ability');
 const toasts = $('toasts');
-const evolve = $('evolve');
 const offer = $('offer');
 const coach = $('coach');
 const goal = $('goal');
@@ -90,7 +89,7 @@ for (const kind of ['crown', 'boss', 'swarm', 'ship']) {
   pointers[kind] = { node, icon: node.firstElementChild };
 }
 
-const listeners = { play() {}, tour() {}, leaveTour() {}, pick() {}, evolve() {}, respawn() {}, home() {} };
+const listeners = { play() {}, tour() {}, leaveTour() {}, pick() {}, respawn() {}, home() {} };
 const health = { hp: 0, maxHp: 1, regen: null, waitMax: 0, left: '1', seconds: 0, slowed: false, burning: false, stand: undefined };
 const level = { n: Infinity, into: 0, need: 1, cls: '' };
 const score = { mine: 0, top: 0 };
@@ -106,36 +105,25 @@ let dead = false;
 let deathTimer = 0;
 let banners = 0;
 
-const choosers = {
-  evolve: { node: evolve, lock: 700, want: '', key: '', liveAt: 0, timer: 0 },
-  cards: { node: offer, lock: 400, want: '', key: '', liveAt: 0, timer: 0 },
-};
+const chooser = { lock: 0, want: '', key: '', liveAt: 0, timer: 0 };
 
-function openChooser(chooser, key) {
+function refreshChooser() {
+  const key = dead ? '' : chooser.want;
+  if (key !== '') {
+    while (toasts.children.length > 1) toasts.firstChild.remove();
+  }
   if (key === chooser.key) return;
   chooser.key = key;
   clearTimeout(chooser.timer);
-  chooser.node.classList.toggle('is-open', key !== '');
-  chooser.node.classList.toggle('is-locked', key !== '');
+  offer.classList.toggle('is-open', key !== '');
+  offer.classList.toggle('is-locked', key !== '');
   if (key === '') return;
   chooser.liveAt = performance.now() + chooser.lock;
   chooser.timer = setTimeout(() => {
-    chooser.node.classList.remove('is-locked');
-    for (const btn of chooser.node.querySelectorAll('button')) pop(btn, 1.08);
+    offer.classList.remove('is-locked');
+    for (const btn of offer.querySelectorAll('button')) pop(btn, 1.08);
   }, chooser.lock);
 }
-
-function refreshChoosers() {
-  const { evolve: evo, cards } = choosers;
-  openChooser(evo, dead ? '' : evo.want);
-  openChooser(cards, dead || evo.want ? '' : cards.want);
-  document.body.classList.toggle('is-evolving', evo.key !== '');
-  if (evo.key || cards.key) {
-    while (toasts.children.length > 1) toasts.firstChild.remove();
-  }
-}
-
-const chooserReady = (chooser) => chooser.key !== '' && performance.now() >= chooser.liveAt;
 
 nameInput.value = localStorage.getItem(NAME_KEY);
 
@@ -244,21 +232,15 @@ const rowView = (row, i, myId, top) => html`<li class=${classMap({ row: true, 'i
   </span>
 </li>`;
 
-const pickView = (card, i) => html`<button class="pick r${card.rarity}" type="button" style="--i: ${i}" @mousedown=${noFocus} @click=${pressed(() => listeners.pick(i))}>
+const pickView = (card, i) => html`<button class="pick ${card.cls ? 'is-class' : `r${card.rarity}`}" type="button" style="--i: ${i}" @mousedown=${noFocus} @click=${pressed(() => listeners.pick(i))}>
   <span class="pick__bg"></span>
   <kbd class="pick__key">${i + 1}</kbd>
-  <span class="pick__rarity">${RARITY_NAMES[card.rarity]}</span>
-  <span class="pick__icon"><svg viewBox="0 0 24 24" aria-hidden="true">${unsafeSVG(CARD_ICONS[card.id])}</svg></span>
+  <span class="pick__rarity">${card.cls ? 'class' : RARITY_NAMES[card.rarity]}</span>
+  ${card.cls ? nothing : html`<span class="pick__icon"><svg viewBox="0 0 24 24" aria-hidden="true">${unsafeSVG(CARD_ICONS[card.id])}</svg></span>`}
   <span class="pick__name">${card.name}</span>
   <span class="pick__desc">${card.desc}</span>
   ${owned.has(card.id) ? html`<span class="pick__have">have ${owned.get(card.id)}</span>` : nothing}
   ${card.rarity === 2 ? html`<i class="star pick__star"></i><i class="star pick__star"></i>` : nothing}
-</button>`;
-
-const classView = (option, i) => html`<button class="class" type="button" style="--i: ${i}" @mousedown=${noFocus} @click=${pressed(() => listeners.evolve(option.id))}>
-  <kbd class="class__key">${i + 1}</kbd>
-  <span class="class__name">${option.name}</span>
-  <span class="class__desc">${option.desc}</span>
 </button>`;
 
 const capView = (key) => (key === 'mouse' || key === 'click'
@@ -297,7 +279,6 @@ export const hud = {
   onTour(cb) { listeners.tour = cb; },
   onLeaveTour(cb) { listeners.leaveTour = cb; },
   onPick(cb) { listeners.pick = cb; },
-  onEvolve(cb) { listeners.evolve = cb; },
   onRespawn(cb) { listeners.respawn = cb; },
 
   onHome(cb) { listeners.home = cb; },
@@ -395,41 +376,21 @@ export const hud = {
 
   showCards(cards, left) {
     const want = cards.map((card) => card.id).join();
-    choosers.cards.want = want;
+    chooser.want = want;
+    chooser.lock = cards[0].cls ? 700 : 400;
     render(html`
       <div class="picks">${keyed(want, cards.map(pickView))}</div>
       ${left > 1 ? html`<b class="picks__left">${left} picks left</b>` : nothing}`, offer);
-    refreshChoosers();
+    refreshChooser();
   },
 
   hideCards() {
-    choosers.cards.want = '';
-    refreshChoosers();
+    chooser.want = '';
+    refreshChooser();
   },
 
   cardsReady() {
-    return chooserReady(choosers.cards);
-  },
-
-  showEvolve(options) {
-    const want = options.map((option) => option.id).join();
-    choosers.evolve.want = want;
-    render(html`
-      <h2 class="evolve__title" aria-label="Evolve">
-        <i class="star"></i><span>E</span><span>v</span><span>o</span><span>l</span><span>v</span><span>e</span><i class="star"></i>
-      </h2>
-      <p class="choose">Pick your class. Press <kbd>1</kbd> to <kbd>${options.length}</kbd></p>
-      <div class="classes" style="--n: ${options.length}">${keyed(want, options.map(classView))}</div>`, evolve);
-    refreshChoosers();
-  },
-
-  hideEvolve() {
-    choosers.evolve.want = '';
-    refreshChoosers();
-  },
-
-  evolveReady() {
-    return chooserReady(choosers.evolve);
+    return chooser.key !== '' && performance.now() >= chooser.liveAt;
   },
 
   setPrompt(key, text) {
@@ -574,21 +535,21 @@ export const hud = {
     tick();
     death.classList.add('is-open');
     dead = true;
-    refreshChoosers();
+    refreshChooser();
   },
 
   hideDeath() {
     clearInterval(deathTimer);
     death.classList.remove('is-open', 'is-ready');
     dead = false;
-    refreshChoosers();
+    refreshChooser();
   },
 
   toast(text) {
     for (const old of [...toasts.children]) {
       if (old.textContent === text) old.remove();
     }
-    const room = choosers.evolve.key || choosers.cards.key ? 0 : 2;
+    const room = chooser.key ? 0 : 2;
     while (toasts.children.length > room) toasts.firstChild.remove();
     selfRemoving(el('div', 'toast', text), toasts);
   },

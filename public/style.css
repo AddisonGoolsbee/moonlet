@@ -606,10 +606,6 @@ body:has(.death.is-open) .aim {
   background: linear-gradient(#ff8fa4 0 40%, var(--berry) 40%);
 }
 
-.is-evolving .feed {
-  visibility: hidden;
-}
-
 .reign__lead {
   position: relative;
   display: flex;
@@ -791,10 +787,6 @@ body:has(.death.is-open) .aim {
   flex-wrap: wrap-reverse;
   gap: 6px 5px;
   max-width: calc(50vw - 1.5 * var(--pick-w) - var(--pick-gap) - var(--edge) - 16px);
-}
-
-.is-evolving .build {
-  display: none;
 }
 
 .perk {
@@ -1645,152 +1637,9 @@ body:not(.is-playing) .pointer {
   animation: toast 2.5s both;
 }
 
-.evolve {
-  display: none;
-  flex-direction: column;
-  align-items: center;
-  margin-bottom: 26px;
-}
-
-.is-evolving .toasts {
-  position: absolute;
-  left: 50%;
-  top: -3px;
-  z-index: 3;
-  translate: -50% 0;
-}
-
-.is-playing .evolve.is-open {
-  display: flex;
-}
-
-.is-locked .class,
 .is-locked .pick {
   pointer-events: none;
   filter: grayscale(1) opacity(.72);
-}
-
-.is-locked .choose {
-  opacity: .6;
-}
-
-.evolve__title {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  margin: 0 0 2px;
-  color: var(--gold);
-  font: 700 clamp(28px, 4.6vh, 44px)/1 var(--display);
-  letter-spacing: .04em;
-  text-transform: uppercase;
-  -webkit-text-stroke: .13em var(--ink);
-  paint-order: stroke fill;
-}
-
-.evolve__title span {
-  display: inline-block;
-  text-shadow: .04em .06em 0 var(--ink);
-  animation: letter-in .6s var(--spring) both, letter-bob 2.4s ease-in-out infinite;
-}
-
-.evolve__title span:nth-of-type(1) { rotate: -6deg; animation-delay: 0s, 0s; }
-.evolve__title span:nth-of-type(2) { rotate: 4deg; animation-delay: .05s, -.4s; }
-.evolve__title span:nth-of-type(3) { rotate: -3deg; animation-delay: .1s, -.8s; }
-.evolve__title span:nth-of-type(4) { rotate: 5deg; animation-delay: .15s, -1.2s; }
-.evolve__title span:nth-of-type(5) { rotate: -4deg; animation-delay: .2s, -1.6s; }
-.evolve__title span:nth-of-type(6) { rotate: 5deg; animation-delay: .25s, -2s; }
-
-.evolve__title .star {
-  margin: 0 .3em;
-  font-size: .62em;
-  animation: twirl 1.6s ease-in-out infinite;
-}
-
-.evolve__title .star:last-child {
-  animation-delay: -.8s;
-}
-
-.classes {
-  display: flex;
-  align-items: stretch;
-  gap: 10px;
-  padding-top: 22px;
-}
-
-.class {
-  --tone: var(--berry);
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  width: min(250px, calc((100vw - 2 * var(--edge) - 24px - (var(--n) - 1) * 10px) / var(--n)));
-  padding: 32px 10px 8px;
-  background: var(--paper);
-  border: 3px solid var(--ink);
-  border-radius: 18px;
-  box-shadow: 0 0 0 3px var(--tone), 0 0 0 6px var(--ink), 3px 5px 0 6px var(--ink);
-  color: var(--ink);
-  font: inherit;
-  text-align: center;
-  cursor: pointer;
-  pointer-events: auto;
-  animation: pick-in .4s var(--spring) both, bob 2.2s ease-in-out infinite;
-  animation-delay: calc(var(--i) * 40ms), calc(var(--i) * -440ms);
-  transition: scale .12s, filter .2s;
-}
-
-.class:nth-child(2) { --tone: var(--gold); }
-.class:nth-child(3) { --tone: var(--go); }
-.class:nth-child(4) { --tone: var(--crystal); }
-.class:nth-child(5) { --tone: var(--ember); }
-.class:nth-child(6) { --tone: #ff9ecb; }
-
-.class::before {
-  content: '';
-  position: absolute;
-  inset: 0 0 auto;
-  height: 24px;
-  background: var(--tone) radial-gradient(rgba(26, 33, 56, .14) 1.2px, transparent 1.6px) 0 0 / 8px 8px;
-  border-bottom: 3px solid var(--ink);
-  border-radius: 14px 14px 0 0;
-}
-
-.class:hover {
-  scale: 1.05;
-}
-
-.class:active {
-  scale: .97;
-}
-
-.class:focus-visible {
-  outline: 3px solid var(--gold);
-  outline-offset: 8px;
-}
-
-.class .class__key {
-  top: -22px;
-  left: 50%;
-  min-width: 48px;
-  height: 44px;
-  margin-left: -24px;
-  background: var(--white);
-  border-radius: 13px;
-  box-shadow: 0 5px 0 var(--ink);
-  font-size: 25px;
-}
-
-.class__name {
-  font: 700 20px/1.1 var(--display);
-}
-
-.class__desc {
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 1.22;
-  opacity: .85;
 }
 
 .offer {
@@ -1802,35 +1651,6 @@ body:not(.is-playing) .pointer {
 
 .is-playing .offer.is-open {
   display: flex;
-}
-
-.choose {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  margin: 0 0 -5px;
-  padding: 3px 12px 6px 15px;
-  background: var(--ink);
-  border-radius: 999px;
-  color: var(--paper);
-  font-size: 13px;
-  rotate: -1.5deg;
-  animation: sub-in .4s var(--spring) both;
-}
-
-.choose kbd {
-  display: inline-grid;
-  place-items: center;
-  min-width: 20px;
-  height: 19px;
-  padding: 0 4px 1px;
-  background: var(--gold);
-  border-radius: 6px;
-  box-shadow: 0 2px 0 #b98a00;
-  color: var(--ink);
-  font: 700 12px/1 var(--display);
 }
 
 .picks {
@@ -1884,7 +1704,6 @@ body:not(.is-playing) .pointer {
 }
 
 .pick__key,
-.class__key,
 .keys kbd {
   display: inline-grid;
   place-items: center;
@@ -1898,9 +1717,10 @@ body:not(.is-playing) .pointer {
   font: 700 12.5px/1 var(--display);
 }
 
-.pick__key,
-.class__key {
+.pick__key {
   position: absolute;
+  top: -17px;
+  left: -13px;
   z-index: 1;
   min-width: 36px;
   height: 34px;
@@ -1909,11 +1729,6 @@ body:not(.is-playing) .pointer {
   border-radius: 11px;
   box-shadow: 0 4px 0 var(--ink);
   font-size: 19px;
-}
-
-.pick__key {
-  top: -17px;
-  left: -13px;
   rotate: -8deg;
 }
 
@@ -2025,6 +1840,20 @@ body:not(.is-playing) .pointer {
 .pick.r2 .pick__rarity {
   background: var(--berry);
   color: var(--white);
+}
+
+.pick.is-class {
+  background: #e2fbff;
+  box-shadow: 0 0 0 3px var(--crystal), 0 0 0 6px var(--ink), 3px 5px 0 6px var(--ink);
+}
+
+.pick.is-class .pick__rarity {
+  background: var(--ink);
+  color: var(--crystal);
+}
+
+.pick.is-class .pick__name {
+  font-size: 23px;
 }
 
 .pick__star {
@@ -2156,7 +1985,7 @@ body:not(.is-playing) .pointer {
   display: flex;
 }
 
-.dock:has(.evolve.is-open, .offer.is-open) .prompt {
+.dock:has(.offer.is-open) .prompt {
   position: fixed;
   right: calc(var(--edge) + 3px);
   bottom: calc(var(--edge) - 2px);
@@ -3158,9 +2987,6 @@ body:not(.is-playing) .pointer {
   .regen__plus,
   .is-playing .coach.is-open,
   .coach .mouse--left::before,
-  .class,
-  .evolve__title span,
-  .evolve__title .star,
   .event.is-ending b,
   .b-swarm .banner__word span,
   .b-gravity .banner__word span,

@@ -481,7 +481,6 @@ function onMessage(conn, text) {
     case 'fire': return onFire(pl, msg.d, msg.e, msg.c, now, msg.h, msg.n);
     case 'respawn': return onRespawn(pl, now);
     case 'pick': return onPick(pl, msg.i);
-    case 'evolve': return onEvolve(pl, msg.c);
     case 'act': return act(pl, now, msg.p);
     case 'warp': return warp(pl, now);
     case 'ascend': return ascend(pl, now);
@@ -746,11 +745,10 @@ function onRespawn(pl, now) {
 }
 
 function onPick(pl, i) {
-  if (pl.offer && Number.isInteger(i) && i >= 0 && i < pl.offer.length) takeCard(pl, i);
-}
-
-function onEvolve(pl, c) {
-  if (typeof c === 'string' && pl.evo && pl.evo.includes(c)) evolve(pl, c);
+  const open = pl.evo || pl.offer;
+  if (!open || !Number.isInteger(i) || i < 0 || i >= open.length) return;
+  if (pl.evo) evolve(pl, pl.evo[i]);
+  else takeCard(pl, i);
 }
 
 const shotView = (s) => [s.id, s.owner, ...s.p0, ...s.d, s.sp, s.rg, s.r, s.t0, s.kind, s.flags, s.lift, s.h0, r2(s.damage)];
@@ -799,7 +797,7 @@ function sendMe(pl, now) {
   pl.hpDirty = false;
   pl.meAt = now;
   const { level, xp, maxHp, cards, stats, offer, cls, evo } = pl;
-  send(pl.conn, { t: 'me', level, xp, need: xpNeed(level), score: scoreOf(pl), hp: Math.ceil(pl.hp), maxHp, cards, stats, offer, picks: pl.pending.length + (offer ? 1 : 0), cls, evo, ascend: canAscend(pl), stand: pl.stats.lastStand > 0 ? (pl.standSpent ? 0 : 1) : undefined });
+  send(pl.conn, { t: 'me', level, xp, need: xpNeed(level), score: scoreOf(pl), hp: Math.ceil(pl.hp), maxHp, cards, stats, offer, picks: pl.pending.length + (offer ? 1 : 0) + (evo ? 1 : 0), cls, evo, ascend: canAscend(pl), stand: pl.stats.lastStand > 0 ? (pl.standSpent ? 0 : 1) : undefined });
 }
 
 function flushMe(now) {
