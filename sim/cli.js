@@ -4,9 +4,10 @@ import { forward, N_IN, N_LOGITS, N_HEADS, makeNet, setWeights, HEAD_OFFSET, acc
 import { option, ARGV, SEED, CLI } from '../server/config.js';
 import { clock, bump, tally, arena, players } from '../server/state.js';
 import {
-  simulate, refreshStats, openOffer, takeCard, setProgress, HOUSE_BRAIN, BOT_SKILL, addBot, tangent, RAISABLE, scatter, onLand, dist, spawnCritter, pickOne, spawnPoints, resetArena, r2,
-  populateCritters, heightAt, nodes, lm, BOT_THINK_S, botSense, botClose, sense, shuffled, book, REWARD, scoreOf,
+  simulate, refreshStats, openOffer, takeCard, setProgress, tangent, RAISABLE, scatter, onLand, dist, spawnCritter, pickOne, spawnPoints, resetArena, r2,
+  populateCritters, heightAt, nodes, lm, shuffled, REWARD, scoreOf,
 } from '../server.js';
+import { HOUSE_BRAIN, BOT_SKILL, addBot, BOT_THINK_S, botSense, botClose, sense, book } from '../server/bots.js';
 
 const DUEL_SPREAD = [20, 30];
 const DUEL_LIMIT_S = 90;

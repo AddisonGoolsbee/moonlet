@@ -10,9 +10,10 @@ import { roomApi, enterRoom } from '../rooms.js';
 import { SETTINGS, ROOM, SEED } from './config.js';
 import { conns, clock, players, shots, critters, zones, falling, state, reign } from './state.js';
 import {
-  removePlayer, rebalanceBots, onMove, onFire, onRespawn, onPick, act, warp, ascend, onGeyser, onDev, unit, r4, humanCount, addPlayer, r2, boss, ship, scoreOf, r3, sizeFor, nodes, geyserRest,
+  removePlayer, onMove, onFire, onRespawn, onPick, act, warp, ascend, onGeyser, onDev, unit, r4, humanCount, addPlayer, r2, boss, ship, scoreOf, r3, sizeFor, nodes, geyserRest,
   timed, canAscend, isProtected, isDiving, regenerating, shielded, sea, moonFreeAt, startWorld,
 } from '../server.js';
+import { rebalanceBots } from './bots.js';
 
 const ROOT = path.join(import.meta.dirname, '..');
 const HOST = process.env.HOST || '127.0.0.1';
