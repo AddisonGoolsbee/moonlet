@@ -14,4 +14,4 @@ export const players = new Map();
 export const shots = new Map();
 export const critters = new Map();
 export const zones = new Map();
-export const state = { rosterDirty: false };
+export const state = { rosterDirty: false, critterReach: 0, crittersMoved: true };

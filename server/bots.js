@@ -11,11 +11,12 @@ import {
   pickOne, world, lm, dist, waterSpots, waterDepths, nodes, NODE_RATE, NODE_AT, tangent, cross, dot, BOT_BODY, unit, GRID_REACH, buildNodeGrid, COVER_STEP, cellOf, advance, heightAt, rotate,
 } from './planet.js';
 import {
-  addPlayer, newWalker, scoreOf, devBots, removePlayer, REWARD, untouchable, swimming, hotHands, runSpeed, firingPace, timedIs, timed, slams, sea,
-  reachOf, shielded, isProtected, slowed, inSprings, isGiant, goldenId, ship, eclipsed, events, boss, shipPace, walk, pushOutOfNodes,
+  addPlayer, scoreOf, devBots, removePlayer, REWARD, untouchable, swimming, hotHands, runSpeed, firingPace, timedIs, timed, slams, sea,
+  reachOf, shielded, isProtected, slowed, inSprings, isGiant, goldenId, ship, eclipsed, events, boss, shipPace,
   SHOT_LEAD, sizeFor, act, zipStep, fire, fly, holePull, fall, canAscend, ascend, evolve, takeCard,
 } from '../server.js';
 import { uniqueName } from './net.js';
+import { newWalker, walk, pushOutOfNodes } from './critters.js';
 
 const BRAIN_DIR = option('brains') || process.env.BOT_BRAINS || path.join(import.meta.dirname, '..', 'brains');
 const MAX_BOTS = 9;
