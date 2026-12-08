@@ -1,0 +1,26 @@
+#!/bin/bash
+# Prints the first of the 10 ports this worktree owns, assigning a block on first use and keeping it in .port.
+set -euo pipefail
+FIRST=8800 LAST=9790 BLOCK=10
+top=$(git rev-parse --show-toplevel)
+if [ -s "$top/.port" ]; then
+  cat "$top/.port"
+  exit
+fi
+lock="$(cd "$(git rev-parse --git-common-dir)" && pwd)/port.lock"
+for ((tries = 0; ; tries++)); do
+  mkdir "$lock" 2>/dev/null && break
+  [ "$tries" -lt 100 ] || { echo "port: $lock is held, remove it if no tools/port is running" >&2; exit 1; }
+  sleep 0.1
+done
+trap 'rmdir "$lock"' EXIT
+taken=$(git worktree list --porcelain | sed -n 's/^worktree //p' | while read -r tree; do cat "$tree/.port" 2>/dev/null || true; done)
+for ((port = FIRST; port <= LAST; port += BLOCK)); do
+  grep -qx "$port" <<<"$taken" && continue
+  lsof -nP -iTCP:"$port-$((port + BLOCK - 1))" -sTCP:LISTEN >/dev/null && continue
+  echo "$port" > "$top/.port"
+  echo "$port"
+  exit
+done
+echo "port: no free block between $FIRST and $LAST" >&2
+exit 1

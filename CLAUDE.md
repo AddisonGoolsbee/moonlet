@@ -4,7 +4,7 @@
 
 Several Claude sessions work on this repo at once, all landing on `main`. Never edit files or commit in the main checkout (`~/Documents/coding/moonlet`). It stays on a clean `main`, and is only used to land finished work.
 
-1. Start every change in its own worktree: `git worktree add -b <branch> .worktrees/<branch> main`, then `ln -s ../../node_modules .worktrees/<branch>/node_modules`. Subagents get `isolation: "worktree"`.
+1. Start every change in its own worktree: `git worktree add -b <branch> .worktrees/<branch> main`, then `ln -s ../../node_modules .worktrees/<branch>/node_modules`. Subagents get `isolation: "worktree"`. Run `tools/port` in the new worktree before starting any server (see Ports).
 2. Commit on the branch. When it is done and verified, `git rebase main` in the worktree and verify again.
 3. Land from the main checkout with `git merge --ff-only <branch>`, then `git push origin main`. If the fast-forward fails because `main` moved, rebase and retry. Never force push.
 4. Remove the worktree and branch after landing (`git worktree remove .worktrees/<branch>`, `git branch -d <branch>`).
@@ -13,13 +13,22 @@ A subagent in an isolated worktree cannot run git in the main checkout, so the s
 
 Before moving code between files (splitting `server.js`, `public/main.js` or `public/models.js` into modules), check with other busy moonlet sessions (`ListAgents`), because git cannot carry their in-flight hunks across a move.
 
+## Ports
+
+Every worktree owns a block of 10 ports that no other worktree has. `tools/port` prints the first one. It assigns the block the first time it runs in a worktree, keeps it in the untracked `.port` file at the worktree root, and prints the same number from then on, so the port is stable for the life of the worktree and frees itself when the worktree is removed.
+
+- Start every server from a worktree on its own block: `npm run dev` already uses `tools/port`, and a plain server is `PORT=$(tools/port) node server.js`.
+- Tests and tools that start several servers take the rest of the block: `node tools/test-rooms.js --port $(($(tools/port) + 1))`.
+- Never pick a port by hand and never use another worktree's block. A subagent runs `tools/port` in its own worktree and uses that.
+- 8787 is the default and production port and 8790 is the `main` server below. Neither is ever in a block.
+
 ## Local server
 
-`.localhost/serve.sh` serves `main` on http://localhost:8790 and restarts when `main` moves, so Addison only sees work once it lands on `main`. Use your own port for test servers. `npm run dev` (`MOONLET_DEV=1`) rebuilds the client on every change instead of bundling once at startup.
+`.localhost/serve.sh` serves `main` on http://localhost:8790 and restarts when `main` moves, so Addison only sees work once it lands on `main`. `npm run dev` (`MOONLET_DEV=1`) rebuilds the client on every change instead of bundling once at startup.
 
 ## Testing
 
-`node tools/test-rooms.js` runs the end to end test of private games (HTTP API, WebSocket rooms, limits, idle shutdown, the start screen in headless Chrome) against servers it starts itself. Headless Chromium at full quality runs the game at a few frames a second, so time-based browser checks need `?lite`.
+`node tools/test-rooms.js --port $(($(tools/port) + 1))` runs the end to end test of private games (HTTP API, WebSocket rooms, limits, idle shutdown, the start screen in headless Chrome) against servers it starts itself. Headless Chromium at full quality runs the game at a few frames a second, so time-based browser checks need `?lite`.
 
 Judge world or model art from player height on several sides before landing it, not from one overhead capture.
 
