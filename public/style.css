@@ -2251,12 +2251,8 @@ body:not(.is-playing) .pointer {
   z-index: 3;
 }
 
-.xp__ring,
-.xp__spark {
-  position: absolute;
-}
-
 .xp__ring {
+  position: absolute;
   left: -24px;
   top: -24px;
   width: 48px;
@@ -2267,6 +2263,7 @@ body:not(.is-playing) .pointer {
 }
 
 .xp__spark {
+  position: absolute;
   left: -6px;
   top: -6px;
   width: 12px;
