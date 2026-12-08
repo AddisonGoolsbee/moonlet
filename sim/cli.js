@@ -1,10 +1,10 @@
 import fs from 'node:fs';
-import { TICK_MS, CRITTERS, ABILITY, CLASSES, LEVEL_CAP, EVOLVE_LEVELS, CLASS_KEYS, SWIM, PLACES, mulberry32, xpTotal, POPULATION } from '../shared/world.js';
+import { TICK_MS, CRITTERS, ABILITY, CLASSES, LEVEL_CAP, EVOLVE_LEVELS, CLASS_KEYS, SWIM, PLACES, mulberry32, POPULATION } from '../shared/world.js';
 import { forward, N_IN, N_LOGITS, N_HEADS, makeNet, setWeights, HEAD_OFFSET, accumulate } from '../brain.js';
 import { option, ARGV, SEED, CLI } from '../server/config.js';
 import {
   clock, simulate, refreshStats, openOffer, takeCard, setProgress, HOUSE_BRAIN, BOT_SKILL, addBot, tangent, RAISABLE, scatter, onLand, dist, spawnCritter, pickOne, spawnPoints, resetArena, r2,
-  populateCritters, bump, tally, heightAt, nodes, lm, arena, BOT_THINK_S, players, botSense, botClose, sense, shuffled, book, REWARD,
+  populateCritters, bump, tally, heightAt, nodes, lm, arena, BOT_THINK_S, players, botSense, botClose, sense, shuffled, book, REWARD, scoreOf,
 } from '../server.js';
 
 const DUEL_SPREAD = [20, 30];
@@ -174,11 +174,11 @@ function runFfa() {
       const row = (ended[bot.cls] ??= { bots: 0, level: 0, score: 0, to10: [], to20: [] });
       row.bots++;
       row.level += bot.level;
-      row.score += bot.score;
+      row.score += scoreOf(bot);
       if (bot.at10) row.to10.push((bot.at10 - start) / 60000);
       if (bot.at20) row.to20.push((bot.at20 - start) / 60000);
     }
-    bump(led, bots.reduce((best, bot) => (bot.score > best.score ? bot : best)).cls);
+    bump(led, bots.reduce((best, bot) => (scoreOf(bot) > scoreOf(best) ? bot : best)).cls);
   }
   const mean = (list) => (list.length ? (list.reduce((sum, x) => sum + x, 0) / list.length).toFixed(1) : '-');
   const head = ['class', 'chosen', 'ended', 'level', 'score', 'kos', 'deaths', 'xp/min', 'to 10', 'to 20', 'leader'];
@@ -315,7 +315,6 @@ function gymFfa() {
     const bot = addBot(clock.ms, gym.brains[role], randomSkill()), level = pickOne(GYM.headStarts);
     if (level === 1) continue;
     outfit(bot, gymClass(level, role === 'learn' && gymFocused()), level);
-    bot.score = xpTotal(level);
   }
   gym.endAt = clock.ms + GYM.ffaSeconds * 1000;
 }
@@ -425,8 +424,8 @@ function gymEval({ brains, kind, games, minutes, sides = [0, 1], sharps = [1, 1]
   const bots = chairs.map((seat) => (mixed ? addBot(clock.ms, brain(seat.brain, seat.sharp), seat) : addBot(clock.ms, brain(sides[seat], sharps[seat]), skills[seat])));
   bots.forEach((bot) => Object.assign(bot.bot, { kos: 0, deaths: 0 }));
   for (const start = clock.ms; clock.ms - start < minutes * 60000;) step();
-  const top = bots.reduce((best, bot) => (bot.score > best.score ? bot : best));
-  const tally = (bot) => ({ n: 1, score: bot.score, level: bot.level, kos: bot.bot.kos, deaths: bot.bot.deaths, top: bot === top ? 1 : 0 });
+  const top = bots.reduce((best, bot) => (scoreOf(bot) > scoreOf(best) ? bot : best));
+  const tally = (bot) => ({ n: 1, score: scoreOf(bot), level: bot.level, kos: bot.bot.kos, deaths: bot.bot.deaths, top: bot === top ? 1 : 0 });
   if (mixed) return { kind, rows: bots.map((bot, i) => ({ name: chairs[i].name, ...tally(bot) })) };
   const total = (seat, key) => bots.reduce((sum, bot, i) => sum + (chairs[i] === seat ? tally(bot)[key] : 0), 0) / (FFA_BOTS / 2);
   return { kind, top: chairs[bots.indexOf(top)], sides: [0, 1].map((seat) => ({ score: total(seat, 'score'), level: total(seat, 'level'), kos: total(seat, 'kos'), deaths: total(seat, 'deaths') })) };

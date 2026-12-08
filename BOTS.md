@@ -37,6 +37,8 @@ Measured on 2026-12-03 in 142 lobbies of 10 minutes seated with the default mix 
 
 The brains were trained before the balance round that replaced Ghost and Bulwark with Skywire and Stasis. Re-measured on that game on 2026-12-03 (44 lobbies of 10 minutes, 440 mirror duels per tier against the regular tier), the order holds: rookie wins 31% of duels against regular, veteran 78%, ace 91%, and lobby scores are 2,670, 6,023, 13,135 and 18,359. With equal handicaps the ace wins 88% of duels against the basic brain, and no class falls below 70%.
 
+The scores above are the separate tally the game kept until 2026-12-07: xp earned, halved on a knockout and multiplied for the crown holder. Score is now a player's total xp (the xp behind its level plus the xp into it), so a knockout that halves the level cuts it by much more than half. `--ffa`, `train.js eval` and `train.js tiers` print that, and the numbers above cannot be compared with new runs.
+
 - `basic` is the old script distilled into a network by imitation.
 - `veteran` is an early self-play snapshot.
 - `ace` is the self-play brain after 600 more iterations (259 million decisions) with the fight and fairness rewards.
@@ -74,3 +76,4 @@ node tools/train.js tiers --tiers weak:11:0.1:0.4:1:brains/basic.json,strong:3.5
 - Dash and stomp classes are the ace's weakest (Comet, Bruiser and Pogo won 59% to 64% against the script when the average was 81%), and it rarely uses abilities.
 - No brain has trained on Skywire's grapple or Stasis's bubble. They use both (the ability inputs and outputs are shared with the classes they replaced) but have not learned when it pays.
 - Card and evolution picks are random.
+- One input is the share of the lobby ranked above the bot. The brains learned it when score was a separate tally. Score is now total xp, so the input is still 0 to 1, but a knocked out bot falls further down the order than it did in training.

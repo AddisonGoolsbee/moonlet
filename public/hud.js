@@ -515,7 +515,7 @@ export const hud = {
     const resting = info.moonIn > 0 && info.into >= info.step;
     render(html`
       <div class="reign__row">
-        <span class="reign__lead"><i class="crown"></i><b class="reign__mult">x${info.multiplier}</b></span>
+        <span class="reign__lead"><i class="crown"></i></span>
         <b class="reign__name">${info.mine ? 'Your reign' : info.name}</b>
         <span class="reign__stars">${[0, 1, 2, 3].map((i) => html`<i class=${classMap({ star: true, 'is-on': i < info.stage })}></i>`)}</span>
       </div>

@@ -620,10 +620,6 @@ body:has(.death.is-open) .aim {
   font-size: 16px;
 }
 
-.reign__mult {
-  display: none;
-}
-
 .reign__name {
   flex: 1;
   min-width: 0;
@@ -655,28 +651,6 @@ body:has(.death.is-open) .aim {
   background-color: #ffe9a0;
   box-shadow: 0 0 0 3px var(--gold), 0 0 0 6px var(--ink), 3px 4px 0 6px var(--ink);
   animation: reign-pulse .9s steps(2, jump-none) infinite;
-}
-
-.reign.is-mine .reign__mult {
-  display: block;
-  margin: -6px 5px -6px 0;
-  padding: 1px 8px 3px;
-  background: var(--berry);
-  border: 3px solid var(--ink);
-  border-radius: 11px;
-  box-shadow: 2px 3px 0 var(--ink);
-  color: var(--white);
-  font: 700 19px/1.15 var(--display);
-  rotate: -5deg;
-  animation: beat .9s ease-in-out infinite;
-}
-
-.reign.is-mine .crown {
-  position: absolute;
-  left: -9px;
-  top: -15px;
-  z-index: 1;
-  rotate: -18deg;
 }
 
 .reign.is-mine .reign__stars .star.is-on::before {
@@ -3178,7 +3152,6 @@ body:not(.is-playing) .pointer {
   .prompt kbd,
   .coach kbd,
   .reign.is-mine,
-  .reign.is-mine .reign__mult,
   .charge.is-full,
   .b-ascend::before,
   .b-erupt .banner__text,

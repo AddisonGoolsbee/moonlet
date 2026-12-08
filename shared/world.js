@@ -12,9 +12,8 @@ export const POPULATION = 10;
 export const PROTECT_MS = 3000;
 export const SHOT_CANCEL = { ratio: 1.5, survive: 0.25 };
 export const REIGN = {
-  steps: [2500, 5000, 10000, 20000],
+  steps: [4000, 6000, 9000, 13000],
   stages: 4,
-  multiplier: [1, 1.5, 2, 2.5, 3],
   hunters: { every: 18, blobs: [0, 4, 5, 6, 8], poppers: [0, 2, 3, 4, 5], spitters: [0, 2, 3, 4, 5], chargers: [0, 0, 1, 2, 3], golems: [0, 0, 0, 1, 2], near: 22 },
   barrage: { every: 4, rocks: [0, 0, 1, 2, 3], spread: 7, escape: 1.5 },
   pods: { every: 30, count: [0, 0, 0, 1, 2], gap: [14, 20], life: 40 },
@@ -25,7 +24,6 @@ export const ASCEND = {
   rocks: { rate: 1.2, speed: 22, range: 48, radius: 0.9, damage: 220 },
   storm: { every: 6, near: 7 },
 };
-export const DEATH_SCORE_KEEP = 0.5;
 export const SPAWN_CLEARANCE = 18;
 export const RESPAWN_MS = 3500;
 export const DEATH_LEVEL_KEEP = 0.5;

@@ -5,7 +5,7 @@ import zlib from 'node:zlib';
 import { WebSocketServer } from 'ws';
 import {
   R, TICK_MS, JUMP_DODGE, PLAYER_RADIUS, LEVEL_CAP, EVOLVE_LEVELS, POPULATION, PROTECT_MS, RESPAWN_MS,
-  DEATH_LEVEL_KEEP, RARITY_WEIGHTS, REIGN, ASCEND, DEATH_SCORE_KEEP, STOMP_RADIUS, STOMP_FALLOFF, STOMP_HOP, SWIM, SPAWN_CLEARANCE, LUCKY, maxHpAt, xpNeed, bounty, sizeOf, paceOf, sunDirection, isNight, NODE_TYPES,
+  DEATH_LEVEL_KEEP, RARITY_WEIGHTS, REIGN, ASCEND, STOMP_RADIUS, STOMP_FALLOFF, STOMP_HOP, SWIM, SPAWN_CLEARANCE, LUCKY, maxHpAt, xpNeed, xpTotal, bounty, sizeOf, paceOf, sunDirection, isNight, NODE_TYPES,
   CRITTERS, CRITTER_KEYS, ENRAGE, DARK_XP, ABILITY, PLACES, EVENTS, SHOT_KIND, CLASSES, CLASS_KEYS, evolutionsOf,
   classForLevel, CARDS, deriveStats, MEND, shotRange, shotPosition, spreadOf, MAX_ELEVATION, PLAYER_HEIGHT, JUMP_GRAVITY, GRAVITY, JUMP_COOLDOWN, AIR_DODGE, makeWorld,
   FIRE_CEILING, NODE_PAD, WARP, arc, arcY, arcV, arcLeft, diveY, noSlows, slowPace, critterBase, diveScale,
@@ -22,7 +22,7 @@ const HOST = process.env.HOST || '127.0.0.1';
 const PORT = Number(process.env.PORT || 8787);
 export const clock = { ms: 1e6, now: CLI ? () => clock.ms : () => Date.now() };
 export const arena = { world: true, wild: false };
-const reign = { id: 0, base: 0, stage: 0, huntIn: 0, barrageIn: 0, podIn: 0, pods: [], woke: false };
+const reign = { id: 0, into: 0, stage: 0, huntIn: 0, barrageIn: 0, podIn: 0, pods: [], woke: false };
 const falling = [];
 export const tally = { chosen: {}, kills: {}, deaths: {}, xp: {}, minutes: {}, causes: {}, harm: {} };
 export const bump = (table, key, n = 1) => {
@@ -762,8 +762,8 @@ const rockView = ({ id, p, at, kind }) => ({ id, p: p.map(r4), at, big: kind ===
 
 function roster() {
   return [...players.values()].map((pl) => {
-    const { id, name, hue, level, score, maxHp, cls, stars } = pl;
-    return { id, name, hue, level, score, maxHp, cls, size: r3(sizeFor(pl)), stars, dead: pl.dead ? 1 : undefined };
+    const { id, name, hue, level, maxHp, cls, stars } = pl;
+    return { id, name, hue, level, score: scoreOf(pl), maxHp, cls, size: r3(sizeFor(pl)), stars, dead: pl.dead ? 1 : undefined };
   });
 }
 
@@ -798,8 +798,8 @@ function sendMe(pl, now) {
   pl.meDirty = false;
   pl.hpDirty = false;
   pl.meAt = now;
-  const { level, xp, score, maxHp, cards, stats, offer, cls, evo } = pl;
-  send(pl.conn, { t: 'me', level, xp, need: xpNeed(level), score, hp: Math.ceil(pl.hp), maxHp, cards, stats, offer, picks: pl.pending.length + (offer ? 1 : 0), cls, evo, ascend: canAscend(pl), stand: pl.stats.lastStand > 0 ? (pl.standSpent ? 0 : 1) : undefined });
+  const { level, xp, maxHp, cards, stats, offer, cls, evo } = pl;
+  send(pl.conn, { t: 'me', level, xp, need: xpNeed(level), score: scoreOf(pl), hp: Math.ceil(pl.hp), maxHp, cards, stats, offer, picks: pl.pending.length + (offer ? 1 : 0), cls, evo, ascend: canAscend(pl), stand: pl.stats.lastStand > 0 ? (pl.standSpent ? 0 : 1) : undefined });
 }
 
 function flushMe(now) {
@@ -820,7 +820,7 @@ const regrowAt = (node, now) => now + (rushing() ? RUSH_REGROW_MS : node.def.res
 const isDiving = (pl) => pl.under && !pl.dead;
 const isProtected = (pl, now) => !pl.dead && now < pl.protectedUntil;
 const shielded = (pl, now) => !pl.dead && now < pl.shieldUntil;
-const reignBoost = (pl) => (reign.id === pl.id ? REIGN.multiplier[reign.stage] : 1);
+export const scoreOf = (pl) => xpTotal(pl.level) + pl.xp;
 const untouchable = (pl, now) => pl.piloting || isDiving(pl, now) || isProtected(pl, now);
 const inSprings = (p) => dist(p, lm.springs) <= PLACES.springs.radius;
 const eclipsed = () => timed !== null && timed.k === 'eclipse';
@@ -908,7 +908,7 @@ function addPlayer(name, conn, now) {
   const stats = deriveStats('sprout', []);
   const pl = {
     id: nextPlayerId++, name, hue: Math.floor(Math.random() * 360), conn, bot: null,
-    cls: 'sprout', evo: null, level: 1, xp: 0, score: 0, radius: PLAYER_RADIUS, tall: PLAYER_HEIGHT, cards: [], stats,
+    cls: 'sprout', evo: null, level: 1, xp: 0, radius: PLAYER_RADIUS, tall: PLAYER_HEIGHT, cards: [], stats,
     maxHp: maxHpAt(stats, 1), hp: maxHpAt(stats, 1), offer: null, pending: [],
     p: null, f: null, y: 0, mv: 0, air: null, landAt: -Infinity, dead: false, protectedUntil: 0, respawnAt: 0, hits: [],
     fireAt: 0, firedAt: 0, heat: 0, volleys: 0, lastHurt: -Infinity, lastStomp: -Infinity, flow: 0, standSpent: false,
@@ -934,8 +934,11 @@ function humanCount() {
 }
 
 function leader() {
-  let best = null;
-  for (const pl of players.values()) if (!pl.dead && pl.score > 0 && (!best || pl.score > best.score)) best = pl;
+  let best = null, most = 0;
+  for (const pl of players.values()) {
+    const score = scoreOf(pl);
+    if (!pl.dead && score > most) [best, most] = [pl, score];
+  }
   return best;
 }
 
@@ -1000,12 +1003,11 @@ function gainXp(pl, base, kind, name) {
   const n = Math.round(kind === 'kill' || kind === 'assist' ? base : base * XP_SCALE * pl.stats.xpGain * (dark(pl.p) ? DARK_XP : 1));
   if (n <= 0) return;
   if (pl.bot) pl.bot.rew += REWARD.xp * Math.min(REWARD.xpCap, n / xpNeed(pl.level));
-  pl.score += Math.round(n * reignBoost(pl));
+  if (pl.id === reign.id && reign.stage < REIGN.stages) reign.into = Math.min(REIGN.steps[reign.stage], reign.into + n);
   bump(tally.xp, pl.cls, n);
   if (pl.conn) send(pl.conn, { t: 'xp', n, k: kind, name });
   pl.meDirty = true;
   rosterDirty = true;
-  if (pl.level >= LEVEL_CAP) return;
   const was = pl.level;
   pl.xp += n;
   while (pl.level < LEVEL_CAP && pl.xp >= xpNeed(pl.level)) {
@@ -1013,7 +1015,6 @@ function gainXp(pl, base, kind, name) {
     pl.level++;
     pl.pending.push(false);
   }
-  if (pl.level >= LEVEL_CAP) pl.xp = 0;
   if (was < EVOLVE_LEVELS[0] && pl.level >= EVOLVE_LEVELS[0] && !pl.at10) pl.at10 = clock.now();
   if (was < EVOLVE_LEVELS[1] && pl.level >= EVOLVE_LEVELS[1] && !pl.at20) pl.at20 = clock.now();
   if (pl.level === was) return;
@@ -1126,7 +1127,7 @@ function kill(victim, source, now) {
   if (players.has(source.id)) bump(tally.kills, players.get(source.id).cls);
   if (players.has(source.id) && source.id !== victim.id) players.get(source.id).kos++;
   const marked = timed !== null && timed.k === 'bounty' && timed.target === victim.id;
-  const pot = bounty(victim.score, (reign.id === victim.id ? 1.5 : 1) * (marked ? EVENTS.bounty.multiplier : 1));
+  const pot = bounty(scoreOf(victim), (reign.id === victim.id ? 1.5 : 1) * (marked ? EVENTS.bounty.multiplier : 1));
   const shares = new Map();
   let total = 0;
   for (const { by, n, at } of victim.hits) {
@@ -1140,7 +1141,6 @@ function kill(victim, source, now) {
   }
   if (marked) Object.assign(timed, { target: 0, left: 0 });
   if (hotHands(victim)) Object.assign(timed, { target: 0, left: 0 });
-  victim.score = Math.floor(victim.score * DEATH_SCORE_KEEP);
   if (victim.id === reign.id) endReign();
   if (isGiant(victim)) fellGiant(victim, source);
   victim.respawnAt = now + RESPAWN_MS;
@@ -2603,7 +2603,7 @@ function endReign() {
   const old = players.get(reign.id);
   for (const critter of critters.values()) if (critter.hunt) removeCritter(critter, 0);
   if (boss) boss.hunt = 0;
-  Object.assign(reign, { id: 0, base: 0, stage: 0, pods: [], woke: false });
+  Object.assign(reign, { id: 0, into: 0, stage: 0, pods: [], woke: false });
   if (old) setProgress(old);
   rosterDirty = true;
   broadcast({ t: 'reign', id: 0 });
@@ -2643,27 +2643,20 @@ function landPods(now) {
   }
 }
 
-const reignFloor = (stage) => REIGN.steps.slice(0, stage).reduce((sum, step) => sum + step, 0);
-
-function reignStage(gained) {
-  let stage = 0;
-  while (stage < REIGN.stages && gained >= reignFloor(stage + 1)) stage++;
-  return stage;
-}
-
 function tickReign(now, dt) {
   const top = leader();
   if ((top ? top.id : 0) !== reign.id) {
     if (reign.id) endReign();
-    if (top) Object.assign(reign, { id: top.id, base: top.score, huntIn: REIGN.hunters.every, barrageIn: REIGN.barrage.every, podIn: REIGN.pods.every });
+    if (top) Object.assign(reign, { id: top.id, huntIn: REIGN.hunters.every, barrageIn: REIGN.barrage.every, podIn: REIGN.pods.every });
   }
   if (moonFreeAt && now >= moonFreeAt) {
     moonFreeAt = 0;
     if (top) top.meDirty = true;
   }
   if (!top) return;
-  const stage = Math.min(moonFreeAt ? REIGN.stages - 1 : REIGN.stages, reignStage(top.score - reign.base));
+  const stage = Math.min(moonFreeAt ? REIGN.stages - 1 : REIGN.stages, reign.stage + (reign.into >= REIGN.steps[reign.stage] ? 1 : 0));
   if (stage !== reign.stage) {
+    reign.into = stage > reign.stage ? 0 : REIGN.steps[stage];
     reign.stage = stage;
     setProgress(top);
     rosterDirty = true;
@@ -2883,7 +2876,7 @@ function descend(now, survived) {
   if (top) openOffer(top.pl);
   if (!pilot) return;
   Object.assign(pilot, {
-    piloting: false, level: 1, xp: 0, score: 0, cls: 'sprout', cards: [], offer: null, pending: [], evo: null,
+    piloting: false, level: 1, xp: 0, cls: 'sprout', cards: [], offer: null, pending: [], evo: null,
     stars: Math.min(ASCEND.maxStars, pilot.stars + (survived ? ASCEND.surviveStars : 1)),
   });
   refreshStats(pilot);
@@ -3105,7 +3098,7 @@ export function addBot(now, brain = HOUSE_BRAIN, skill = BOT_SKILL) {
 
 // Bots hold the first seats of BOT_MIX, so any lobby size keeps the tier shares. Within a tier the lowest scorer leaves first.
 function rebalanceBots() {
-  const bots = [...players.values()].filter((pl) => pl.bot).sort((a, b) => b.score - a.score);
+  const bots = [...players.values()].filter((pl) => pl.bot).sort((a, b) => scoreOf(b) - scoreOf(a));
   const seats = BOT_MIX.slice(0, SETTINGS ? SETTINGS.bots : Math.min(devBots, Math.max(0, POPULATION - (players.size - bots.length))));
   for (const bot of bots) {
     const at = seats.indexOf(bot.bot.tier);
@@ -3320,8 +3313,9 @@ export function botSense(bot, now) {
   const clamp = (v) => Math.max(-1, Math.min(1, v));
 
   let hurt = 0, ahead = 0;
+  const mine = scoreOf(bot);
   for (const hit of bot.hits) if (now - hit.at < BOT_HURT_MS) hurt += hit.n;
-  for (const pl of players.values()) if (pl.score > bot.score) ahead++;
+  for (const pl of players.values()) if (scoreOf(pl) > mine) ahead++;
   const able = stats.dash > 0 || stats.reflect > 0 || stats.turrets > 0 || stats.grapple > 0 || stats.stasis > 0;
   put(bot.hp / bot.maxHp);
   put(bot.level / LEVEL_CAP);
@@ -3771,9 +3765,8 @@ function upkeep() {
   const top = players.get(reign.id);
   if (top) {
     const step = REIGN.steps[Math.min(reign.stage, REIGN.stages - 1)];
-    const into = Math.min(step, top.score - reign.base - reignFloor(reign.stage));
     const moonIn = moonFreeAt ? Math.ceil((moonFreeAt - clock.now()) / 1000) : undefined;
-    broadcast({ t: 'reign', id: top.id, name: top.name, stage: reign.stage, into, step, moonIn });
+    broadcast({ t: 'reign', id: top.id, name: top.name, stage: reign.stage, into: reign.into, step, moonIn });
   }
 }
 
@@ -3879,7 +3872,7 @@ export function resetArena() {
   geyserRest.fill(0);
   sea = 0;
   falling.length = 0;
-  Object.assign(reign, { id: 0, base: 0, stage: 0, pods: [], woke: false });
+  Object.assign(reign, { id: 0, into: 0, stage: 0, pods: [], woke: false });
   Object.assign(events, { wait: EVENT_FIRST, order: [...EVENT_CYCLE], index: 0, active: null });
   for (const table of Object.values(tally)) for (const key of Object.keys(table)) delete table[key];
 }

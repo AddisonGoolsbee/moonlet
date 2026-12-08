@@ -2984,7 +2984,7 @@ const handlers = {
       hud.killFeed(fresh ? `${m.name} took the crown` : `${m.name}'s reign reached stage ${m.stage}`);
     }
     Object.assign(reign, { id: m.id, stage: m.stage, mine, resting: m.moonIn > 0 && m.into >= m.step });
-    hud.setReign({ name: m.name, stage: m.stage, into: m.into, step: m.step, moonIn: m.moonIn, multiplier: REIGN.multiplier[m.stage], mine });
+    hud.setReign({ name: m.name, stage: m.stage, into: m.into, step: m.step, moonIn: m.moonIn, mine });
   },
   geyser(m) {
     const g = places.geysers[m.i];
