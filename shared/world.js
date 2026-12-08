@@ -384,9 +384,11 @@ export function configureWorld({ size, water, resources, day }) {
 const WATER = {
   seas: { count: 10, radius: [12, 30], spacing: 0.8, warp: 0.4, freq: 1.6, shore: 10, depth: 9 },
   lakes: { count: 3, radius: [8, 13], warp: 0.35, freq: 4, shore: 6, depth: 6 },
-  lagoons: { count: 5, length: [18, 32], width: [3, 4.5], bar: [1.2, 2.4], shore: 5, depth: 4 },
-  rivers: { count: 6, step: 1.6, width: [2.2, 4.6], source: [26, 50], swing: 0.8, wave: 20, drift: 0.4, spacing: 9, steps: 160, shore: 5, depth: 4 },
+  lagoons: { count: 5, length: [18, 32], width: [3, 4.5], bar: [8, 11], shore: 5, depth: 4 },
+  rivers: { count: 6, step: 1.6, width: [2.2, 4.6], source: [26, 50], swing: 0.8, wave: 20, drift: 0.4, spacing: 16, steps: 160, shore: 5, depth: 4 },
 };
+// Land narrower than twice `reach` between two waters floods: a morphological opening of the land on a grid of `cell` units.
+const NARROW = { reach: 4, cell: 0.75, slack: 1, flood: 3, shore: 5, depth: 9 };
 
 function unitFrom(rng) {
   const y = rng() * 2 - 1, phi = rng() * Math.PI * 2, s = Math.sqrt(1 - y * y);
@@ -426,6 +428,78 @@ const SAMPLES = Array.from({ length: 1500 }, (_, i) => {
 });
 const coverage = (wet) => SAMPLES.filter((p) => wet(p)).length / SAMPLES.length;
 
+function cubePoint(face, i, j, cells) {
+  const u = (2 * i) / cells - 1, v = (2 * j) / cells - 1, s = face & 1 ? -1 : 1;
+  return normalize(face < 2 ? [s, u, v] : face < 4 ? [u, s, v] : [u, v, s]);
+}
+
+function cubeSampler(cells, corner) {
+  return (x, y, z) => {
+    const ax = Math.abs(x), ay = Math.abs(y), az = Math.abs(z);
+    let face = 0, u = 0, v = 0;
+    if (ax >= ay && ax >= az) {
+      face = x > 0 ? 0 : 1;
+      u = y / ax;
+      v = z / ax;
+    } else if (ay >= az) {
+      face = y > 0 ? 2 : 3;
+      u = x / ay;
+      v = z / ay;
+    } else {
+      face = z > 0 ? 4 : 5;
+      u = x / az;
+      v = y / az;
+    }
+    const fu = ((u + 1) * cells) / 2, fv = ((v + 1) * cells) / 2;
+    const i = Math.min(cells - 1, Math.floor(fu)), j = Math.min(cells - 1, Math.floor(fv)), s = fu - i, t = fv - j;
+    const lo = corner(face, i, j) + (corner(face, i + 1, j) - corner(face, i, j)) * s;
+    const hi = corner(face, i, j + 1) + (corner(face, i + 1, j + 1) - corner(face, i, j + 1)) * s;
+    return lo + (hi - lo) * t;
+  };
+}
+
+function narrowLand(gap) {
+  const { reach, cell, slack, flood } = NARROW;
+  const cells = Math.ceil((2 * R) / cell), side = cells + 1, count = 6 * side * side;
+  const pos = new Float32Array(count * 3), toWater = new Float32Array(count), toCore = new Float32Array(count), twins = new Map();
+  for (let face = 0, at = 0; face < 6; face++) for (let j = 0; j < side; j++) for (let i = 0; i < side; i++, at++) {
+    const p = cubePoint(face, i, j, cells);
+    pos.set(p, at * 3);
+    toWater[at] = gap(p[0], p[1], p[2]) < 0 ? 0 : Infinity;
+    if (i % cells === 0 || j % cells === 0) {
+      const k = p.map((c) => Math.round(c * 1e6)).join();
+      twins.set(k, [...(twins.get(k) ?? []), at]);
+    }
+  }
+  const seams = [...twins.values()].filter((t) => t.length > 1);
+  const step = (a, b) => Math.hypot(pos[a * 3] - pos[b * 3], pos[a * 3 + 1] - pos[b * 3 + 1], pos[a * 3 + 2] - pos[b * 3 + 2]) * R;
+  const spread = (d) => {
+    for (let pass = 0; pass < 4; pass++) {
+      const dir = pass & 1 ? -1 : 1, back = [[-dir, 0], [-dir, -dir], [0, -dir], [dir, -dir]];
+      for (let face = 0; face < 6; face++) for (let jj = 0; jj < side; jj++) for (let ii = 0; ii < side; ii++) {
+        const i = dir > 0 ? ii : cells - ii, j = dir > 0 ? jj : cells - jj, at = (face * side + j) * side + i;
+        for (const [di, dj] of back) {
+          const ni = i + di, nj = j + dj;
+          if (ni < 0 || nj < 0 || ni > cells || nj > cells) continue;
+          const nb = (face * side + nj) * side + ni, v = d[nb] + step(at, nb);
+          if (v < d[at]) d[at] = v;
+        }
+      }
+      for (const t of seams) {
+        const m = Math.min(...t.map((at) => d[at]));
+        for (const at of t) d[at] = m;
+      }
+    }
+  };
+  spread(toWater);
+  for (let at = 0; at < count; at++) toCore[at] = toWater[at] >= reach ? 0 : Infinity;
+  spread(toCore);
+  return cubeSampler(cells, (face, i, j) => {
+    const at = (face * side + j) * side + i;
+    return (toWater[at] >= reach ? -toWater[at] : Math.min(flood, toCore[at] - reach)) - slack;
+  });
+}
+
 function makeWater(seed, keepOut) {
   if (config.water === 0) return () => 1;
   let extras = 0.3 * config.water, built = null;
@@ -433,7 +507,11 @@ function makeWater(seed, keepOut) {
     built = buildWater(seed, keepOut, config.water - extras);
     extras = built.total - built.seas;
   }
-  return built.water;
+  const { gap } = built, narrow = narrowLand(gap);
+  return (x, y, z) => {
+    const f = narrow(x, y, z), g = Math.min(gap(x, y, z), f > 0 ? -f / NARROW.depth : -f / NARROW.shore);
+    return g < 0 ? -rise(-g) : rise(g);
+  };
 }
 
 function buildWater(seed, keepOut, seaShare) {
@@ -572,7 +650,7 @@ function buildWater(seed, keepOut, seaShare) {
     b.deep = reach(Math.min(...warps)) > b.depth ? Math.cos((reach(Math.min(...warps)) - b.depth) / R) : 2;
   }
 
-  const water = (x, y, z) => {
+  const gapAt = (x, y, z) => {
     let gap = Infinity;
     for (let i = 0; i < blobs.length; i++) {
       const b = blobs[i], dot = x * b.p[0] + y * b.p[1] + z * b.p[2];
@@ -586,9 +664,9 @@ function buildWater(seed, keepOut, seaShare) {
       const dx = px - g.ab[0] * t, dy = py - g.ab[1] * t, dz = pz - g.ab[2] * t;
       gap = Math.min(gap, scaled(Math.sqrt(dx * dx + dy * dy + dz * dz) * R - (g.w + g.dw * t), g));
     }
-    return gap < 0 ? -rise(-gap) : rise(gap);
+    return gap;
   };
-  return { water, seas: seaCover, total: coverage((p) => water(p[0], p[1], p[2]) < 0) };
+  return { gap: gapAt, seas: seaCover, total: coverage((p) => gapAt(p[0], p[1], p[2]) < 0) };
 }
 
 export function makeWorld(seed) {
@@ -679,35 +757,10 @@ export function makeWorld(seed) {
   const cells = Math.ceil((2 * R) / HEIGHT_CELL), side = cells + 1, cache = new Float32Array(6 * side * side).fill(NaN);
   const corner = (face, i, j) => {
     const at = (face * side + j) * side + i;
-    if (cache[at] !== cache[at]) {
-      const u = (2 * i) / cells - 1, v = (2 * j) / cells - 1, s = face & 1 ? -1 : 1;
-      const [x, y, z] = normalize(face < 2 ? [s, u, v] : face < 4 ? [u, s, v] : [u, v, s]);
-      cache[at] = exact(x, y, z);
-    }
+    if (cache[at] !== cache[at]) cache[at] = exact(...cubePoint(face, i, j, cells));
     return cache[at];
   };
-  const height = (x, y, z) => {
-    const ax = Math.abs(x), ay = Math.abs(y), az = Math.abs(z);
-    let face = 0, u = 0, v = 0;
-    if (ax >= ay && ax >= az) {
-      face = x > 0 ? 0 : 1;
-      u = y / ax;
-      v = z / ax;
-    } else if (ay >= az) {
-      face = y > 0 ? 2 : 3;
-      u = x / ay;
-      v = z / ay;
-    } else {
-      face = z > 0 ? 4 : 5;
-      u = x / az;
-      v = y / az;
-    }
-    const fu = ((u + 1) * cells) / 2, fv = ((v + 1) * cells) / 2;
-    const i = Math.min(cells - 1, Math.floor(fu)), j = Math.min(cells - 1, Math.floor(fv)), s = fu - i, t = fv - j;
-    const lo = corner(face, i, j) + (corner(face, i + 1, j) - corner(face, i, j)) * s;
-    const hi = corner(face, i, j + 1) + (corner(face, i + 1, j + 1) - corner(face, i, j + 1)) * s;
-    return lo + (hi - lo) * t;
-  };
+  const height = cubeSampler(cells, corner);
 
   const biome = (x, y, z, h) => {
     const p = [x, y, z];
