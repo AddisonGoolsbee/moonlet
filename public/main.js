@@ -3070,9 +3070,8 @@ const handlers = {
   ev(m) {
     const until = serverNow() + (m.dur || 0) * 1000;
     if (m.k === 'swarm') {
-      setTimed('swarm', m.name, until);
-      if (m.id === me.id) banner('A swarm is hunting you', 'Keep moving', 'swarm');
-      else banner(`A swarm is hunting ${m.name}`, 'Stay out of its way', 'swarm');
+      setTimed('swarm', '', until);
+      banner('Swarm', 'Critters are hunting everyone', 'swarm');
       play('swarmStart');
     } else if (m.k === 'gravity') {
       setTimed('gravity', '', until);
@@ -4207,7 +4206,7 @@ function updateHud(now) {
   hud.setSlowed(me.playing && !me.dead ? slowShare(me.slows, now) : 0, slowLeft(me.slows, now) / 1000);
   hud.setHealth(me.hp, me.maxHp);
   const names = {
-    swarm: (n) => `Swarm hunting ${n}`, gravity: () => 'Low gravity', eclipse: () => 'Eclipse', bounty: (n) => `Bounty on ${n}`, ship: (n) => `${n} is flying the ship`,
+    swarm: () => 'Swarm', gravity: () => 'Low gravity', eclipse: () => 'Eclipse', bounty: (n) => `Bounty on ${n}`, ship: (n) => `${n} is flying the ship`,
     hill: () => 'King of the hill', flood: () => 'Flood', rush: () => 'Gold rush', erupt: () => 'Eruption', ascend: (n) => `${n} is the Moon`,
     shuffle: () => 'Shuffle', fog: () => 'Fog', potato: (n) => `Hot potato: ${n}`, blackhole: () => 'Black hole', giant: (n) => `Giant: ${n}`,
   };

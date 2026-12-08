@@ -1,6 +1,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import zlib from 'node:zlib';
 import { WebSocketServer } from 'ws';
 import {
@@ -28,6 +29,7 @@ const option = (name) => (ARGV.includes(`--${name}`) ? ARGV[ARGV.indexOf(`--${na
 const CLI = ['duel', 'matrix', 'gap', 'ffa', 'arena', 'worker'].find((mode) => ARGV.includes(`--${mode}`));
 const SEED = Number(option('seed') || process.env.SEED || Math.floor(Math.random() * 1e6));
 if (CLI) Math.random = mulberry32(SEED);
+if (CLI) os.setPriority(os.constants.priority.PRIORITY_LOW);
 const TUNE_ROOTS = { classes: CLASSES, ability: ABILITY, critters: CRITTERS };
 for (const [key, value] of Object.entries(CLI ? JSON.parse(process.env.MOONLET_TUNE ?? '{}') : {})) {
   const path = key.split('.'), last = path.pop(), at = path.slice(1).reduce((o, k) => o?.[k], TUNE_ROOTS[path[0]]);
@@ -2544,22 +2546,24 @@ function runTimed(now, dt) {
   return false;
 }
 
-function swarmPack() {
-  const { count: [low, high], mix, golems } = EVENTS.swarm;
-  const big = Math.floor(Math.random() * (golems + 1)), small = low + Math.floor(Math.random() * (high - low + 1)) - big;
+function swarmPack(level) {
+  const { pack: [low, high], mix, golem } = EVENTS.swarm;
+  const big = level >= EVOLVE_LEVELS[0] && Math.random() < golem ? 1 : 0, small = Math.round(low + ((high - low) * (level - 1)) / (LEVEL_CAP - 1)) - big;
   const shares = mix.map(([type, share]) => [type, share * 2 * Math.random()]);
   const total = shares.reduce((sum, [, share]) => sum + share, 0);
   return [...shares.flatMap(([type, share]) => Array(Math.round((small * share) / total)).fill(type)), ...Array(big).fill('golem')];
 }
 
 function startSwarm() {
-  const target = leader() ?? randomHuman();
-  const clump = spawnPointNear(target.p, EVENTS.swarm.near);
-  for (const type of swarmPack()) {
-    const p = scatter(clump, SWARM_SPREAD);
-    spawnCritter(type, onLand(p) ? p : clump.slice(), { temp: true, frenzy: true, prey: target.id });
+  for (const pl of players.values()) {
+    if (pl.dead) continue;
+    const clump = spawnPointNear(pl.p, EVENTS.swarm.near);
+    for (const type of swarmPack(pl.level)) {
+      const p = scatter(clump, SWARM_SPREAD);
+      spawnCritter(type, onLand(p) ? p : clump.slice(), { temp: true, frenzy: true, prey: pl.id });
+    }
   }
-  startTimed('swarm', target);
+  startTimed('swarm');
 }
 
 function endReign() {
