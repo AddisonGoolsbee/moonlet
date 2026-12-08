@@ -1152,7 +1152,7 @@ function kill(victim, source, now) {
     victim.bot.deaths++;
     botClose(victim, 1);
   }
-  broadcast({ t: 'dead', id: victim.id, by: source.id, byName: source.name });
+  broadcast({ t: 'dead', id: victim.id, by: source.id, byName: source.name, cards: slayer?.cards });
   broadcastRoster();
 }
 
@@ -2395,7 +2395,8 @@ function spawnPointNear(p, want) {
 function meteorTarget() {
   const alive = [...players.values()].filter((pl) => !pl.dead);
   if (!alive.length || Math.random() >= METEOR_NEAR_SHARE) return randomLand();
-  return scatter(pickOne(alive).p, METEOR_NEAR);
+  const pl = pickOne(alive), { below, share } = EVENTS.meteor.gentle;
+  return pl.level < below && Math.random() >= share ? randomLand() : scatter(pl.p, METEOR_NEAR);
 }
 
 function crowdSpot() {

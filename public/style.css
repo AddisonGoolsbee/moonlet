@@ -1056,7 +1056,7 @@ body:has(.death.is-open) .aim {
   display: none;
 }
 
-.chip {
+.perk {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -1070,7 +1070,7 @@ body:has(.death.is-open) .aim {
   white-space: nowrap;
 }
 
-.chip i {
+.perk i {
   width: 9px;
   height: 9px;
   background: var(--rarity);
@@ -1078,11 +1078,11 @@ body:has(.death.is-open) .aim {
   border-radius: 50%;
 }
 
-.chip b {
+.perk b {
   font: 600 11px/1 var(--display);
 }
 
-.chip.r2 {
+.perk.r2 {
   background: #ffe9a0;
 }
 
@@ -2562,6 +2562,22 @@ body:not(.is-playing) .pointer {
   overflow: hidden;
   text-overflow: ellipsis;
   rotate: 2deg;
+}
+
+.death__build {
+  margin: -4px 0 14px;
+}
+
+.death__class {
+  margin: 0 0 8px;
+  font: 600 15px/1.2 var(--display);
+}
+
+.death__cards {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 5px;
 }
 
 .death__timer {

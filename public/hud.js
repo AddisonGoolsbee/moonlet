@@ -262,11 +262,17 @@ const capView = (key) => (key === 'mouse' || key === 'click'
   ? html`<i class=${key === 'click' ? 'mouse mouse--left' : 'mouse'}></i>`
   : html`<kbd class=${key.length > 1 ? 'wide' : ''}>${key}</kbd>`);
 
-const deathView = (byName, left, levelNow, tip) => html`
+const perkView = (card) => html`<span class="perk r${card.rarity}"><i></i>${card.name}${card.count > 1 ? html`<b>×${card.count}</b>` : nothing}</span>`;
+
+const deathView = (byName, left, levelNow, tip, killer) => html`
   <div class="death__card panel">
     <div class="death__stars"><i class="star"></i><i class="star"></i><i class="star"></i></div>
     <h2 class="death__title">Knocked out!</h2>
     <p class="death__by">by <b>${byName}</b></p>
+    ${killer ? html`<div class="death__build">
+      <p class="death__class">Level ${killer.level} ${killer.cls}</p>
+      <div class="death__cards">${killer.cards.map(perkView)}</div>
+    </div>` : nothing}
     <div class="death__timer">
       <span>Back on your feet in</span>
       <b class="death__count">${left}</b>
@@ -523,14 +529,14 @@ export const hud = {
   },
 
   setBuild(cards) {
-    render(cards.map((card) => html`<span class="chip r${card.rarity}"><i></i>${card.name}${card.count > 1 ? html`<b>×${card.count}</b>` : nothing}</span>`), build);
+    render(cards.map(perkView), build);
     cards.forEach((card, i) => {
       if (!(owned.get(card.id) >= card.count)) pop(build.children[i], 1.25);
     });
     owned = new Map(cards.map((card) => [card.id, card.count]));
   },
 
-  showDeath(byName, seconds, levelNow, tip) {
+  showDeath(byName, seconds, levelNow, tip, killer) {
     clearInterval(deathTimer);
     const endsAt = performance.now() + seconds * 1000;
     let shown = -1;
@@ -538,7 +544,7 @@ export const hud = {
       const left = Math.max(0, Math.ceil((endsAt - performance.now()) / 1000));
       if (left === shown) return;
       shown = left;
-      render(deathView(byName, left, levelNow, tip), death);
+      render(deathView(byName, left, levelNow, tip, killer), death);
       pop(death.querySelector('.death__count'), 1.4);
       if (left > 0) return;
       clearInterval(deathTimer);

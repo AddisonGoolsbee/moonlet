@@ -176,15 +176,15 @@ export const PLACES = {
 };
 
 export const EVENTS = {
-  firstDelay: 30,
-  gap: 25,
+  firstDelay: 60,
+  gap: 90,
   cycle: ['meteor', 'hill', 'swarm', 'rush', 'ship', 'flood', 'gold', 'gravity', 'erupt', 'moon', 'eclipse', 'bounty', 'shuffle', 'fog', 'potato', 'blackhole', 'giant'],
   shuffle: { duration: 4, delay: 3 },
   fog: { duration: 35 },
   potato: { duration: 30, near: 6, blast: 140, pass: 1.2 },
   blackhole: { duration: 30, grow: 2.5, near: 14, pull: 0.5, core: 3, dps: 90, shake: 25 },
   giant: { duration: 40, scale: 2.5, damage: 2, hp: 3, xp: 700, survive: 900, camera: 1.6 },
-  meteor: { duration: 22, every: 0.2, warn: 1.3, radius: 5.5, damage: 130, burn: 10, burnDps: 45, finaleWarn: 6, finaleRadius: 13, finaleDamage: 700 },
+  meteor: { duration: 22, every: 0.2, warn: 1.3, radius: 5.5, damage: 130, burn: 10, burnDps: 45, finaleWarn: 6, finaleRadius: 13, finaleDamage: 700, gentle: { below: 5, share: 0.3 } },
   swarm: { count: [30, 40], duration: 45, near: 28, mix: [['blob', 0.36], ['popper', 0.24], ['spitter', 0.21], ['charger', 0.19]], golems: 3 },
   gold: { life: 45 },
   gravity: { duration: 30, scale: 0.35 },

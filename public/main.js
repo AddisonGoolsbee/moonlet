@@ -511,6 +511,7 @@ function setNodeHp(v, hp, by, lucky) {
   v.hp = hp;
   if (hp <= 0 && was > 0) {
     v.growTo = 0;
+    if (by > 0) xpMotes(tmpA.copy(v.pos).addScaledVector(v.dir, v.type.height * v.scale * 0.8), v.dir, by, v.type.xp * (v.lucky ? LUCKY.xp : 1), v.lucky ? LUCKY_COLOR : XP_COLOR);
     breakNode(v);
   } else if (hp > 0 && was <= 0) {
     v.growTo = 1;
@@ -1100,6 +1101,121 @@ function updateParticles(dt) {
   particleMesh.instanceMatrix.needsUpdate = true;
 }
 
+const MOTE_MAX = 160, MOTE_VIEW = 70, MOTE_LIFE = 4, KNOCKOUT_MOTE_XP = 300, XP_COLOR = '#8ff0ff', LUCKY_COLOR = '#ffd84a';
+const moteMesh = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.3), new THREE.MeshBasicMaterial(), MOTE_MAX);
+moteMesh.frustumCulled = false;
+moteMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+const motes = [];
+for (let i = 0; i < MOTE_MAX; i++) {
+  motes.push({ pos: new THREE.Vector3(), vel: new THREE.Vector3(), age: 0, pop: 0, to: 0, size: 0 });
+  moteMesh.setColorAt(i, tmpColor.set('#ffffff'));
+  moteMesh.setMatrixAt(i, tmpM.makeScale(0, 0, 0));
+}
+scene.add(moteMesh);
+let moteNext = 0, moteAt = 0, moteRun = 0;
+
+function xpMotes(pos, up, to, xp, color = XP_COLOR) {
+  const mine = to === me.id;
+  if (!avatars.has(to) || (!mine && eye.distanceTo(up) * R > MOTE_VIEW)) return;
+  const count = Math.ceil(Math.min(14, 2 + Math.sqrt(xp) * 0.8) * (mine ? 1 : 0.5));
+  tmpColor.set(color);
+  for (let i = 0; i < count; i++) {
+    const m = motes[moteNext];
+    m.pos.copy(pos);
+    m.vel.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(3 + Math.random() * 4).addScaledVector(up, 6 + Math.random() * 3);
+    m.age = 0;
+    m.pop = 0.2 + i * 0.03;
+    m.to = to;
+    m.size = 0.85 + Math.min(1, xp / 200) * 0.6;
+    moteMesh.setColorAt(moteNext, tmpColor);
+    moteNext = (moteNext + 1) % MOTE_MAX;
+  }
+  moteMesh.instanceColor.needsUpdate = true;
+}
+
+function moteLanded(a, chest) {
+  drift(chest, tmpA.copy(a.p).multiplyScalar(2.5), '#ffffff', 0.7);
+  if (a.id !== me.id) return;
+  const now = performance.now();
+  if (now - moteAt < 45) return;
+  moteRun = now - moteAt < 500 ? Math.min(12, moteRun + 1) : 0;
+  moteAt = now;
+  play('xp', 0.3, 1 + moteRun * 0.05);
+}
+
+function updateMotes(dt) {
+  for (let i = 0; i < MOTE_MAX; i++) {
+    const m = motes[i];
+    if (m.size <= 0) continue;
+    const a = avatars.get(m.to), up = tmpA.copy(m.pos).normalize();
+    m.age += dt;
+    let alt = m.pos.length();
+    if (!a || a.dead || m.age > MOTE_LIFE) {
+      m.size = 0;
+    } else if (m.age < m.pop) {
+      m.vel.addScaledVector(up, -22 * dt);
+      m.pos.addScaledVector(m.vel, dt);
+      alt = m.pos.length();
+    } else {
+      const chest = tmpB.copy(a.av.group.position).addScaledVector(a.p, 1.1 * a.size);
+      const gap = tmpC.subVectors(chest, m.pos), left = gap.length(), step = (14 + 110 * (m.age - m.pop)) * dt;
+      if (left <= step + 0.5) {
+        m.size = 0;
+        moteLanded(a, chest);
+      } else {
+        const share = step / left;
+        m.pos.addScaledVector(tangentize(gap, up), step);
+        alt += (chest.length() - alt) * share;
+      }
+    }
+    if (m.size > 0) {
+      up.copy(m.pos).normalize();
+      m.pos.setLength(Math.max(alt, R + ground(up) + 0.35));
+    }
+    tmpQ.setFromAxisAngle(tmpA.set(0.6, 0.7, 0.38), m.age * 9 + i);
+    moteMesh.setMatrixAt(i, tmpM.compose(m.pos, tmpQ, tmpS.setScalar(m.size)));
+  }
+  moteMesh.instanceMatrix.needsUpdate = true;
+}
+
+const LEVEL_FX = { seconds: 0.8, steps: 24, turns: 11, rise: 3.4, reach: 1.15, view: 80 };
+const levelFx = [];
+
+function levelUp(a) {
+  const mine = a.id === me.id;
+  play('levelUp', mine ? 1 : nearness(a.p) * 0.4);
+  if (!mine && eye.distanceTo(a.p) * R > LEVEL_FX.view) return;
+  const alt = R + ground(a.p);
+  a.av.cheer();
+  ringEffect(a.p, alt + 0.25, 0.5, 3.8 * a.size, 0.55, '#ffd84a', false);
+  const pillar = effect('pillar', 0.7 * a.size, 1.3 * a.size, 0.75, '#ffe066', false);
+  pillar.position.copy(a.p).multiplyScalar(alt);
+  pillar.quaternion.setFromUnitVectors(Y_AXIS, a.p);
+  levelFx.push({ a, t: 0 });
+}
+
+function updateLevelFx(dt) {
+  for (let i = levelFx.length - 1; i >= 0; i--) {
+    const fx = levelFx[i], { a } = fx, feet = a.av.group.position, was = Math.floor(fx.t * LEVEL_FX.steps);
+    fx.t += dt / LEVEL_FX.seconds;
+    anyTangent(a.p, tmpD);
+    tmpC.crossVectors(a.p, tmpD);
+    for (let step = was; step < Math.min(LEVEL_FX.steps, Math.floor(fx.t * LEVEL_FX.steps)); step++) {
+      const t = step / LEVEL_FX.steps;
+      for (let side = 0; side < 2; side++) {
+        const turn = t * LEVEL_FX.turns + side * Math.PI, reach = LEVEL_FX.reach * a.size;
+        tmpB.copy(feet).addScaledVector(a.p, t * LEVEL_FX.rise * a.size).addScaledVector(tmpD, Math.cos(turn) * reach).addScaledVector(tmpC, Math.sin(turn) * reach);
+        drift(tmpB, tmpA.copy(a.p).multiplyScalar(1.5), side ? '#ffffff' : '#ffe066', 1.1);
+      }
+    }
+    if (fx.t < 1) continue;
+    tmpB.copy(feet).addScaledVector(a.p, LEVEL_FX.rise * a.size);
+    burst(tmpB, a.p, '#ffe066', 22, 6, 1.1);
+    burst(tmpB, a.p, '#ffffff', 8, 8, 0.8);
+    levelFx.splice(i, 1);
+  }
+}
+
 document.addEventListener('visibilitychange', () => sound.setPaused(document.hidden));
 const play = (name, volume = 1, pitch = 1) => {
   if (volume > 0.03) sound.play(name, { volume: Math.min(1, volume), pitch });
@@ -1203,7 +1319,7 @@ function addAvatar(info) {
   av.setClass(info.cls);
   av.setCrown(info.id === leaderId);
   scene.add(av.group);
-  const a = { id: info.id, av, p: new THREE.Vector3(0, 1, 0), f: new THREE.Vector3(0, 0, 1), tp: new THREE.Vector3(0, 1, 0), tf: new THREE.Vector3(0, 0, 1), y: 0, ty: 0, mv: 0, recoil: 0, hp: info.maxHp, dead: false, prot: false, fresh: true, size: 1, shown: 1, cls: info.cls };
+  const a = { id: info.id, av, p: new THREE.Vector3(0, 1, 0), f: new THREE.Vector3(0, 0, 1), tp: new THREE.Vector3(0, 1, 0), tf: new THREE.Vector3(0, 0, 1), y: 0, ty: 0, mv: 0, recoil: 0, hp: info.maxHp, dead: false, prot: false, fresh: true, size: 1, shown: 1, cls: info.cls, level: info.level };
   if (info.id === me.id) av.setNameVisible(false);
   avatars.set(info.id, a);
   return a;
@@ -1229,6 +1345,8 @@ function applyRoster(list) {
     a.av.setCrown(info.id === leaderId);
     a.size = info.size || sizeOf(info.level);
     a.av.setStars(info.stars || 0);
+    if (info.level > a.level && !a.dead) levelUp(a);
+    a.level = info.level;
     if (info.cls !== a.cls) {
       a.cls = info.cls;
       a.av.setClass(info.cls);
@@ -1894,6 +2012,9 @@ function updateMoon(dt, now) {
 let podId = 0;
 const ringGeo = new THREE.RingGeometry(0.86, 1, 48);
 const ballGeo = new THREE.IcosahedronGeometry(1, 2);
+const PILLAR_HEIGHT = 7;
+const pillarGeo = new THREE.CylinderGeometry(0.85, 0.85, PILLAR_HEIGHT, 20, 1, true).translate(0, PILLAR_HEIGHT / 2, 0);
+pillarGeo.setAttribute('color', new THREE.Float32BufferAttribute(pillarGeo.attributes.position.array.map((_, i, all) => 0.8 * (1 - all[i - (i % 3) + 1] / PILLAR_HEIGHT)), 3));
 const discGeo = new THREE.CircleGeometry(1, 40);
 
 function addMeteor(m) {
@@ -1949,8 +2070,9 @@ const EFFECTS = {
   ring: { geo: ringGeo, look: { side: THREE.DoubleSide } },
   flash: { geo: new THREE.IcosahedronGeometry(1, 2), look: { blending: THREE.AdditiveBlending } },
   ball: { geo: ballGeo, look: {} },
+  pillar: { geo: pillarGeo, look: { blending: THREE.AdditiveBlending, vertexColors: true } },
 };
-const effectPool = { ring: [], flash: [], ball: [] };
+const effectPool = { ring: [], flash: [], ball: [], pillar: [] };
 
 function effect(kind, from, to, seconds, color, hold) {
   const mesh = effectPool[kind].pop() ?? new THREE.Mesh(EFFECTS[kind].geo, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, ...EFFECTS[kind].look }));
@@ -2445,10 +2567,17 @@ function updateHitMarker(now) {
   hud.setPointer('swarm', window.innerWidth / 2 + Math.sin(angle) * 120, window.innerHeight / 2 - Math.cos(angle) * 120, (angle * 180) / Math.PI, true);
 }
 
+function countCards(ids) {
+  const counts = new Map();
+  for (const id of ids) counts.set(id, (counts.get(id) || 0) + 1);
+  return counts;
+}
+
+const perksOf = (counts) => [...counts].map(([id, count]) => ({ id, name: CARD_BY_ID[id].name, rarity: CARD_BY_ID[id].rarity, count }));
+
 function applyMe(m) {
   if (m.evo && !me.evo) play('evolveOffer');
   else if (m.offer && !me.offer) play('cardOffer', 0.7);
-  const leveled = m.level > me.level;
   Object.assign(me, { level: m.level, hp: m.hp, maxHp: m.maxHp, stats: m.stats, offer: m.offer, evo: m.evo, cls: m.cls, ascend: Boolean(m.ascend) });
   hud.setHealth(m.hp, m.maxHp);
   hud.setStand(m.stand);
@@ -2456,20 +2585,10 @@ function applyMe(m) {
   hud.setClass(CLASSES[m.cls].name);
   if (m.evo) hud.showEvolve(m.evo.map((id) => ({ id, name: CLASSES[id].name, desc: CLASSES[id].desc })));
   else hud.hideEvolve();
-  const counts = new Map();
-  for (const id of m.cards) counts.set(id, (counts.get(id) || 0) + 1);
-  hud.setBuild([...counts].map(([id, count]) => ({ id, name: CARD_BY_ID[id].name, rarity: CARD_BY_ID[id].rarity, count })));
+  const counts = countCards(m.cards);
+  hud.setBuild(perksOf(counts));
   if (m.offer) hud.showCards(m.offer.map((id) => ({ id, name: CARD_BY_ID[id].name, desc: cardText(id, counts.get(id) || 0), rarity: CARD_BY_ID[id].rarity })), m.picks);
   else hud.hideCards();
-  if (leveled) {
-    play('levelUp');
-    const mine = avatars.get(me.id);
-    if (mine) {
-      burst(tmpA.copy(mine.av.group.position).addScaledVector(me.p, 1.5), me.p, '#ffe066', 20, 6);
-      ringEffect(me.p, R + ground(me.p) + 0.25, 0.5, 3.8, 0.55, '#ffd84a', false);
-      mine.av.cheer();
-    }
-  }
 }
 
 function pick(i) {
@@ -2655,12 +2774,13 @@ const handlers = {
       return;
     }
     hud.floater(`+${m.n} xp`, x + (Math.random() - 0.5) * 60, y, 'xp');
-    sfx.xp();
+    if (m.k !== 'node' && m.k !== 'critter') sfx.xp();
   },
   dead(m) {
     const a = avatars.get(m.id), info = roster.get(m.id);
     if (a) {
       burst(tmpA.copy(a.av.group.position).addScaledVector(a.p, 1), a.p, '#ff3b3b', 10, 5);
+      if (m.by > 0 && m.by !== m.id) xpMotes(tmpA, a.p, m.by, KNOCKOUT_MOTE_XP);
       a.dead = true;
       a.dieAt = performance.now();
       a.av.flash();
@@ -2676,7 +2796,10 @@ const handlers = {
       hud.clearPrompt();
       hud.setTag(null);
       document.exitPointerLock();
-      hud.showDeath(m.byName, RESPAWN_MS / 1000, Math.min(me.level, Math.max(1, Math.floor(me.level * DEATH_LEVEL_KEEP) + me.stats.keep)), coach.tip());
+      const killer = m.cards && roster.get(m.by);
+      hud.showDeath(m.byName, RESPAWN_MS / 1000, Math.min(me.level, Math.max(1, Math.floor(me.level * DEATH_LEVEL_KEEP) + me.stats.keep)), coach.tip(), killer && {
+        cls: CLASSES[killer.cls].name, level: killer.level, cards: perksOf(countCards(m.cards)).sort((a, b) => b.rarity - a.rarity),
+      });
       startKillcam(m.by, m.byName);
     }
   },
@@ -2705,6 +2828,7 @@ const handlers = {
     if (!c) return;
     if (m.by) {
       burst(tmpA.copy(c.p).multiplyScalar(R + ground(c.p) + 0.8), c.p, m.by < 0 ? '#a26bff' : CRITTER_COLOR[c.key], c.key === 'golem' ? 26 : 12, 6, c.key === 'golem' ? 1.6 : 1);
+      if (m.by > 0) xpMotes(tmpA, c.p, m.by, CRITTERS[c.key].xp);
       play(c.key === 'blob' ? 'blobSquish' : 'critterDie', nearness(c.p));
       c.dying = 0.01;
       return;
@@ -4132,6 +4256,8 @@ function tick(now) {
   updateVisitors(dt, now);
   updateHud(now);
   updateMoon(dt, now);
+  updateLevelFx(dt);
+  updateMotes(dt);
   updateParticles(dt);
   updateCamera(dt);
   fadeOccluders(dt);

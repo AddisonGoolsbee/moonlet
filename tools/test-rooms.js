@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { configureWorld, makeWorld, R, NODE_TYPES, NODE_PAD, PLACES } from '../shared/world.js';
+import { configureWorld, makeWorld, R, NODE_TYPES, NODE_PAD, PLACES, EVENTS } from '../shared/world.js';
 import { ROOM_SETTINGS } from '../shared/rooms.js';
 
 const GUARDS = 4 + PLACES.volcano.lair.chargers + PLACES.volcano.lair.golems;
@@ -205,8 +205,9 @@ check('room is listed', (await api(`/api/rooms/${clamped.code}`)).status === 200
   const hello = await c.next((m) => m.t === 'hello');
   check('critters 2x doubles every wild critter', hello.critters.length === wild * 2 + GUARDS, `${hello.critters.length} critters, ${wild} wild at 1x`);
   c.send({ t: 'join', name: 'Eventful' });
-  const ev = await c.next((m) => m.t === 'ev', 12000).catch(() => null);
-  check('4x events start the first event within 7.5 s and only from the list', ev?.k === 'fog', JSON.stringify(ev));
+  const first = EVENTS.firstDelay / 4;
+  const ev = await c.next((m) => m.t === 'ev', (first + 4.5) * 1000).catch(() => null);
+  check(`4x events start the first event within ${first} s and only from the list`, ev?.k === 'fog', JSON.stringify(ev));
   c.close();
 }
 {
