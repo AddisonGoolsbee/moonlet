@@ -57,6 +57,9 @@ const FIRE_CEILING_S = 0.2;
 const MAX_NAME = 14;
 const MAX_BOTS = 9;
 const NODE_CLEARANCE = 2;
+const SPAWN_SAMPLES = 8000;
+const SPAWN_LEAST = 12;
+const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 const LAND_MIN = -0.4;
 const ASSIST_MS = 15000;
 const ME_HP_MS = 250;
@@ -292,18 +295,19 @@ function awayFromPlaces(p) {
     && dist(p, lm.springs) > 10 && lm.holes.every((hole) => dist(p, hole) > 7);
 }
 
-function findPoints(what, fits) {
+function findPoints(what, fits, least) {
   const points = [];
-  for (let i = 0; i < 8000; i++) {
-    const p = randomUnit();
+  for (let i = 0; i < SPAWN_SAMPLES; i++) {
+    const y = 1 - (2 * i + 1) / SPAWN_SAMPLES, s = Math.sqrt(1 - y * y), a = i * GOLDEN_ANGLE;
+    const p = [s * Math.cos(a), y, s * Math.sin(a)];
     if (fits(heightAt(p)) && awayFromPlaces(p) && nodes.every((n) => dist(p, n.p) >= NODE_CLEARANCE)) points.push(p);
   }
-  if (!points.length) throw new Error(`seed ${SEED} has no ${what}`);
+  if (points.length < least) throw new Error(`seed ${SEED} has too little ${what}`);
   return points;
 }
 
-export const spawnPoints = findPoints('valid spawn point', (h) => h > 0.4 && h < 2.0);
-const highPoints = findPoints('land for golems', (h) => h > 0.4).sort((a, b) => heightAt(b) - heightAt(a)).slice(0, Math.ceil(spawnPoints.length / 4));
+export const spawnPoints = findPoints('spawn ground', (h) => h > 0.4 && h < 2.0, SPAWN_LEAST);
+const highPoints = spawnPoints.toSorted((a, b) => heightAt(b) - heightAt(a)).slice(0, Math.ceil(spawnPoints.length / 4));
 const CRITTER_HOME = { blob: spawnPoints, hopper: spawnPoints, spitter: spawnPoints, golem: highPoints, popper: spawnPoints, charger: spawnPoints };
 const posts = [
   ...lm.sentinels.map((p) => ({ type: 'sentinel', p, wait: CRITTERS.sentinel.respawn, extra: {}, left: 0, critter: null })),
