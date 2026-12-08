@@ -2,15 +2,18 @@ import path from 'node:path';
 import {
   PLACES, POPULATION, CLASS_KEYS, JUMP_COOLDOWN, SWIM, JUMP_GRAVITY, EVENTS, R, shotPosition, shotRange, LEVEL_CAP, CLASSES, REIGN, STOMP_HOP, ASCEND, ABILITY, MAX_ELEVATION, diveScale, JUMP_DODGE,
 } from '../shared/world.js';
-import { BOT_DIFFICULTY, ROOM_SETTINGS } from '../shared/rooms.js';
 import { altitudeOf } from '../shared/shots.js';
+import { BOT_DIFFICULTY, ROOM_SETTINGS } from '../shared/rooms.js';
 import { N_HEADS, SLOTS, makeNet, readBrain, N_IN, N_LOGITS, HEADS, HEAD, HEAD_OFFSET, decide, MOVES } from '../brain.js';
 import { option, SETTINGS, CLI } from './config.js';
 import { players, clock, zones, falling, shots, critters, reign } from './state.js';
 import {
-  addPlayer, pickOne, newWalker, scoreOf, devBots, removePlayer, REWARD, untouchable, swimming, hotHands, runSpeed, firingPace, world, lm, timedIs, dist, timed, slams, waterSpots, waterDepths, sea,
-  reachOf, nodes, NODE_RATE, NODE_AT, tangent, cross, dot, shielded, isProtected, slowed, inSprings, isGiant, goldenId, ship, eclipsed, events, boss, shipPace, walk, pushOutOfNodes, BOT_BODY, unit,
-  GRID_REACH, buildNodeGrid, COVER_STEP, cellOf, advance, SHOT_LEAD, sizeFor, heightAt, act, zipStep, rotate, fire, fly, holePull, fall, canAscend, ascend, evolve, takeCard,
+  pickOne, world, lm, dist, waterSpots, waterDepths, nodes, NODE_RATE, NODE_AT, tangent, cross, dot, BOT_BODY, unit, GRID_REACH, buildNodeGrid, COVER_STEP, cellOf, advance, heightAt, rotate,
+} from './planet.js';
+import {
+  addPlayer, newWalker, scoreOf, devBots, removePlayer, REWARD, untouchable, swimming, hotHands, runSpeed, firingPace, timedIs, timed, slams, sea,
+  reachOf, shielded, isProtected, slowed, inSprings, isGiant, goldenId, ship, eclipsed, events, boss, shipPace, walk, pushOutOfNodes,
+  SHOT_LEAD, sizeFor, act, zipStep, fire, fly, holePull, fall, canAscend, ascend, evolve, takeCard,
 } from '../server.js';
 import { uniqueName } from './net.js';
 

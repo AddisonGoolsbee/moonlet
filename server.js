@@ -1,13 +1,17 @@
 import {
   R, TICK_MS, JUMP_DODGE, PLAYER_RADIUS, LEVEL_CAP, EVOLVE_LEVELS, PROTECT_MS, RESPAWN_MS,
-  DEATH_LEVEL_KEEP, RARITY_WEIGHTS, REIGN, ASCEND, STOMP_RADIUS, STOMP_FALLOFF, STOMP_HOP, SWIM, SPAWN_CLEARANCE, LUCKY, maxHpAt, xpNeed, xpTotal, bounty, sizeOf, paceOf, sunDirection, isNight, NODE_TYPES,
-  CRITTERS, CRITTER_KEYS, ENRAGE, DARK_XP, ABILITY, PLACES, EVENTS, SHOT_KIND, CLASSES, CLASS_KEYS, evolutionsOf,
-  classForLevel, CARDS, deriveStats, MEND, shotRange, shotPosition, spreadOf, MAX_ELEVATION, PLAYER_HEIGHT, JUMP_GRAVITY, GRAVITY, JUMP_COOLDOWN, AIR_DODGE, makeWorld,
-  FIRE_CEILING, NODE_PAD, WARP, arc, arcY, arcV, arcLeft, diveY, noSlows, slowPace, critterBase, diveScale,
+  DEATH_LEVEL_KEEP, RARITY_WEIGHTS, REIGN, ASCEND, STOMP_RADIUS, STOMP_FALLOFF, STOMP_HOP, SWIM, SPAWN_CLEARANCE, LUCKY, maxHpAt, xpNeed, xpTotal, bounty, sizeOf, paceOf, sunDirection, isNight,
+  CRITTERS, CRITTER_KEYS, ENRAGE, DARK_XP, ABILITY, PLACES, EVENTS, SHOT_KIND, CLASSES, evolutionsOf,
+  classForLevel, CARDS, deriveStats, MEND, shotRange, shotPosition, spreadOf, MAX_ELEVATION, PLAYER_HEIGHT, JUMP_GRAVITY, GRAVITY, JUMP_COOLDOWN, AIR_DODGE,
+  FIRE_CEILING, WARP, arc, arcY, arcV, arcLeft, diveY, noSlows, slowPace, critterBase, diveScale,
 } from './shared/world.js';
 import { SHOT_STEP, CLASH_CELLS, clashIndex, clashKey, altitudeOf, overlaps, settleClash } from './shared/shots.js';
-import { CLI, SETTINGS, SEED, ROOM } from './server/config.js';
+import { CLI, SETTINGS, ROOM } from './server/config.js';
 import { clock, critters, players, reign, state, bump, tally, shots, zones, falling, conns, arena } from './server/state.js';
+import {
+  lm, spawnPoints, highPoints, buildNodeGrid, GRID_REACH, NO_NODES, bucket, dist, unit, tangent, advance, cellOf, r4, heightAt, pickOne, dot, nodes, PLAIN_NODES, rollLucky, r5, carry, r2, r3,
+  rotate, cross, flip, randomTangent, world, LAND_MIN, scatter, between, CRITTER_BODY, randomLand,
+} from './server/planet.js';
 import { broadcast, send, broadcastRoster, shotView, zoneView, rockView, snapshot, flushMe, upkeep, startRoom, startServer } from './server/net.js';
 import { rebalanceBots, fairGame, botClose, botTick, botSense } from './server/bots.js';
 
@@ -28,11 +32,6 @@ const DIVE_Y = -0.5;
 const INTENT_SLACK_MS = 200;
 const LAND_SLACK_S = 0.25;
 const FIRE_CEILING_S = 0.2;
-const NODE_CLEARANCE = 2;
-const SPAWN_SAMPLES = 8000;
-const SPAWN_LEAST = 12;
-const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
-const LAND_MIN = -0.4;
 const ASSIST_MS = 15000;
 const STOMP_GAP_MS = 1000;
 const HOLE_REACH = 3;
@@ -53,7 +52,6 @@ const PRISM_DAMAGE = 0.6;
 const SHELL_BOUNCE_MIN = 4;
 const STOMP_GUARD = 0.5;
 
-const CRITTER_BODY = 0.5;
 const CRITTER_RESPAWN_S = [20, 40];
 const PACK = [3, 4];
 const PACK_SPREAD = 2.5;
@@ -105,7 +103,6 @@ const FIRE = { id: 0, name: 'the fire' };
 const WRECK = { id: 0, name: 'the ship' };
 const HOLE = { id: 0, name: 'the black hole' };
 
-export const BOT_BODY = 0.4;
 const DEV_SHIP_GAP = 12;
 const FIRING_MS = 300;
 export const REWARD = { xp: 1, xpCap: 3, dealt: 1, taken: 0.5, ko: 3, bully: 0.5, death: 1.5, deathLevel: 0.25, stall: 5 };
@@ -116,20 +113,8 @@ const NAV_LOOK = 16;
 const NAV_AHEAD = 3;
 const NAV_MS = 1000;
 
-export const world = makeWorld(SEED);
-export const lm = world.landmarks;
-export const nodes = world.nodes.map((n) => ({
-  id: n.id, type: n.type, def: NODE_TYPES[n.type], p: [n.x, n.y, n.z], hp: NODE_TYPES[n.type].hp, respawnAt: 0,
-  top: NODE_TYPES[n.type].height * n.scale, solid: NODE_TYPES[n.type].radius * n.scale + NODE_PAD, lucky: false, fuse: null,
-}));
-const PLAIN_NODES = new Set(['boom', 'mega', 'obsidian', 'core', 'spire']);
-const rollLucky = (node) => !PLAIN_NODES.has(node.type) && Math.random() < LUCKY.chance;
-for (const node of nodes) node.lucky = rollLucky(node);
-export const NODE_AT = Float64Array.from(nodes.flatMap((n) => n.p));
-export const NODE_RATE = Float64Array.from(nodes, (n) => (n.def.blast ? -1 : n.def.xp / n.def.hp));
 const fuses = new Set();
 export const slams = new Set();
-const CROWN_KEEPOUT = PLACES.crown.sentinelRing[1] + CRITTERS.sentinel.sense * Math.min(1, R / 54) + 3;
 
 const critterQueue = [];
 const EVENT_CYCLE = SETTINGS ? SETTINGS.eventList : EVENTS.cycle;
@@ -157,87 +142,6 @@ let nextZoneId = 1;
 let lastTick = clock.now();
 let tickCount = 0;
 
-export const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-export const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-export const dist = (a, b) => {
-  const dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
-  return R * Math.sqrt(dx * dx + dy * dy + dz * dz);
-};
-const flip = (v) => [-v[0], -v[1], -v[2]];
-export const r2 = (v) => Math.round(v * 1e2) / 1e2;
-export const r3 = (v) => Math.round(v * 1e3) / 1e3;
-export const r4 = (v) => Math.round(v * 1e4) / 1e4;
-const r5 = (v) => Math.round(v * 1e5) / 1e5;
-const between = ([lo, hi]) => lo + Math.random() * (hi - lo);
-export const pickOne = (list) => list[Math.floor(Math.random() * list.length)];
-
-export function unit(v) {
-  const l = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
-  return l > 1e-9 && Number.isFinite(l) ? [v[0] / l, v[1] / l, v[2] / l] : null;
-}
-
-export function tangent(p, v) {
-  const k = dot(p, v);
-  return unit([v[0] - p[0] * k, v[1] - p[1] * k, v[2] - p[2] * k]);
-}
-
-export function rotate(p, d, angle) {
-  const side = cross(p, d), c = Math.cos(angle), s = Math.sin(angle);
-  return [d[0] * c + side[0] * s, d[1] * c + side[1] * s, d[2] * c + side[2] * s];
-}
-
-export function advance(p, d, angle) {
-  const c = Math.cos(angle), s = Math.sin(angle);
-  return unit([p[0] * c + d[0] * s, p[1] * c + d[1] * s, p[2] * c + d[2] * s]);
-}
-
-function carry(p, d, angle) {
-  const c = Math.cos(angle), s = Math.sin(angle);
-  return [d[0] * c - p[0] * s, d[1] * c - p[1] * s, d[2] * c - p[2] * s];
-}
-
-function randomUnit() {
-  const y = Math.random() * 2 - 1, phi = Math.random() * Math.PI * 2, s = Math.sqrt(1 - y * y);
-  return [s * Math.cos(phi), y, s * Math.sin(phi)];
-}
-
-function randomTangent(p) {
-  for (;;) {
-    const t = tangent(p, randomUnit());
-    if (t) return t;
-  }
-}
-
-export const heightAt = (p) => world.height(p[0], p[1], p[2]);
-export const waterSpots = Array.from({ length: 1500 }, randomUnit).filter((p) => heightAt(p) < SWIM.depth - 0.3);
-export const waterDepths = Float64Array.from(waterSpots, heightAt);
-export const scatter = (p, radius) => advance(p, randomTangent(p), (radius * Math.sqrt(Math.random())) / R);
-
-function randomLand() {
-  for (;;) {
-    const p = randomUnit();
-    if (heightAt(p) >= LAND_MIN) return p;
-  }
-}
-
-function awayFromPlaces(p) {
-  return dist(p, lm.crown) > CROWN_KEEPOUT && dist(p, lm.volcano) > PLACES.volcano.radius + 2
-    && dist(p, lm.springs) > 10 && lm.holes.every((hole) => dist(p, hole) > 7);
-}
-
-function findPoints(what, fits, least) {
-  const points = [];
-  for (let i = 0; i < SPAWN_SAMPLES; i++) {
-    const y = 1 - (2 * i + 1) / SPAWN_SAMPLES, s = Math.sqrt(1 - y * y), a = i * GOLDEN_ANGLE;
-    const p = [s * Math.cos(a), y, s * Math.sin(a)];
-    if (fits(heightAt(p)) && awayFromPlaces(p) && nodes.every((n) => dist(p, n.p) >= NODE_CLEARANCE)) points.push(p);
-  }
-  if (points.length < least) throw new Error(`seed ${SEED} has too little ${what}`);
-  return points;
-}
-
-export const spawnPoints = findPoints('spawn ground', (h) => h > 0.4 && h < 2.0, SPAWN_LEAST);
-const highPoints = spawnPoints.toSorted((a, b) => heightAt(b) - heightAt(a)).slice(0, Math.ceil(spawnPoints.length / 4));
 const CRITTER_HOME = { blob: spawnPoints, hopper: spawnPoints, spitter: spawnPoints, golem: highPoints, popper: spawnPoints, charger: spawnPoints };
 const posts = [
   ...lm.sentinels.map((p) => ({ type: 'sentinel', p, wait: CRITTERS.sentinel.respawn, extra: {}, left: 0, critter: null })),
@@ -245,40 +149,7 @@ const posts = [
 ];
 const manPost = (post) => { post.critter = spawnCritter(post.type, post.p.slice(), { ...post.extra, post }); };
 
-const GRID_N = 32;
-export const GRID_REACH = 0.1 + Math.max(
-  BOT_BODY,
-  ...CLASS_KEYS.map((id) => deriveStats(id, []).shotRadius),
-  ...Object.values(CRITTERS).map((def) => def.radius * CRITTER_BODY),
-);
-const NO_NODES = [];
-const gridIndex = (v, n = GRID_N) => Math.min(n - 1, Math.max(0, Math.floor(((v + 1) * n) / 2)));
-export const cellOf = (p, n = GRID_N) => gridIndex(p[0], n) + n * (gridIndex(p[1], n) + n * gridIndex(p[2], n));
-
-function bucket(cells, n, p, pad, item, touched) {
-  const x1 = gridIndex(p[0] + pad, n), y0 = gridIndex(p[1] - pad, n), y1 = gridIndex(p[1] + pad, n), z0 = gridIndex(p[2] - pad, n), z1 = gridIndex(p[2] + pad, n);
-  for (let x = gridIndex(p[0] - pad, n); x <= x1; x++) {
-    for (let y = y0; y <= y1; y++) {
-      for (let z = z0; z <= z1; z++) {
-        const i = x + n * (y + n * z);
-        if (cells[i] === NO_NODES) {
-          cells[i] = [];
-          touched?.push(i);
-        }
-        cells[i].push(item);
-      }
-    }
-  }
-}
-
-export function buildNodeGrid(reach) {
-  const cells = new Array(GRID_N ** 3).fill(NO_NODES);
-  for (const node of nodes) bucket(cells, GRID_N, node.p, (node.def.radius + reach) / R, node);
-  return cells;
-}
-
 let nodeGrid = buildNodeGrid(GRID_REACH), nodeReach = GRID_REACH;
-export const COVER_STEP = (2 * R) / GRID_N;
 
 const CRITTER_N = 16;
 const critterGrid = new Array(CRITTER_N ** 3).fill(NO_NODES);

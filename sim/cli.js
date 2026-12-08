@@ -3,9 +3,10 @@ import { TICK_MS, CRITTERS, ABILITY, CLASSES, LEVEL_CAP, EVOLVE_LEVELS, CLASS_KE
 import { forward, N_IN, N_LOGITS, N_HEADS, makeNet, setWeights, HEAD_OFFSET, accumulate } from '../brain.js';
 import { option, ARGV, SEED, CLI } from '../server/config.js';
 import { clock, bump, tally, arena, players } from '../server/state.js';
+import { tangent, scatter, dist, pickOne, spawnPoints, r2, heightAt, nodes, lm } from '../server/planet.js';
 import {
-  simulate, refreshStats, openOffer, takeCard, setProgress, tangent, RAISABLE, scatter, onLand, dist, spawnCritter, pickOne, spawnPoints, resetArena, r2,
-  populateCritters, heightAt, nodes, lm, shuffled, REWARD, scoreOf,
+  simulate, refreshStats, openOffer, takeCard, setProgress, RAISABLE, onLand, spawnCritter, resetArena,
+  populateCritters, shuffled, REWARD, scoreOf,
 } from '../server.js';
 import { HOUSE_BRAIN, BOT_SKILL, addBot, BOT_THINK_S, botSense, botClose, sense, book } from '../server/bots.js';
 
