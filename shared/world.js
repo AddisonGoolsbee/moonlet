@@ -372,7 +372,7 @@ function lavaField(rand, center) {
   return { shore, rivers };
 }
 
-const config = { water: 0.3, density: 1 };
+const config = { water: 0.25, density: 1 };
 
 export function configureWorld({ size, water, resources, day }) {
   R = 54 * size;
