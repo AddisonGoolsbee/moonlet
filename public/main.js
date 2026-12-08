@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   R, LEVEL_CAP, makeWorld, NODE_TYPES, CRITTER_KEYS, EVENTS, SHOT_KIND, BASE_STATS, CARD_BY_ID, CLASSES, PLACES, ABILITY, GRAVITY, SHOT_ALT,
-  DEATH_LEVEL_KEEP, RESPAWN_MS, AIR_DODGE, PLAYER_HEIGHT, PLAYER_RADIUS, SWIM, CRITTERS, LAUNCH_FADE, MAX_ELEVATION, PROTECT_MS, JUMP_COOLDOWN, REIGN, ASCEND, sizeOf, paceOf, cardText, shotRange, shotAltitude, spreadOf, sunDirection, configureWorld,
+  DEATH_LEVEL_KEEP, RESPAWN_MS, AIR_DODGE, PLAYER_HEIGHT, PLAYER_RADIUS, SWIM, CRITTERS, LAUNCH_FADE, MAX_ELEVATION, PROTECT_MS, JUMP_COOLDOWN, REIGN, ASCEND, sizeOf, paceOf, cardText, shotRange, shotAltitude, spreadOf, sunDirection, isNight, configureWorld,
   JUMP_GRAVITY, FIRE_CEILING, NODE_PAD, WARP, MEND, LUCKY, arc, arcY, arcV, diveY, noSlows, slowShare, slowLeft, slowPace, leapHeight, critterBase, diveScale,
 } from '../shared/world.js';
 import { ROOM_CODE } from '../shared/rooms.js';
@@ -3164,7 +3164,7 @@ const handlers = {
       banner(`${m.name} survived`, 'The giant shrinks back down, a lot richer', 'reign');
     } else if (m.k === 'eclipse') {
       setTimed('eclipse', '', until);
-      banner('Eclipse', 'Critters enraged, points doubled', 'eclipse');
+      banner('Eclipse', 'The whole planet is dark', 'eclipse');
       play('eclipseStart');
     } else if (m.k === 'bounty' && m.id) {
       setTimed('bounty', m.name, until);
@@ -3863,7 +3863,7 @@ function updateMe(dt, now) {
         burst(tmpA.copy(mine.av.group.position).addScaledVector(me.p, 0.6), me.p, '#6dff9a', 5, 2.4, 0.8);
       }
     }
-    hud.setTag(moonPilot() ? `You are the Moon: click to bombard, Shift calls a meteor storm, survive for ${ASCEND.surviveStars} stars` : me.pilot ? 'Piloting: fire calls strikes, Shift drops a ring of them' : avatars.get(me.id)?.prot ? 'Spawn shield' : soaking ? 'Hot springs: healing, no shooting' : me.diving ? 'Diving: nothing can hit you' : me.swimming ? 'Swimming: no shooting' : eventOn('gravity') ? 'Low gravity' : me.heat >= 1 ? 'Spun up: top fire rate, slow walk' : me.heat > 0 ? 'Spinning up' : me.auto ? 'Auto fire on' : null);
+    hud.setTag(moonPilot() ? `You are the Moon: click to bombard, Shift calls a meteor storm, survive for ${ASCEND.surviveStars} stars` : me.pilot ? 'Piloting: fire calls strikes, Shift drops a ring of them' : avatars.get(me.id)?.prot ? 'Spawn shield' : soaking ? 'Hot springs: healing, no shooting' : me.diving ? 'Diving: nothing can hit you' : me.swimming ? 'Swimming: no shooting' : eventOn('eclipse') || isNight(me.p.toArray(), sunNow) ? 'Dark side: more points, more danger' : eventOn('gravity') ? 'Low gravity' : me.heat >= 1 ? 'Spun up: top fire rate, slow walk' : me.heat > 0 ? 'Spinning up' : me.auto ? 'Auto fire on' : null);
     if (me.stats.ramp && held && now - me.lastFire < 500) me.heat = Math.min(1, me.heat + dt / ABILITY.ramp.time);
     else if (!held || now - me.lastFire > 600) me.heat = 0;
     const rate = (moonPilot() ? ASCEND.volley.rate : me.pilot ? EVENTS.ship.strikeRate : me.stats.fireRate * (me.stats.ramp ? 1 + (me.stats.ramp - 1) * me.heat : 1)) * 0.97;
@@ -4099,8 +4099,7 @@ let mist = 0;
 
 function updateSky(dt) {
   const t = Date.now() / 1000;
-  const a = t * ((Math.PI * 2) / 360);
-  sunDir.set(Math.cos(a), 0.3, Math.sin(a)).normalize();
+  sunDir.fromArray(sunDirection(Date.now(), sunNow));
   sun.position.copy(sunDir).multiplyScalar(200);
   tmpA.copy(camera.position).normalize();
   mist = clamp(mist + (eventOn('fog') ? dt : -dt) / 2, 0, 1);

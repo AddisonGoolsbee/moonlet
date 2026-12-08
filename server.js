@@ -5,8 +5,8 @@ import zlib from 'node:zlib';
 import { WebSocketServer } from 'ws';
 import {
   R, TICK_MS, JUMP_DODGE, PLAYER_RADIUS, LEVEL_CAP, EVOLVE_LEVELS, POPULATION, PROTECT_MS, RESPAWN_MS,
-  DEATH_LEVEL_KEEP, RARITY_WEIGHTS, UNDERDOG, REIGN, ASCEND, DEATH_SCORE_KEEP, STOMP_RADIUS, STOMP_FALLOFF, STOMP_HOP, SWIM, SPAWN_CLEARANCE, LUCKY, maxHpAt, xpNeed, bounty, sizeOf, paceOf, sunDirection, isNight, NODE_TYPES,
-  CRITTERS, CRITTER_KEYS, ENRAGE, ABILITY, PLACES, EVENTS, SHOT_KIND, CLASSES, CLASS_KEYS, evolutionsOf,
+  DEATH_LEVEL_KEEP, RARITY_WEIGHTS, REIGN, ASCEND, DEATH_SCORE_KEEP, STOMP_RADIUS, STOMP_FALLOFF, STOMP_HOP, SWIM, SPAWN_CLEARANCE, LUCKY, maxHpAt, xpNeed, bounty, sizeOf, paceOf, sunDirection, isNight, NODE_TYPES,
+  CRITTERS, CRITTER_KEYS, ENRAGE, DARK_XP, ABILITY, PLACES, EVENTS, SHOT_KIND, CLASSES, CLASS_KEYS, evolutionsOf,
   classForLevel, CARDS, deriveStats, MEND, shotRange, shotPosition, spreadOf, MAX_ELEVATION, PLAYER_HEIGHT, JUMP_GRAVITY, GRAVITY, JUMP_COOLDOWN, AIR_DODGE, makeWorld,
   FIRE_CEILING, NODE_PAD, WARP, arc, arcY, arcV, arcLeft, diveY, noSlows, slowPace, critterBase, diveScale,
 } from './shared/world.js';
@@ -108,6 +108,8 @@ const CRITTER_HABITS = {
 const METEOR_NEAR = 9;
 const METEOR_NEAR_SHARE = 0.8;
 const FINALE_CROWD = 20;
+const DARK_TRIES = 40;
+const SPAWN_SUN = 1 / 3;
 const FINALE_BURN_RADIUS = 8;
 const GOLD_RING = [16.5, 23.5];
 const SWARM_SPREAD = 5;
@@ -788,6 +790,7 @@ const reignBoost = (pl) => (reign.id === pl.id ? REIGN.multiplier[reign.stage] :
 const untouchable = (pl, now) => pl.piloting || isDiving(pl, now) || isProtected(pl, now);
 const inSprings = (p) => dist(p, lm.springs) <= PLACES.springs.radius;
 const eclipsed = () => timed !== null && timed.k === 'eclipse';
+const dark = (p) => eclipsed() || isNight(p, sun);
 const moonFoe = (id) => boss !== null && boss.state === 2 && boss.pilot !== id;
 
 function snapshot(now) {
@@ -832,15 +835,17 @@ function spawnGap(p, self, floor = 0) {
   return gap;
 }
 
-function spawnPointFor(self) {
-  const safe = spawnPoints.filter((p) => spawnGap(p, self, SPAWN_CLEARANCE) >= SPAWN_CLEARANCE);
+function spawnPointFor(self, now) {
+  sunDirection(now, sun);
+  const sunny = [...spawnPoints].sort((a, b) => dot(b, sun) - dot(a, sun)).slice(0, Math.ceil(spawnPoints.length * SPAWN_SUN));
+  const safe = sunny.filter((p) => spawnGap(p, self, SPAWN_CLEARANCE) >= SPAWN_CLEARANCE);
   if (safe.length) return farFromPlayers(safe, self);
-  const gaps = spawnPoints.map((p) => spawnGap(p, self));
-  return spawnPoints[gaps.indexOf(Math.max(...gaps))].slice();
+  const gaps = sunny.map((p) => spawnGap(p, self));
+  return sunny[gaps.indexOf(Math.max(...gaps))].slice();
 }
 
 function place(pl, now) {
-  pl.p = spawnPointFor(pl);
+  pl.p = spawnPointFor(pl, now);
   pl.was = pl.p;
   pl.f = tangent(pl.p, Math.abs(pl.p[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]);
   pl.y = 0;
@@ -958,7 +963,7 @@ function evolve(pl, cls) {
 
 function gainXp(pl, base, kind, name) {
   if (pl.dead || pl.frozen) return;
-  const n = Math.round(kind === 'kill' || kind === 'assist' ? base : base * XP_SCALE * pl.stats.xpGain * (eclipsed() ? EVENTS.eclipse.xp : 1));
+  const n = Math.round(kind === 'kill' || kind === 'assist' ? base : base * XP_SCALE * pl.stats.xpGain * (dark(pl.p) ? DARK_XP : 1));
   if (n <= 0) return;
   if (pl.bot) pl.bot.rew += REWARD.xp * Math.min(REWARD.xpCap, n / xpNeed(pl.level));
   pl.score += Math.round(n * reignBoost(pl));
@@ -1044,19 +1049,13 @@ function regenerate(pl, now, dt) {
   if (pl.hp < pl.maxHp && inSprings(pl.p)) heal(pl, PLACES.springs.heal * dt);
 }
 
-function underdog(source, victim) {
-  const gap = victim.level - source.level;
-  if (!(gap > 0 || gap < 0)) return 1;
-  return gap > 0 ? Math.min(UNDERDOG.max, 1 + UNDERDOG.perLevel * gap) : Math.max(UNDERDOG.min, 1 + (UNDERDOG.perLevel / 2) * gap);
-}
-
 const causeOf = (source) => (players.has(source.id) ? 'a player' : source.name);
 
 function hurtPlayer(pl, damage, source, now, powered) {
   if (pl.dead || untouchable(pl, now)) return 0;
   if (source.stats?.execute && pl.hp < ABILITY.execute.below * pl.maxHp) damage *= 1 + source.stats.execute;
   if (source.stats) passPotato(source, pl, now);
-  let dealt = Math.min(pl.hp, damage * pl.stats.fragile * underdog(source, pl) * (1 - Math.min(pl.stats.resist, 0.5)));
+  let dealt = Math.min(pl.hp, damage * pl.stats.fragile * (1 - Math.min(pl.stats.resist, 0.5)));
   if (dealt >= pl.hp && pl.stats.lastStand > 0 && !pl.standSpent) {
     dealt = Math.max(0, pl.hp - 1);
     pl.standSpent = true;
@@ -2098,7 +2097,7 @@ function critterTick(critter, now, dt) {
   if (timedIs('blackhole') && drawIn(critter, now, dt)) return;
   const { def } = critter;
   if (def.sense === 0) return;
-  const mad = critter.owner === 0 && (critter.frenzy || eclipsed() || isNight(critter.p, sun));
+  const mad = critter.owner === 0 && (critter.frenzy || dark(critter.p));
   critter.touchIn -= dt;
   critter.phaseLeft -= dt;
   const prey = preyOf(critter, critter.prey ? Infinity : def.sense * (mad ? ENRAGE.sense : 1), now);
@@ -2382,15 +2381,27 @@ function spawnPointNear(p, want) {
   return best.slice();
 }
 
-function meteorTarget() {
-  const alive = [...players.values()].filter((pl) => !pl.dead);
-  if (!alive.length || Math.random() >= METEOR_NEAR_SHARE) return randomLand();
-  const pl = pickOne(alive), { below, share } = EVENTS.meteor.gentle;
-  return pl.level < below && Math.random() >= share ? randomLand() : scatter(pl.p, METEOR_NEAR);
+function shadeAt(r, at) {
+  const then = sunDirection(at, [0, 0, 0]);
+  return (p) => eclipsed() || isNight(p, then, r / R);
 }
 
-function crowdSpot() {
-  const alive = [...players.values()].filter((pl) => !pl.dead);
+function darkLand(shaded) {
+  for (let i = 0; i < DARK_TRIES; i++) {
+    const p = randomLand();
+    if (shaded(p)) return p;
+  }
+  return null;
+}
+
+function meteorTarget(shaded) {
+  const prey = [...players.values()].filter((pl) => !pl.dead && dark(pl.p));
+  const p = prey.length && Math.random() < METEOR_NEAR_SHARE ? scatter(pickOne(prey).p, METEOR_NEAR) : null;
+  return p && shaded(p) ? p : darkLand(shaded);
+}
+
+function crowdSpot(fits = () => true) {
+  const alive = [...players.values()].filter((pl) => !pl.dead && fits(pl.p));
   let best = null, bestCount = 0;
   for (const pl of alive) {
     const count = alive.filter((other) => dist(pl.p, other.p) <= FINALE_CROWD).length;
@@ -2399,7 +2410,7 @@ function crowdSpot() {
       bestCount = count;
     }
   }
-  return best ?? randomLand();
+  return best;
 }
 
 function rockSpec(kind) {
@@ -2448,11 +2459,13 @@ function runMeteor(now, dt) {
   meteor.nextIn -= dt;
   if (meteor.left > 0 && meteor.nextIn <= 0) {
     meteor.nextIn += cfg.every;
-    dropRock(meteorTarget(), cfg.warn, 'shower', now);
+    const p = meteorTarget(shadeAt(cfg.radius, now + cfg.warn * 1000));
+    if (p) dropRock(p, cfg.warn, 'shower', now);
   }
   if (meteor.left <= 0 && !meteor.finale) {
     meteor.finale = true;
-    dropRock(crowdSpot(), cfg.finaleWarn, 'big', now);
+    const shaded = shadeAt(cfg.finaleRadius, now + cfg.finaleWarn * 1000), p = crowdSpot(shaded) ?? darkLand(shaded);
+    if (p) dropRock(p, cfg.finaleWarn, 'big', now);
   }
   if (!meteor.finale || falling.some((rock) => rock.kind === 'shower' || rock.kind === 'big')) return true;
   meteor = null;
@@ -2898,7 +2911,7 @@ const EVENT_START = {
   shuffle: () => startTimed('shuffle', null, { tickIn: EVENTS.shuffle.delay }),
   fog: () => startTimed('fog', null),
   potato: startPotato,
-  blackhole: () => startTimed('blackhole', null, { p: spawnPointNear(crowdSpot(), EVENTS.blackhole.near).map(r4) }),
+  blackhole: () => startTimed('blackhole', null, { p: spawnPointNear(crowdSpot() ?? randomLand(), EVENTS.blackhole.near).map(r4) }),
   giant: startGiant,
 };
 

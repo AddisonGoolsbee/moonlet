@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Prints the numbers that decide fights, straight from shared/world.js, so a change can be checked against written targets before it ships.
-import { CLASSES, CLASS_KEYS, CARDS, CRITTERS, NODE_TYPES, ABILITY, UNDERDOG, JUMP_GRAVITY, deriveStats, maxHpAt, shotRange, xpNeed, xpTotal, bounty } from '../shared/world.js';
+import { CLASSES, CLASS_KEYS, CARDS, CRITTERS, NODE_TYPES, ABILITY, JUMP_GRAVITY, deriveStats, maxHpAt, shotRange, xpNeed, xpTotal, bounty } from '../shared/world.js';
 
 const TARGETS = {
   ttkSameClass: [3, 6],
@@ -31,11 +31,7 @@ function profile(cls, level) {
   return { cls, level, hp: maxHpAt(s, level), dps: direct + drones + melee, burst: s.damage * s.barrels, range: shotRange(s), speed: s.moveSpeed, stomp: s.stomp, resist: Math.min(s.resist, 0.5) };
 }
 
-function underdog(attacker, victim) {
-  const gap = victim.level - attacker.level;
-  return gap > 0 ? Math.min(UNDERDOG.max, 1 + UNDERDOG.perLevel * gap) : Math.max(UNDERDOG.min, 1 + (UNDERDOG.perLevel / 2) * gap);
-}
-const ttk = (a, v) => v.hp / (a.dps * (1 - v.resist) * underdog(a, v));
+const ttk = (a, v) => v.hp / (a.dps * (1 - v.resist));
 const flag = (value, [lo, hi]) => (value < lo ? ' LOW' : value > hi ? ' HIGH' : '');
 const pad = (text, n) => String(text).padEnd(n);
 
@@ -50,7 +46,7 @@ for (const level of [1, 10, 20, 30]) {
   }
 }
 
-console.log('\nVeteran edge (how many times longer the low level needs than the high level, same class, underdog rule included)');
+console.log('\nVeteran edge (how many times longer the low level needs than the high level, same class)');
 for (const [low, high] of [[1, 10], [5, 15], [10, 20], [10, 30]]) {
   const a = profile('sprout', low), b = profile('sprout', high), edge = ttk(a, b) / ttk(b, a);
   console.log(`  level ${low} vs ${high}: ${ttk(a, b).toFixed(1)}s vs ${ttk(b, a).toFixed(1)}s, edge ${edge.toFixed(2)}x${flag(edge, TARGETS.veteranEdge)}`);

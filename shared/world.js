@@ -10,7 +10,6 @@ export const LEVEL_CAP = 30;
 export const EVOLVE_LEVELS = [10, 20];
 export const POPULATION = 10;
 export const PROTECT_MS = 3000;
-export const UNDERDOG = { perLevel: 0.015, max: 1.5, min: 0.8 };
 export const SHOT_CANCEL = { ratio: 1.5, survive: 0.25 };
 export const REIGN = {
   steps: [2500, 5000, 10000, 20000],
@@ -79,7 +78,7 @@ export function sunDirection(ms, out) {
   out[2] = Math.sin(a) / len;
   return out;
 }
-export const isNight = (p, sun) => p[0] * sun[0] + p[1] * sun[1] + p[2] * sun[2] < -0.1;
+export const isNight = (p, sun, margin = 0) => p[0] * sun[0] + p[1] * sun[1] + p[2] * sun[2] < -0.1 - margin;
 
 export const MEND = { delay: 8, rate: 0.08 };
 
@@ -116,6 +115,7 @@ export const LEAP_RISE = 5;
 export const leapHeight = (share) => (share > 0 && share < 1 ? Math.sin(share * Math.PI) * LEAP_RISE : 0);
 export const critterBase = (def, leapShare) => (def.lift ?? 0) + leapHeight(leapShare);
 export const ENRAGE = { speed: 1.35, touch: 1.5, sense: 1.4 };
+export const DARK_XP = 1.5;
 
 export const ABILITY = {
   goo: { seconds: 3, radius: 3.2, dps: 7.48, slow: 0.28 },
@@ -184,12 +184,12 @@ export const EVENTS = {
   potato: { duration: 30, near: 6, blast: 140, pass: 1.2 },
   blackhole: { duration: 30, grow: 2.5, near: 14, pull: 0.5, core: 3, dps: 90, shake: 25 },
   giant: { duration: 40, scale: 2.5, damage: 2, hp: 3, xp: 700, survive: 900, camera: 1.6 },
-  meteor: { duration: 22, every: 0.2, warn: 1.3, radius: 5.5, damage: 130, burn: 10, burnDps: 45, finaleWarn: 6, finaleRadius: 13, finaleDamage: 700, gentle: { below: 5, share: 0.3 } },
+  meteor: { duration: 22, every: 0.2, warn: 1.3, radius: 5.5, damage: 130, burn: 10, burnDps: 45, finaleWarn: 6, finaleRadius: 13, finaleDamage: 700 },
   swarm: { pack: [4, 10], duration: 45, near: 28, mix: [['blob', 0.36], ['popper', 0.24], ['spitter', 0.21], ['charger', 0.19]], golem: 0.3 },
   gold: { life: 45 },
   gravity: { duration: 30, scale: 0.35 },
   moon: { duration: 110, descend: 6, radius: 5, baseHp: 4000, hpPerHuman: 800, ringEvery: 3, ringShots: 16, shotSpeed: 15, shotRange: 70, shotDamage: 45, shotRadius: 0.75, spawnEvery: 9, speed: 1.6, xp: 1500 },
-  eclipse: { duration: 40, xp: 2 },
+  eclipse: { duration: 40 },
   bounty: { duration: 45, multiplier: 2 },
   hill: { duration: 45, radius: 14, every: 2, xp: 50, share: 0.08 },
   flood: { duration: 35, rise: 1.4, swell: 5 },
