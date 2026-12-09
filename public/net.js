@@ -3,11 +3,12 @@ import {
   sizeOf, CLASSES, R, PROTECT_MS, CARD_BY_ID, cardText, configureWorld, makeWorld, RESPAWN_MS, DEATH_LEVEL_KEEP, GRAVITY, CRITTERS, REIGN, PLAYER_RADIUS, SWIM, EVENTS, LUCKY, ASCEND, ABILITY,
 } from '../shared/world.js';
 import { PLAYER_ROW, decodeFlags, PLAYER_FLAG } from '../shared/protocol.js';
+import { ROOM_CODE } from '../shared/rooms.js';
 import { hud } from './hud.js';
 import { coach } from './coach.js';
 import { lobby } from './lobby.js';
 import { state } from './state.js';
-import { dropAvatar, me, addAvatar, send, capturePointer, resetMotion, touch, takeOff, setZip } from './main.js';
+import { dropAvatar, me, addAvatar, resetMotion, takeOff, setZip } from './main.js';
 import { roster, avatars, tmpA, ground, timed, nodeViews, params, anyTangent, roomCode, shots, serverNow, critters, screenPoint, tmpB, tangentize, tmpC, scene } from './scene.js';
 import { moon } from './sky.js';
 import { ocean, buildPlanet, buildNodes, hurtNodes, setLucky, writeNode, setNodeHp } from './planet.js';
@@ -20,6 +21,7 @@ import { applyCritters, buildCritters, telegraph } from './critters.js';
 import { applyBoss, applyShip, addMeteor, startBlackhole, startHill, giantMark, potatoBlast, potato, boss, ship, endHill, endBlackhole } from './events.js';
 import { nearness, applyVisitors, tour, eye, startKillcam, stopKillcam } from './camera.js';
 import { rank, markAttacker, reign, banner } from './ui.js';
+import { capturePointer, touch } from './input.js';
 
 const CRITTER_COLOR = { blob: '#35c7b0', hopper: '#ff8ad1', spitter: '#6fc04f', golem: '#8d939c', sentinel: '#bff6ff', golden: '#ffd23f', shard: '#fff3a6', turret: '#7ad155' };
 const life = { at: 0, kills: 0, score: 0 };
@@ -159,7 +161,7 @@ function setTimed(k, name, until) {
   timed.set(k, { name, until });
 }
 
-export const handlers = {
+const handlers = {
   hello(m) {
     state.serverOffset = m.now - performance.now();
     tour.id = m.visitor;
@@ -756,3 +758,38 @@ export const handlers = {
     }
   },
 };
+
+let ws;
+
+export function connect() {
+  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws${roomCode ? `?room=${encodeURIComponent(roomCode)}` : ''}`);
+  hud.setStatus('Connecting…');
+  ws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    handlers[m.t](m);
+  };
+  ws.onclose = () => {
+    me.playing = false;
+    tour.on = false;
+    hud.setTouring(false);
+    stopKillcam();
+    document.exitPointerLock();
+    hud.setPlaying(false);
+    hud.hideDeath();
+    hud.hideCards();
+    hud.showStart();
+    if (roomCode && !ROOM_CODE.test(roomCode)) return lobby.gone();
+    hud.setStatus('Lost the server. Reconnecting…');
+    const check = () => fetch(roomCode ? `/api/rooms/${roomCode}` : '/', { cache: 'no-store' }).then((r) => {
+      if (r.ok) location.reload();
+      else if (roomCode && r.status === 404) {
+        clearInterval(poll);
+        lobby.gone();
+      }
+    }, () => {});
+    const poll = setInterval(check, 2000);
+    if (roomCode) check();
+  };
+}
+
+export const send = (m) => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m)); };

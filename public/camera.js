@@ -3,11 +3,13 @@ import { R, LEVEL_CAP, EVENTS } from '../shared/world.js';
 import { hud } from './hud.js';
 import { audio as sound } from './audio.js';
 import { state } from './state.js';
-import { me, send, keys, moonPilot } from './main.js';
+import { me, moonPilot } from './main.js';
 import { clamp, scene, orient, anyTangent, tmpB, camera, tmpD, tangentize, smooth, tmpA, Y_AXIS, eventOn, avatars, roster, critters, tmpQ, tmpQ2, ground } from './scene.js';
 import { propMaterial } from './planet.js';
 import { placeGeos } from './places.js';
 import { giantMark, ship } from './events.js';
+import { send } from './net.js';
+import { keys } from './input.js';
 
 const TOUR = { altitude: 15, scale: 1.5, speed: 11, maxSpeed: 22, accel: 8, turn: 0.7, reach: 24, dist: 15, pitch: 0.4, entry: 2.5 };
 export const tour = {

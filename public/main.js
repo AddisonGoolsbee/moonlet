@@ -1,21 +1,18 @@
+// Keep models.js through state.js imported first and in this order: they make three.js objects, DOM nodes and listeners as they load.
 import * as THREE from 'three';
 import {
   R, PLACE_SCALE, EVENTS, BASE_STATS, PLACES, ABILITY, GRAVITY,
   SWIM, MAX_ELEVATION, JUMP_COOLDOWN, ASCEND, sizeOf, paceOf,
   JUMP_GRAVITY, FIRE_CEILING, NODE_PAD, WARP, arc, arcY, arcV, diveY, noSlows, slowPace, diveScale,
 } from '../shared/world.js';
-import { ROOM_CODE } from '../shared/rooms.js';
 import { Avatar } from './models.js';
 import { hud } from './hud.js';
 import { coach } from './coach.js';
-import { lobby } from './lobby.js';
-import { audio as sound } from './audio.js';
+import './lobby.js';
+import './audio.js';
 import { state } from './state.js';
-import { handlers } from './net.js';
-import {
-  scene, Y_AXIS, tmpB, tmpC, tmpA, tangentize, ground, camera, clamp, nodeViews, tmpColor, serverNow, avatars, roster, shots,
-  critters, screenPoint, eventOn, orient, roomCode, canvas, coarse, render,
-} from './scene.js';
+import { connect, send } from './net.js';
+import { scene, Y_AXIS, tmpB, tmpC, tmpA, tangentize, ground, camera, clamp, nodeViews, tmpColor, serverNow, avatars, roster, shots, critters, screenPoint, eventOn, orient, render } from './scene.js';
 import { initSky, updateClouds, updateSky } from './sky.js';
 import { initGhosts, updateNodes, fadeOccluders } from './planet.js';
 import { initPlaces, places, veil, eruptGeyser, updatePlaces } from './places.js';
@@ -24,8 +21,9 @@ import { initSound, play, sfx } from './sound.js';
 import { initShots, initAim, lobTilt, predictVolley, hopOf, JUMP_SHOW, dropStaleVolleys, updateShots, updateAim } from './shots.js';
 import { initCritters, updateCritters, updateTelegraphs } from './critters.js';
 import { initShip, initBlackhole, boss, potato, ship, hole, holeStrength, hill, updateGiant, updateBlackhole, updateMeteors, updateShip, updateMoon, updatePotato } from './events.js';
-import { initTour, tour, stopKillcam, startTour, leaveTour, killcam, updateTour, updateVisitors, updateCamera } from './camera.js';
-import { initGuides, pick, abilityState, beam, guide, updateHitMarker, updatePips, updateHud } from './ui.js';
+import { initTour, tour, killcam, updateTour, updateVisitors, updateCamera } from './camera.js';
+import { initGuides, beam, guide, updateHitMarker, updatePips, updateHud } from './ui.js';
+import { initInput, keys, touch, updateTouch } from './input.js';
 
 const SWIM_DEPTH = -1;
 
@@ -42,7 +40,7 @@ initParticles();
 
 initSound();
 
-const AUTO_KEY = 'moonlet.auto';
+export const AUTO_KEY = 'moonlet.auto';
 export const me = {
   id: 0,
   playing: false,
@@ -139,267 +137,12 @@ initBlackhole();
 
 initAim();
 
-const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws${roomCode ? `?room=${encodeURIComponent(roomCode)}` : ''}`);
-export const send = (m) => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m)); };
-hud.setStatus('Connecting…');
-ws.onmessage = (e) => {
-  const m = JSON.parse(e.data);
-  handlers[m.t](m);
-};
-ws.onclose = () => {
-  me.playing = false;
-  tour.on = false;
-  hud.setTouring(false);
-  stopKillcam();
-  document.exitPointerLock();
-  hud.setPlaying(false);
-  hud.hideDeath();
-  hud.hideCards();
-  hud.showStart();
-  if (roomCode && !ROOM_CODE.test(roomCode)) return lobby.gone();
-  hud.setStatus('Lost the server. Reconnecting…');
-  const check = () => fetch(roomCode ? `/api/rooms/${roomCode}` : '/', { cache: 'no-store' }).then((r) => {
-    if (r.ok) location.reload();
-    else if (roomCode && r.status === 404) {
-      clearInterval(poll);
-      lobby.gone();
-    }
-  }, () => {});
-  const poll = setInterval(check, 2000);
-  if (roomCode) check();
-};
+connect();
 
 hud.setPlaying(false);
 hud.showStart();
-export function capturePointer() {
-  if (touch.on || !me.playing || me.dead || document.pointerLockElement === canvas) return;
-  const lock = canvas.requestPointerLock();
-  if (lock) lock.catch(() => {});
-}
 
-for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, () => sound.unlock());
-hud.onPlay((name) => {
-  if (touch.on && document.fullscreenEnabled && !document.fullscreenElement) {
-    document.documentElement.requestFullscreen().then(() => screen.orientation.lock('landscape')).catch(() => {});
-  }
-  if (me.playing) return;
-  state.fullNote = '';
-  send({ t: 'join', name });
-});
-hud.onTour(startTour);
-hud.onLeaveTour(leaveTour);
-hud.onPick(pick);
-hud.onRespawn(() => send({ t: 'respawn' }));
-hud.onHome(() => {
-  if (!me.playing || !me.dead) return;
-  send({ t: 'leave' });
-  stopKillcam();
-  me.playing = false;
-  me.dead = false;
-  me.id = 0;
-  hud.setPlaying(false);
-  hud.hideDeath();
-  hud.showStart();
-});
-
-export const keys = new Set();
-let mouseFire = false, yawDelta = 0;
-const PICK_KEYS = { Digit1: 0, Digit2: 1, Digit3: 2 };
-window.addEventListener('keydown', (e) => {
-  if (tour.on) {
-    if (e.code === 'Escape') return leaveTour();
-    if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
-    keys.add(e.code);
-    return;
-  }
-  if (e.target.tagName === 'INPUT' || !me.playing) return;
-  if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
-  press(e.code, e.repeat);
-});
-
-function press(code, repeat) {
-  const e = { code, repeat };
-  if (!e.repeat && e.code in PICK_KEYS) pick(PICK_KEYS[e.code]);
-  if (!e.repeat && (e.code === 'ShiftLeft' || e.code === 'ShiftRight')) ability(performance.now());
-  if (!e.repeat && e.code === 'Space' && me.stats.pound && me.air && me.y > 0.6 && !me.pounding && !me.pilot) {
-    takeOff(-ABILITY.pound.slam, me.air.k || JUMP_GRAVITY, performance.now(), me.y);
-    me.intent |= 4;
-    me.pounding = true;
-    play('jump', 0.8);
-  }
-  if (!e.repeat && e.code === 'KeyG' && me.ascend) send({ t: 'ascend' });
-  if (!e.repeat && e.code === 'KeyE') {
-    me.auto = !me.auto;
-    localStorage.setItem(AUTO_KEY, me.auto ? 'on' : 'off');
-    hud.toast(me.auto ? 'Auto fire on' : 'Auto fire off');
-    coach.did('shoot');
-    coach.heard('auto');
-  }
-  keys.add(e.code);
-}
-
-export const touch = { on: coarse, move: null, look: null, x: 0, z: 0, turn: 0, tilt: 0 };
-const touchEl = document.getElementById('touch'), moveStick = document.getElementById('stick-move'), aimStick = document.getElementById('stick-aim');
-const jumpBtn = document.getElementById('touch-jump'), abilityBtn = document.getElementById('touch-ability');
-const STICK_REACH = 55, TURN_RATE = 3.2, TILT_RATE = 1.6;
-
-function stickRead(t, origin, el) {
-  let dx = t.clientX - origin.x, dy = t.clientY - origin.y;
-  const len = Math.hypot(dx, dy);
-  if (len > STICK_REACH) {
-    dx *= STICK_REACH / len;
-    dy *= STICK_REACH / len;
-  }
-  el.firstElementChild.style.transform = `translate(${dx}px, ${dy}px)`;
-  return len > STICK_REACH * 0.15 ? [dx / STICK_REACH, dy / STICK_REACH] : [0, 0];
-}
-
-function stickRelease(el) {
-  el.firstElementChild.style.transform = '';
-  el.classList.remove('is-on');
-}
-
-function touchMode() {
-  if (touch.on) return;
-  touch.on = true;
-  document.body.classList.add('is-touch');
-}
-
-canvas.addEventListener('touchstart', (e) => {
-  e.preventDefault();
-  touchMode();
-  if (!me.playing || me.dead) return;
-  for (const t of e.changedTouches) {
-    if (t.clientX < innerWidth / 2 && !touch.move) {
-      touch.move = { id: t.identifier, x: t.clientX, y: t.clientY };
-      moveStick.classList.add('is-on');
-    } else if (t.clientX >= innerWidth / 2 && !touch.look) {
-      touch.look = { id: t.identifier, x: t.clientX, y: t.clientY };
-      aimStick.classList.add('is-on');
-      mouseFire = true;
-    }
-  }
-}, { passive: false });
-
-canvas.addEventListener('touchmove', (e) => {
-  e.preventDefault();
-  for (const t of e.changedTouches) {
-    if (touch.move && t.identifier === touch.move.id) {
-      const [x, y] = stickRead(t, touch.move, moveStick);
-      touch.x = x;
-      touch.z = -y;
-    } else if (touch.look && t.identifier === touch.look.id) {
-      const [x, y] = stickRead(t, touch.look, aimStick);
-      touch.turn = Math.sign(x) * x * x;
-      touch.tilt = y;
-    }
-  }
-}, { passive: false });
-
-function touchEnd(e) {
-  for (const t of e.changedTouches) {
-    if (touch.move && t.identifier === touch.move.id) {
-      touch.move = null;
-      touch.x = touch.z = 0;
-      stickRelease(moveStick);
-    } else if (touch.look && t.identifier === touch.look.id) {
-      touch.look = null;
-      touch.turn = touch.tilt = 0;
-      stickRelease(aimStick);
-      mouseFire = false;
-    }
-  }
-}
-canvas.addEventListener('touchend', touchEnd);
-canvas.addEventListener('touchcancel', touchEnd);
-
-function holdButton(btn, down, up) {
-  btn.addEventListener('touchstart', (e) => {
-    e.preventDefault();
-    btn.classList.add('is-down');
-    down();
-  }, { passive: false });
-  const release = (e) => {
-    e.preventDefault();
-    btn.classList.remove('is-down');
-    up();
-  };
-  btn.addEventListener('touchend', release);
-  btn.addEventListener('touchcancel', release);
-}
-holdButton(jumpBtn, () => press('Space', false), () => keys.delete('Space'));
-holdButton(abilityBtn, () => ability(performance.now()), () => {});
-document.getElementById('prompt').addEventListener('click', () => {
-  const key = document.getElementById('prompt-key').textContent;
-  if (key === 'G' && me.ascend) send({ t: 'ascend' });
-  else if (key === 'Space') {
-    press('Space', false);
-    setTimeout(() => keys.delete('Space'), 150);
-  }
-});
-document.addEventListener('gesturestart', (e) => e.preventDefault());
-
-function updateTouch(dt) {
-  const show = touch.on && me.playing && !me.dead;
-  touchEl.style.display = show ? '' : 'none';
-  if (!show) return;
-  yawDelta -= touch.turn * TURN_RATE * dt;
-  me.pitch = clamp(me.pitch + touch.tilt * TILT_RATE * dt, 0.08, 1.25);
-  const { label } = abilityState(performance.now());
-  abilityBtn.hidden = label === null;
-  if (label !== null && abilityBtn.textContent !== label) abilityBtn.textContent = label;
-  const jump = me.swimming ? 'Dive' : me.stats.pound && me.y > 0.6 ? 'Slam' : 'Jump';
-  if (jumpBtn.textContent !== jump) jumpBtn.textContent = jump;
-}
-window.addEventListener('keyup', (e) => keys.delete(e.code));
-function releaseInput() {
-  keys.clear();
-  mouseFire = false;
-  touch.move = touch.look = null;
-  touch.x = touch.z = touch.turn = touch.tilt = 0;
-  stickRelease(moveStick);
-  stickRelease(aimStick);
-}
-window.addEventListener('blur', releaseInput);
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) releaseInput();
-});
-canvas.addEventListener('mousedown', (e) => {
-  if (!me.playing) return;
-  if (document.pointerLockElement !== canvas) {
-    capturePointer();
-    return;
-  }
-  if (e.button === 0) mouseFire = true;
-  if (e.button === 2) ability(performance.now());
-});
-window.addEventListener('mouseup', () => { mouseFire = false; });
-window.addEventListener('mousemove', (e) => {
-  if (document.pointerLockElement !== canvas) return;
-  yawDelta -= e.movementX * 0.0026;
-  me.pitch = clamp(me.pitch + e.movementY * 0.002, 0.08, 1.25);
-});
-canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-canvas.addEventListener('pointerdown', (e) => {
-  if (tour.on) tour.drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
-});
-window.addEventListener('pointermove', (e) => {
-  if (!tour.drag || tour.drag.id !== e.pointerId) return;
-  tour.yaw -= (e.clientX - tour.drag.x) * 0.005;
-  tour.pitch = clamp(tour.pitch + (e.clientY - tour.drag.y) * 0.004, -0.15, 1.35);
-  tour.drag.x = e.clientX;
-  tour.drag.y = e.clientY;
-});
-const endDrag = (e) => {
-  if (tour.drag?.id === e.pointerId) tour.drag = null;
-};
-window.addEventListener('pointerup', endDrag);
-window.addEventListener('pointercancel', endDrag);
-canvas.addEventListener('wheel', (e) => {
-  if (!tour.on) return;
-  e.preventDefault();
-  tour.dist = clamp(tour.dist * Math.exp(e.deltaY * 0.001), 7, 45);
-}, { passive: false });
+initInput();
 
 const moveDir = new THREE.Vector3(), rightDir = new THREE.Vector3(), nextP = new THREE.Vector3(), pullDir = new THREE.Vector3();
 
@@ -518,10 +261,10 @@ function updateZips(now) {
 export function resetMotion() {
   Object.assign(me, { air: null, intent: 0, zip: null, push: null, charge: 0, pounding: false, diving: false, dashUntil: 0, slows: noSlows(), warp: 0, warpTo: null });
   veil.style.opacity = '0';
-  mouseFire = false;
+  state.mouseFire = false;
 }
 
-function ability(now) {
+export function ability(now) {
   if (!me.playing || me.dead || now < me.abilityAt || me.zip) return;
   if (moonPilot()) {
     send({ t: 'act' });
@@ -621,15 +364,15 @@ function updateMe(dt, now) {
     return;
   }
   const turn = (keys.has('ArrowLeft') ? 1 : 0) - (keys.has('ArrowRight') ? 1 : 0);
-  const yaw = yawDelta + turn * 1.6 * dt;
-  yawDelta = 0;
+  const yaw = state.yawDelta + turn * 1.6 * dt;
+  state.yawDelta = 0;
   if (yaw) me.c.applyAxisAngle(me.p, yaw);
   me.pitch = clamp(me.pitch + ((keys.has('ArrowUp') ? 1 : 0) - (keys.has('ArrowDown') ? 1 : 0)) * dt, 0.08, 1.25);
   tangentize(me.c, me.p);
 
   me.moving = false;
   if (!me.dead) {
-    const dashing = now < me.dashUntil, held = mouseFire || keys.has('Enter') || keys.has('KeyF'), firing = held || me.auto;
+    const dashing = now < me.dashUntil, held = state.mouseFire || keys.has('Enter') || keys.has('KeyF'), firing = held || me.auto;
     me.swimming = !me.pilot && !me.zip && !me.air && state.world.height(me.p.x, me.p.y, me.p.z) < SWIM.depth + state.sea;
     const wasDiving = me.diving;
     const wasSwimming = me.wet;
@@ -747,9 +490,9 @@ function updateMe(dt, now) {
     else if (!held || now - me.lastFire > 600) me.heat = 0;
     const rate = (moonPilot() ? ASCEND.rocks.rate : me.pilot ? EVENTS.ship.laser.rate : me.stats.fireRate * (me.stats.ramp ? 1 + (me.stats.ramp - 1) * me.heat : 1)) * 0.97;
     const ready = (me.pilot || !soaking) && !me.swimming && me.y < FIRE_CEILING && now - me.lastFire >= 1000 / rate;
-    const charging = me.stats.charge === 1 && !me.pilot && mouseFire && ready;
+    const charging = me.stats.charge === 1 && !me.pilot && state.mouseFire && ready;
     if (charging) me.charge = Math.min(1, me.charge + dt / ABILITY.charge.time);
-    const release = me.charge > 0 && !mouseFire;
+    const release = me.charge > 0 && !state.mouseFire;
     const mine = avatars.get(me.id);
     if (mine) mine.av.setCharge(me.charge);
     if ((release || (firing && !charging)) && ready) {
