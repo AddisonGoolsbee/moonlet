@@ -591,6 +591,35 @@ const FX = {
   },
 };
 
+// dB per effect so effects in the same group sound equally loud (measured in tools: loudest 100 ms, K-weighted).
+const LEVEL_DB = {
+  // Shots
+  shoot: 4.8, shootHeavy: -2.1, shootLob: 3.1, shootEmber: 5.5, boulder: -8.9, laser: 2.0, rayGun: -2.8, moonRock: -5.3,
+  bossShot: -2.1, spitterSpit: 2.5,
+  // Hits
+  hit: 0.0, hitTree: 1.7, hitRock: 0.8, hitCrystal: -2.4, clash: -4.7, pop: -0.8, laserHit: 6.4,
+  // Breaks
+  breakTree: -1.3, breakRock: -0.7, breakCrystal: 0.7, breakPod: 2.6,
+  // Blasts and landings
+  shellLand: -2.8, gloopSplat: -2.8, boomPod: -1.7, meteorImpact: -1.1, stomp: 1.1, stompCrash: 2.0, potatoBlast: 5.3,
+  shipCrash: 5.2,
+  // Movement and water
+  jump: 2.4, land: 1.5, dash: 3.2, grapple: 2.1, swimEnter: 1.9, dive: -0.6, surface: 0.0, splash: -2.1, warpIn: -2.6,
+  warpOut: -9.1, geyser: -9.7,
+  // Critters
+  blobSquish: 0.0, critterDie: 0.6, popperFuse: -0.8, zap: -0.8, raise: 0.5,
+  // Rewards and UI
+  xp: 5.5, luckyBreak: -3.8, goldenChime: -2.9, cardOffer: 0.0, cardPick: -2.9, uiDeny: -3.7, countdownTick: 3.3,
+  potatoTick: 7.5, potatoToss: 0.8, joinGame: 2.7, plantTurret: -0.2,
+  // Player moments
+  levelUp: 2.4, evolveOffer: -0.6, evolve: -7.8, knockedOut: 0.0, respawn: -1.7, stasis: 0.0, reflect: 1.0,
+  // Events
+  meteorWarn: 1.9, meteorFinale: -10.5, eclipseStart: -7.2, swarmStart: 0.0, gravityStart: -0.9, bountyStart: 4.3,
+  moonWake: -11.3, moonDown: -8.5, shipLand: 1.0, shipBoard: 0.8, deathRay: 0.2,
+};
+
+for (const name in FX) if (!(name in LEVEL_DB)) throw new Error(`audio: ${name} has no LEVEL_DB entry`);
+
 const BIG = new Set([
   'luckyBreak', 'boomPod', 'knockedOut', 'respawn', 'levelUp', 'cardOffer', 'evolveOffer', 'evolve', 'meteorWarn',
   'meteorImpact', 'meteorFinale', 'eclipseStart', 'swarmStart', 'gravityStart', 'bountyStart', 'moonWake', 'moonDown',
@@ -896,8 +925,8 @@ function admit(level, t) {
   return true;
 }
 
-function play(name, opts) {
-  run(FX[name], BIG.has(name), TUNED.has(name), opts);
+function play(name, { volume = 1, ...opts }) {
+  run(FX[name], BIG.has(name), TUNED.has(name), { volume: volume * 10 ** (LEVEL_DB[name] / 20), ...opts });
 }
 
 function run(fx, big, tuned, { volume = 1, pitch = 1 }) {
@@ -945,6 +974,7 @@ function start([classes, global]) {
 // The building blocks of FX, and ways to hear a draft effect or a recording through the same mix (tools/sound-player).
 export const synth = { hz, choose, tone, noise, seq, brass, sparkles, bubbles, rubble, pluck, thump, SHOT_NOTES, SPARKLE_NOTES };
 export const effects = FX;
+export const levels = LEVEL_DB;
 
 export const preview = {
   fx(fx, { tuned = false, ...opts } = {}) {
