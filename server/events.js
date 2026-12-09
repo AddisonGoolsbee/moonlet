@@ -1,4 +1,4 @@
-import { EVENTS, R, sunDirection, isNight, xpNeed, PLACES, EVOLVE_LEVELS, LEVEL_CAP, REIGN, SHOT_KIND, ASCEND } from '../shared/world.js';
+import { EVENTS, R, sunDirection, isNight, xpNeed, PLACES, PLACE_SCALE, EVOLVE_LEVELS, LEVEL_CAP, REIGN, SHOT_KIND, ASCEND } from '../shared/world.js';
 import { SETTINGS, CLI } from './config.js';
 import { state, players, falling, critters, reign, shots, clock } from './state.js';
 import { tangent, advance, dist, pickOne, spawnPoints, randomLand, scatter, unit, r4, nodes, between, r2, lm, PLAIN_NODES, randomTangent, rotate, carry, flip } from './planet.js';
@@ -180,7 +180,7 @@ function tickHill(now, dt) {
   const cfg = EVENTS.hill;
   state.timed.tickIn += cfg.every;
   for (const pl of players.values()) {
-    if (!pl.dead && dist(pl.p, state.timed.p) <= cfg.radius) gainXp(pl, Math.max(cfg.xp, cfg.share * xpNeed(pl.level)), 'hill');
+    if (!pl.dead && dist(pl.p, state.timed.p) <= cfg.radius * PLACE_SCALE) gainXp(pl, Math.max(cfg.xp, cfg.share * xpNeed(pl.level)), 'hill');
   }
 }
 
@@ -195,7 +195,7 @@ export function spitLava(now, dt) {
   if (spitIn > 0) return;
   const cfg = PLACES.volcano.spit;
   spitIn = cfg.every;
-  const near = [...players.values()].filter((pl) => !pl.dead && !pl.piloting && dist(pl.p, lm.volcano) < PLACES.volcano.crater);
+  const near = [...players.values()].filter((pl) => !pl.dead && !pl.piloting && dist(pl.p, lm.volcano) < PLACES.volcano.crater * PLACE_SCALE);
   if (near.length) dropRock(scatter(pickOne(near).p, cfg.near), EVENTS.erupt.warn, 'fire', now);
 }
 

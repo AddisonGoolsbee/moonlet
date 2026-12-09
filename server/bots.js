@@ -1,6 +1,6 @@
 import path from 'node:path';
 import {
-  PLACES, POPULATION, CLASS_KEYS, JUMP_COOLDOWN, SWIM, JUMP_GRAVITY, EVENTS, R, shotPosition, shotRange, LEVEL_CAP, CLASSES, REIGN, STOMP_HOP, ASCEND, ABILITY, MAX_ELEVATION, diveScale, JUMP_DODGE,
+  PLACES, PLACE_SCALE, POPULATION, CLASS_KEYS, JUMP_COOLDOWN, SWIM, JUMP_GRAVITY, EVENTS, R, shotPosition, shotRange, LEVEL_CAP, CLASSES, REIGN, STOMP_HOP, ASCEND, ABILITY, MAX_ELEVATION, diveScale, JUMP_DODGE,
 } from '../shared/world.js';
 import { altitudeOf } from '../shared/shots.js';
 import { BOT_DIFFICULTY, ROOM_SETTINGS } from '../shared/rooms.js';
@@ -56,7 +56,7 @@ const BOT_HURT_MS = 2000;
 const BOT_FAIR_LEVEL = 3;
 const BOT_FAIR_GAP = 2;
 const BOT_GRUDGE_MS = 10000;
-const LAVA_KEEPOUT = PLACES.volcano.rim;
+const LAVA_KEEPOUT = PLACES.volcano.rim * PLACE_SCALE;
 
 let coverGrid = null, coverReach = 0, coverStamp = 0;
 
@@ -398,9 +398,9 @@ export function botSense(bot, now) {
   aim(water);
   put(dist(bot.p, lm.springs) / (2 * R));
   aim(lm.springs);
-  put(Math.min(1, dist(bot.p, lm.crown) / 40));
+  put(Math.min(1, dist(bot.p, lm.crown) / (40 * PLACE_SCALE)));
   aim(lm.crown);
-  put(Math.min(1, Math.max(0, dist(bot.p, lm.volcano) - LAVA_KEEPOUT) / 20));
+  put(Math.min(1, Math.max(0, dist(bot.p, lm.volcano) - LAVA_KEEPOUT) / (20 * PLACE_SCALE)));
   aim(lm.volcano);
   flag(peril);
   put(peril ? Math.max(0, Math.min(1, peril[0] / 10)) : 1);
@@ -409,7 +409,7 @@ export function botSense(bot, now) {
 
   const hill = timedIs('hill'), hole = timedIs('blackhole'), docked = state.ship && state.ship.state === 2, golden = critters.get(state.goldenId);
   flag(hill);
-  flag(hill && dist(bot.p, state.timed.p) <= EVENTS.hill.radius);
+  flag(hill && dist(bot.p, state.timed.p) <= EVENTS.hill.radius * PLACE_SCALE);
   put(hill ? dist(bot.p, state.timed.p) / (2 * R) : 0);
   aim(hill && state.timed.p);
   flag(hole);

@@ -1,8 +1,8 @@
-import { CRITTERS, PLACES, R, CRITTER_KEYS, noSlows, ABILITY, EVENTS, JUMP_DODGE, SHOT_KIND, ENRAGE, sunDirection } from '../shared/world.js';
+import { CRITTERS, PLACES, R, PLACE_SCALE, CRITTER_KEYS, noSlows, ABILITY, EVENTS, JUMP_DODGE, SHOT_KIND, ENRAGE, sunDirection } from '../shared/world.js';
 import { SETTINGS } from './config.js';
 import { critters, state, players, shots, sun } from './state.js';
 import {
-  spawnPoints, highPoints, lm, NO_NODES, bucket, heightAt, world, LAND_MIN, unit, advance, dist, tangent, rotate, cellOf, randomTangent, scatter, between, flip, CRITTER_BODY, r4,
+  spawnPoints, highPoints, lm, NO_NODES, bucket, heightAt, world, LAND_MIN, unit, advance, dist, tangent, rotate, cellOf, randomTangent, scatter, between, flip, CRITTER_BODY, r4, SENTINEL_SENSE,
 } from './planet.js';
 import {
   farFromPlayers, trimOwned, untouchable, nearestFoe, hurtPlayer, dark,
@@ -49,8 +49,8 @@ let nextCritterId = 1;
 
 const CRITTER_HOME = { blob: spawnPoints, hopper: spawnPoints, spitter: spawnPoints, golem: highPoints, popper: spawnPoints, charger: spawnPoints };
 export const posts = [
-  ...lm.sentinels.map((p) => ({ type: 'sentinel', p, wait: CRITTERS.sentinel.respawn, extra: {}, left: 0, critter: null })),
-  ...lm.lair.map((p, i) => ({ type: i < PLACES.volcano.lair.chargers ? 'charger' : 'golem', p, wait: PLACES.volcano.lair.respawn, extra: { temp: true, anchor: lm.volcano }, left: 0, critter: null })),
+  ...lm.sentinels.map((p) => ({ type: 'sentinel', p, wait: CRITTERS.sentinel.respawn, extra: { sense: SENTINEL_SENSE }, left: 0, critter: null })),
+  ...lm.lair.map((p, i) => ({ type: i < PLACES.volcano.lair.chargers ? 'charger' : 'golem', p, wait: PLACES.volcano.lair.respawn, extra: { temp: true, anchor: lm.volcano, leash: WARDEN_LEASH * PLACE_SCALE }, left: 0, critter: null })),
 ];
 const manPost = (post) => { post.critter = spawnCritter(post.type, post.p.slice(), { ...post.extra, post }); };
 
@@ -219,7 +219,7 @@ export function spawnCritter(type, p, extra) {
   const def = CRITTERS[type];
   const critter = {
     id: nextCritterId++, type, ti: CRITTER_KEYS.indexOf(type), def, p, f: randomTangent(p), hp: def.hp,
-    owner: 0, minion: false, temp: false, frenzy: false, prey: 0, post: null, anchor: null, life: Infinity,
+    owner: 0, minion: false, temp: false, frenzy: false, prey: 0, post: null, anchor: null, leash: WARDEN_LEASH, sense: def.sense, life: Infinity,
     walker: newWalker(), trail: null, moving: false, phaseLeft: 0, fuseAt: 0, rush: null, rushAt: 0, smash: null, slamAt: 0, leapAt: 0, jink: 0, touchIn: 0, burn: null, slows: noSlows(), hunt: false,
     vel: [0, 0, 0], was: p,
     shootIn: def.shoot ? Math.random() * def.shoot.every : 0, burstLeft: 0, burstIn: 0,
@@ -359,7 +359,7 @@ function critterTick(critter, now, dt) {
   const mad = critter.owner === 0 && (critter.frenzy || dark(critter.p));
   critter.touchIn -= dt;
   critter.phaseLeft -= dt;
-  const prey = preyOf(critter, critter.prey ? Infinity : def.sense * (mad ? ENRAGE.sense : 1), now);
+  const prey = preyOf(critter, critter.prey ? Infinity : critter.sense * (mad ? ENRAGE.sense : 1), now);
   if (def.shoot) shootTick(critter, prey, now, dt);
   if (def.speed === 0) return;
   const habits = CRITTER_HABITS[critter.type];
@@ -410,7 +410,7 @@ function critterTick(critter, now, dt) {
     }
   }
   const step = walk(critter.walker, critter.p, dir, (speed * dt) / R, dt, onLand);
-  if (!step || (critter.anchor && dist(step.pos, critter.anchor) > WARDEN_LEASH)) {
+  if (!step || (critter.anchor && dist(step.pos, critter.anchor) > critter.leash)) {
     if (!line) critter.f = flip(critter.f);
     return;
   }

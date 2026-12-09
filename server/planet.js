@@ -1,4 +1,4 @@
-import { makeWorld, NODE_TYPES, NODE_PAD, LUCKY, PLACES, CRITTERS, R, SWIM, CLASS_KEYS, deriveStats } from '../shared/world.js';
+import { makeWorld, NODE_TYPES, NODE_PAD, LUCKY, PLACES, CRITTERS, R, PLACE_SCALE, SWIM, CLASS_KEYS, deriveStats } from '../shared/world.js';
 import { SEED } from './config.js';
 
 const NODE_CLEARANCE = 2;
@@ -21,7 +21,8 @@ for (const node of nodes) node.lucky = rollLucky(node);
 export const NODE_AT = Float64Array.from(nodes.flatMap((n) => n.p));
 export const NODE_RATE = Float64Array.from(nodes, (n) => (n.def.blast ? -1 : n.def.xp / n.def.hp));
 
-const CROWN_KEEPOUT = PLACES.crown.sentinelRing[1] + CRITTERS.sentinel.sense * Math.min(1, R / 54) + 3;
+export const SENTINEL_SENSE = CRITTERS.sentinel.sense * Math.min(1, PLACE_SCALE);
+const CROWN_KEEPOUT = (PLACES.crown.sentinelRing[1] + 3) * PLACE_SCALE + SENTINEL_SENSE;
 
 export const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 export const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -87,8 +88,8 @@ export function randomLand() {
 }
 
 function awayFromPlaces(p) {
-  return dist(p, lm.crown) > CROWN_KEEPOUT && dist(p, lm.volcano) > PLACES.volcano.radius + 2
-    && dist(p, lm.springs) > 10 && lm.holes.every((hole) => dist(p, hole) > 7);
+  return dist(p, lm.crown) > CROWN_KEEPOUT && dist(p, lm.volcano) > (PLACES.volcano.radius + 2) * PLACE_SCALE
+    && dist(p, lm.springs) > 10 * PLACE_SCALE && lm.holes.every((hole) => dist(p, hole) > 7 * PLACE_SCALE);
 }
 
 function findPoints(what, fits, least) {

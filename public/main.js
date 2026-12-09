@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  R, LEVEL_CAP, NODE_TYPES, CRITTER_KEYS, EVENTS, SHOT_KIND, BASE_STATS, CLASSES, PLACES, ABILITY, GRAVITY, SHOT_ALT,
+  R, PLACE_SCALE, LEVEL_CAP, NODE_TYPES, CRITTER_KEYS, EVENTS, SHOT_KIND, BASE_STATS, CLASSES, PLACES, ABILITY, GRAVITY, SHOT_ALT,
   AIR_DODGE, PLAYER_HEIGHT, PLAYER_RADIUS, SWIM, CRITTERS, LAUNCH_FADE, MAX_ELEVATION, JUMP_COOLDOWN, ASCEND, sizeOf, paceOf, shotRange, shotAltitude, spreadOf, sunDirection, isNight,
   JUMP_GRAVITY, FIRE_CEILING, NODE_PAD, WARP, MEND, LUCKY, arc, arcY, arcV, diveY, noSlows, slowShare, slowPace, leapHeight, critterBase, diveScale,
 } from '../shared/world.js';
@@ -691,8 +691,8 @@ const LAVA_SKIRT = 0.8, LAVA_SINK = 0.15;
 
 // The lava as one faceted sheet, like the sea: rings over the crater lake and each foot pool, strips down each river. Every face glows by how far it sits from the banks, and the dark outer faces are what the ground cuts into.
 function buildLava(L) {
-  const spots = [], cool = [], faces = [], vec = (p) => new THREE.Vector3(p[0], p[1], p[2]);
-  const level = (p) => R + state.world.height(p.x, p.y, p.z) + PLACES.volcano.dig - LAVA_SINK;
+  const skirt = LAVA_SKIRT * PLACE_SCALE, spots = [], cool = [], faces = [], vec = (p) => new THREE.Vector3(p[0], p[1], p[2]);
+  const level = (p) => R + state.world.height(p.x, p.y, p.z) + PLACES.volcano.dig * PLACE_SCALE - LAVA_SINK;
   const put = (dir, altitude, edge) => {
     spots.push(dir.x * altitude, dir.y * altitude, dir.z * altitude);
     cool.push(edge);
@@ -709,19 +709,19 @@ function buildLava(L) {
       const [from, near] = shore[(hi + n - 1) % n], [to, far] = shore[hi], span = (to - from + Math.PI * 2) % (Math.PI * 2);
       return near + (far - near) * (((turn - from + Math.PI * 2) % (Math.PI * 2)) / span);
     };
-    const step = 0.8, rows = Math.ceil((Math.max(...shore.map(([, reach]) => reach)) + LAVA_SKIRT) / (step * 0.866)) + 1, grid = new Map();
+    const step = 0.8 * PLACE_SCALE, rows = Math.ceil((Math.max(...shore.map(([, reach]) => reach)) + skirt) / (step * 0.866)) + 1, grid = new Map();
     const at = (i, j) => {
       const key = i * 1000 + j;
       if (!grid.has(key)) {
         const x = (i + (j & 1) * 0.5 + (hash(key) - 0.5) * 0.45) * step, y = (j + (hash(key + 77) - 0.5) * 0.45) * step * 0.866, reach = Math.hypot(x, y), bank = reachAt(Math.atan2(y, x));
-        const dir = new THREE.Vector3().copy(center).addScaledVector(u, x / R).addScaledVector(v, y / R).normalize(), edge = reach <= bank ? 0.75 * (reach / bank) ** 1.5 : 0.75 + 0.25 * Math.min(1, (reach - bank) / LAVA_SKIRT);
+        const dir = new THREE.Vector3().copy(center).addScaledVector(u, x / R).addScaledVector(v, y / R).normalize(), edge = reach <= bank ? 0.75 * (reach / bank) ** 1.5 : 0.75 + 0.25 * Math.min(1, (reach - bank) / skirt);
         grid.set(key, { id: put(dir, altitude, edge), out: reach - bank, dir });
         if (edge < 0.4 && hash(key + 5) < 0.5) places.vents.push({ dir, altitude, still: true });
       }
       return grid.get(key);
     };
     const face = (a, b, c) => {
-      if ((a.out + b.out + c.out) / 3 < LAVA_SKIRT * 0.85) faces.push(a.id, b.id, c.id);
+      if ((a.out + b.out + c.out) / 3 < skirt * 0.85) faces.push(a.id, b.id, c.id);
     };
     for (let j = -rows; j < rows; j++) {
       for (let i = -rows; i < rows; i++) {
@@ -737,7 +737,7 @@ function buildLava(L) {
     path.forEach((station, i) => {
       const side = tmpB.copy(path[Math.min(path.length - 1, i + 1)].dir).sub(path[Math.max(0, i - 1)].dir).cross(station.dir).normalize(), altitude = level(station.dir) + 0.03;
       const merge = 1 - 0.85 * Math.max(0, 1 - i / 2.5);
-      rows.push([[-station.r - LAVA_SKIRT, 1], [-station.r, 0.75], [-station.r * 0.4, 0.2], [station.r * 0.4, 0.2], [station.r, 0.75], [station.r + LAVA_SKIRT, 1]].map(([off, edge]) => put(tmpA.copy(station.dir).addScaledVector(side, off / R).normalize(), altitude, edge * merge)));
+      rows.push([[-station.r - skirt, 1], [-station.r, 0.75], [-station.r * 0.4, 0.2], [station.r * 0.4, 0.2], [station.r, 0.75], [station.r + skirt, 1]].map(([off, edge]) => put(tmpA.copy(station.dir).addScaledVector(side, off / R).normalize(), altitude, edge * merge)));
       if (i % 2) places.vents.push({ dir: station.dir, altitude, still: false });
     });
     for (let i = 0; i < rows.length - 1; i++) for (let j = 0; j < 5; j++) quad(rows[i][j], rows[i + 1][j], rows[i + 1][j + 1], rows[i][j + 1]);
@@ -777,7 +777,7 @@ for (const mesh of [smokeMesh, emberMesh, bubbleMesh, spatterMesh]) {
 
 // The volcano's own air: a smoke column that swells as it climbs, embers drifting up off the lava, and bubbles that grow on the lake and burst.
 function updateVolcano(dt, t) {
-  const top = R + PLACES.volcano.floor, pick = (list) => list[Math.floor(Math.random() * list.length)];
+  const top = R + PLACES.volcano.floor * PLACE_SCALE, pick = (list) => list[Math.floor(Math.random() * list.length)];
   anyTangent(places.volcano, tmpB);
   tmpD.crossVectors(places.volcano, tmpB);
   tmpQ.identity();
@@ -861,8 +861,8 @@ function buildPlaces() {
     rocks.setColorAt(i, i % 3 ? WHITE : tmpColor.set('#e4dac8'));
   });
   scene.add(rocks);
-  capMesh(places.springs, 8.6, R + 0.09, new THREE.MeshBasicMaterial({ color: '#5ff2d6', transparent: true, opacity: 0.86, depthWrite: false }));
-  ringMark(places.springs, PLACES.springs.radius, RING_GOLD, 0.09);
+  capMesh(places.springs, 8.6 * PLACE_SCALE, R + 0.09, new THREE.MeshBasicMaterial({ color: '#5ff2d6', transparent: true, opacity: 0.86, depthWrite: false }));
+  ringMark(places.springs, PLACES.springs.radius * PLACE_SCALE, RING_GOLD, 0.09);
   buildLava(L);
   for (const p of L.holes) {
     const dir = vec(p);
@@ -1025,7 +1025,7 @@ const hill = { ring: null, dir: new THREE.Vector3() };
 export function startHill(p) {
   endHill();
   hill.dir.set(p[0], p[1], p[2]).normalize();
-  hill.ring = ringMark(hill.dir, EVENTS.hill.radius, RING_GOLD);
+  hill.ring = ringMark(hill.dir, EVENTS.hill.radius * PLACE_SCALE, RING_GOLD);
 }
 
 export function endHill() {
@@ -3025,7 +3025,7 @@ function stepTo(dir, ang) {
 }
 
 const inPlace = (dir, radius) => me.p.distanceTo(dir) * R < radius;
-const inSprings = () => !me.air && inPlace(places.springs, PLACES.springs.radius);
+const inSprings = () => !me.air && inPlace(places.springs, PLACES.springs.radius * PLACE_SCALE);
 
 export const banner = (title, subtitle, kind) => {
   if (me.playing) hud.banner(title, subtitle, kind);
@@ -3329,7 +3329,7 @@ function updateMe(dt, now) {
       play('jump', 0.6);
       coach.did('jump');
     }
-    if (!me.toldHole && places.holes.some((h) => inPlace(h, 9))) {
+    if (!me.toldHole && places.holes.some((h) => inPlace(h, 9 * PLACE_SCALE))) {
       me.toldHole = true;
       hud.toast('A wormhole. Step in and you drop through the planet to the far side.');
     }
@@ -3343,7 +3343,7 @@ function updateMe(dt, now) {
       play('warpIn');
     }
     const soaking = inSprings();
-    if (!me.toldSprings && inPlace(places.springs, PLACES.springs.radius + 6)) {
+    if (!me.toldSprings && inPlace(places.springs, (PLACES.springs.radius + 6) * PLACE_SCALE)) {
       me.toldSprings = true;
       hud.toast('Hot springs. Stand in the gold ring to heal. No shooting while you soak.');
     }

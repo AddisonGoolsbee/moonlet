@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { TICK_MS, CRITTERS, ABILITY, CLASSES, LEVEL_CAP, EVOLVE_LEVELS, CLASS_KEYS, SWIM, PLACES, mulberry32, POPULATION } from '../shared/world.js';
+import { TICK_MS, CRITTERS, ABILITY, CLASSES, LEVEL_CAP, EVOLVE_LEVELS, CLASS_KEYS, SWIM, PLACES, PLACE_SCALE, mulberry32, POPULATION } from '../shared/world.js';
 import { forward, N_IN, N_LOGITS, N_HEADS, makeNet, setWeights, HEAD_OFFSET, accumulate } from '../brain.js';
 import { option, ARGV, SEED, CLI } from '../server/config.js';
 import { clock, bump, tally, arena, players, shots, critters, zones, state, falling, reign } from '../server/state.js';
@@ -241,14 +241,14 @@ function classifySpots() {
     let wet = 0, trees = 0;
     for (let i = 0; i < SPOT_SAMPLES; i++) if (heightAt(scatter(p, SPOT_NEAR[1])) < SWIM.depth) wet++;
     for (const node of nodes) if (dist(p, node.p) <= SPOT_NEAR[1]) trees++;
-    return { p, wet: wet / SPOT_SAMPLES, trees, hot: dist(p, lm.volcano) <= PLACES.volcano.radius + SPOT_NEAR[1] };
+    return { p, wet: wet / SPOT_SAMPLES, trees, hot: dist(p, lm.volcano) <= PLACES.volcano.radius * PLACE_SCALE + SPOT_NEAR[1] };
   });
   const dry = rows.filter((row) => row.wet === 0 && !row.hot), counts = dry.map((row) => row.trees).sort((a, b) => a - b);
   const sparse = counts[Math.floor(counts.length * 0.25)], dense = counts[Math.floor(counts.length * 0.75)];
   return {
     open: { centers: dry.filter((row) => row.trees <= sparse).map((row) => row.p), ring: SPOT_NEAR },
     water: { centers: rows.filter((row) => row.wet >= 0.25 && !row.hot).map((row) => row.p), ring: SPOT_NEAR },
-    volcano: { centers: [lm.volcano], ring: [PLACES.volcano.radius + 2, PLACES.volcano.radius + 12] },
+    volcano: { centers: [lm.volcano], ring: [PLACES.volcano.radius * PLACE_SCALE + 2, PLACES.volcano.radius * PLACE_SCALE + 12] },
     trees: { centers: dry.filter((row) => row.trees >= dense).map((row) => row.p), ring: SPOT_NEAR },
   };
 }

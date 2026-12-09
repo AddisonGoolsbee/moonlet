@@ -1,7 +1,7 @@
 import {
   R, TICK_MS, JUMP_DODGE, PLAYER_RADIUS, EVOLVE_LEVELS, PROTECT_MS, RESPAWN_MS,
   DEATH_LEVEL_KEEP, REIGN, ASCEND, STOMP_RADIUS, STOMP_FALLOFF, STOMP_HOP, SWIM, SPAWN_CLEARANCE, LUCKY, maxHpAt, bounty, sizeOf, paceOf, sunDirection, isNight,
-  ABILITY, PLACES, EVENTS, SHOT_KIND, CLASSES, evolutionsOf,
+  ABILITY, PLACES, PLACE_SCALE, EVENTS, SHOT_KIND, CLASSES, evolutionsOf,
   classForLevel, deriveStats, MEND, MAX_ELEVATION, PLAYER_HEIGHT, JUMP_GRAVITY, GRAVITY, JUMP_COOLDOWN,
   WARP, arc, arcY, arcV, arcLeft, diveY, noSlows, diveScale,
 } from './shared/world.js';
@@ -290,7 +290,7 @@ export const isDiving = (pl) => pl.under && !pl.dead;
 export const isProtected = (pl, now) => !pl.dead && now < pl.protectedUntil;
 export const shielded = (pl, now) => !pl.dead && now < pl.shieldUntil;
 export const untouchable = (pl, now) => pl.piloting || isDiving(pl, now) || isProtected(pl, now);
-export const inSprings = (pl) => !pl.air && dist(pl.p, lm.springs) <= PLACES.springs.radius;
+export const inSprings = (pl) => !pl.air && dist(pl.p, lm.springs) <= PLACES.springs.radius * PLACE_SCALE;
 export const eclipsed = () => state.timed !== null && state.timed.k === 'eclipse';
 export const dark = (p) => eclipsed() || isNight(p, sun);
 export const moonFoe = (id) => state.boss !== null && state.boss.state === 2 && state.boss.pilot !== id;
