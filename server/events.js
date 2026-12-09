@@ -71,7 +71,9 @@ function spawnPointNear(p, want) {
 
 function meteorTarget() {
   const alive = [...players.values()].filter((pl) => !pl.dead);
-  return alive.length && Math.random() < METEOR_NEAR_SHARE ? scatter(pickOne(alive).p, METEOR_NEAR) : randomLand();
+  if (!alive.length || Math.random() >= METEOR_NEAR_SHARE) return randomLand();
+  const pl = pickOne(alive), { below, share } = EVENTS.meteor.gentle;
+  return pl.level < below && Math.random() >= share ? randomLand() : scatter(pl.p, METEOR_NEAR);
 }
 
 function crowdSpot() {

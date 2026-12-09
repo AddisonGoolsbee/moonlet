@@ -26,7 +26,7 @@ const TIPS = [
   ['springs', 'Hot springs heal you fast, but you cannot shoot while you soak.'],
   ['pod', 'Shoot a red pod next to an enemy. The blast hurts them, never you.'],
   ['big', 'Big trees and big rocks pay several times what small ones do.'],
-  ['bounty', 'The crown holder is worth a bigger bounty. Gang up on them.'],
+  ['underdog', 'Your hits do more damage to explorers above your level.'],
   ['regen', `You heal after ${BASE_STATS.regenDelay} seconds without taking a hit. Break off and come back.`],
 ];
 

@@ -1,6 +1,6 @@
 import {
   R, TICK_MS, JUMP_DODGE, PLAYER_RADIUS, EVOLVE_LEVELS, PROTECT_MS, RESPAWN_MS,
-  DEATH_LEVEL_KEEP, REIGN, ASCEND, STOMP_RADIUS, STOMP_FALLOFF, STOMP_HOP, SWIM, SPAWN_CLEARANCE, LUCKY, maxHpAt, bounty, sizeOf, paceOf,
+  DEATH_LEVEL_KEEP, UNDERDOG, REIGN, ASCEND, STOMP_RADIUS, STOMP_FALLOFF, STOMP_HOP, SWIM, SPAWN_CLEARANCE, LUCKY, maxHpAt, bounty, sizeOf, paceOf,
   ABILITY, PLACES, PLACE_SCALE, EVENTS, SHOT_KIND, CLASSES, evolutionsOf,
   classForLevel, deriveStats, MEND, MAX_ELEVATION, PLAYER_HEIGHT, JUMP_GRAVITY, GRAVITY, JUMP_COOLDOWN,
   WARP, arc, arcY, arcV, arcLeft, diveY, noSlows, diveScale,
@@ -401,11 +401,17 @@ function regenerate(pl, now, dt) {
 
 const causeOf = (source) => (players.has(source.id) ? 'a player' : source.name);
 
+function underdog(source, victim) {
+  const gap = victim.level - source.level;
+  if (!(gap > 0 || gap < 0)) return 1;
+  return gap > 0 ? Math.min(UNDERDOG.max, 1 + UNDERDOG.perLevel * gap) : Math.max(UNDERDOG.min, 1 + (UNDERDOG.perLevel / 2) * gap);
+}
+
 export function hurtPlayer(pl, damage, source, now, powered) {
   if (pl.dead || untouchable(pl, now)) return 0;
   if (source.stats?.execute && pl.hp < ABILITY.execute.below * pl.maxHp) damage *= 1 + source.stats.execute;
   if (source.stats) passPotato(source, pl, now);
-  let dealt = Math.min(pl.hp, damage * pl.stats.fragile * (1 - Math.min(pl.stats.resist, 0.5)));
+  let dealt = Math.min(pl.hp, damage * pl.stats.fragile * underdog(source, pl) * (1 - Math.min(pl.stats.resist, 0.5)));
   if (dealt >= pl.hp && pl.stats.lastStand > 0 && !pl.standSpent) {
     dealt = Math.max(0, pl.hp - 1);
     pl.standSpent = true;
@@ -442,7 +448,7 @@ function kill(victim, source, now) {
   if (players.has(source.id)) bump(tally.kills, players.get(source.id).cls);
   if (players.has(source.id) && source.id !== victim.id) players.get(source.id).kos++;
   const marked = state.timed !== null && state.timed.k === 'bounty' && state.timed.target === victim.id;
-  const pot = bounty(scoreOf(victim), (reign.id === victim.id ? 1.5 : 1) * (marked ? EVENTS.bounty.multiplier : 1));
+  const pot = bounty(scoreOf(victim), marked ? EVENTS.bounty.multiplier : 1);
   const shares = new Map();
   let total = 0;
   for (const { by, n, at } of victim.hits) {
