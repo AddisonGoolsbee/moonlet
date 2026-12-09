@@ -267,13 +267,13 @@ async function knockoutAndHome() {
     step.p = clearOf(step.p, nodes, radius);
     if (step.f) c.send({ t: 'm', d: [...step.p, ...step.f, 0, 1] });
   }, 130);
-  // The volcano spits fireballs at anyone in its crater, so a fireball can land on the walker before the lava does. Then it respawns and walks in again.
+  // The volcano spits fireballs at anyone in its crater, so a fireball or the fire it leaves can knock the walker out before the lava does. Then it respawns and walks in again.
   const deaths = [];
   let died = null;
   while (deaths.length < 5) {
     died = await c.next((m) => m.t === 'dead' && m.id === you.id, 40000).catch(() => null);
     deaths.push(died);
-    if (died?.byName !== 'a fireball') break;
+    if (!['a fireball', 'the fire'].includes(died?.byName)) break;
     c.inbox.splice(c.inbox.indexOf(died), 1);
     const spawned = c.next((m) => m.t === 'spawn' && m.id === you.id);
     const ask = setInterval(() => c.send({ t: 'respawn' }), 250);
@@ -313,27 +313,36 @@ async function missingRoom() {
   check('joining a missing room fails the upgrade', (await c.opened) === false);
 }
 
+const closes = async (code, at) => {
+  for (const end = Date.now() + 20000; Date.now() < end; await sleep(250)) if ((await api(`/api/rooms/${code}`, {}, at)).status === 404) return true;
+  return false;
+};
+
+// A room takes longer to start under load than the idle timeout, so the cap requests go out together and each room gets its visitor the moment it opens.
 async function roomCapAndIdle() {
-  const made = [await createRoom({ bots: 0 }, tight)];
-  const kept = connect(made[0].body.code, tight);
+  const opened = [];
+  const statuses = await Promise.all(Array.from({ length: MAX_ROOMS + 1 }, async () => {
+    const room = await createRoom({ bots: 0 }, tight);
+    if (room.status === 201 && opened.push(room.body) <= 2) room.body.visitor = connect(room.body.code, tight);
+    return room.status;
+  }));
+  check(`room cap of ${MAX_ROOMS} refuses another room`, statuses.sort().join(' ') === '201 201 201 503', statuses.join(' '));
+  const [played, watched, empty] = opened;
+  const kept = played.visitor, watcher = watched.visitor;
   await kept.next((m) => m.t === 'hello');
   kept.send({ t: 'join', name: 'Stayer' });
   await kept.next((m) => m.t === 'you');
-  await humansIn(made[0].body.code, 1, tight);
-  while (made.length <= MAX_ROOMS) made.push(await createRoom({ bots: 0 }, tight));
-  check(`room cap of ${MAX_ROOMS} refuses another room`, made.map((r) => r.status).join(' ') === '201 201 201 503', made.map((r) => r.status).join(' '));
-  const watcher = connect(made[2].body.code, tight);
   await watcher.next((m) => m.t === 'hello');
-  await sleep(IDLE_MS + 2500);
-  check('an empty room shuts down after the idle timeout', (await api(`/api/rooms/${made[1].body.code}`, {}, tight)).status === 404);
-  check('a room with a player stays open', (await api(`/api/rooms/${made[0].body.code}`, {}, tight)).status === 200);
-  check('a room with only a watcher stays open', (await api(`/api/rooms/${made[2].body.code}`, {}, tight)).status === 200);
+  await humansIn(played.code, 1, tight);
+  const [emptyClosed] = await Promise.all([closes(empty.code, tight), sleep(IDLE_MS + 1000)]);
+  check('an empty room shuts down after the idle timeout', emptyClosed);
+  check('a room with a player stays open', (await api(`/api/rooms/${played.code}`, {}, tight)).status === 200);
+  check('a room with only a watcher stays open', (await api(`/api/rooms/${watched.code}`, {}, tight)).status === 200);
   const { status: again } = await createRoom({ bots: 0 }, tight);
   check('closed rooms free their slot', again === 201, `status ${again}`);
   kept.close();
   watcher.close();
-  await sleep(IDLE_MS + 2500);
-  check('a room closes once its last visitor leaves', (await api(`/api/rooms/${made[0].body.code}`, {}, tight)).status === 404);
+  check('a room closes once its last visitor leaves', await closes(played.code, tight));
 }
 
 async function addressLimit() {
@@ -433,6 +442,8 @@ async function browser() {
   const closed = new Promise((r) => chrome.once('exit', r));
   stopGroup();
   await closed;
+  // The group is already stopped, and signalling it again at exit can fail with EPERM on macOS.
+  process.off('exit', stopGroup);
   fs.rmSync(profile, { recursive: true, force: true });
 
   async function hostAndGuest() {

@@ -133,6 +133,8 @@ export function roomApi(req, res, pathname, sameOrigin) {
 export function enterRoom(code, req, socket, head) {
   const room = rooms.get(code);
   if (!room || !room.live || !room.child.connected) return false;
+  // The room reports visitors once a second, so give an arrival a full idle period before an empty room can close under it.
+  if (!room.here) idle(room);
   room.child.send({ t: 'upgrade', url: req.url, headers: req.headers, head: head.toString('base64') }, socket);
   return true;
 }
