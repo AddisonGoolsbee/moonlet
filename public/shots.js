@@ -5,13 +5,14 @@ import {
 import { overlaps, altitudeOf, SHOT_STEP, clashIndex, clashKey, CLASH_CELLS, settleClash } from '../shared/shots.js';
 import { hud } from './hud.js';
 import { state } from './state.js';
-import { ship, nearness, me, leapShare, boss, eye, moonPilot } from './main.js';
+import { ship, nearness, me, boss, eye, moonPilot } from './main.js';
 import { tmpColor, scene, roster, shots, avatars, tmpA, critters, nodeViews, screenPoint, serverNow, tangentize, tmpB, ground, clamp, tmpC, tmpD, tmpQ, tmpM, tmpS } from './scene.js';
 import { moon } from './sky.js';
 import { feelNode } from './planet.js';
 import { warnGround, ringFor } from './marks.js';
 import { burst, ringEffect, flashEffect, ringGeo } from './effects.js';
 import { play, sfx } from './sound.js';
+import { leapShare } from './critters.js';
 
 const SHOT_MAX = 700;
 const SHOT_RIM = 0.1;
