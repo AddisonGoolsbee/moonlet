@@ -9,7 +9,7 @@ import {
   trackMotion,
 } from '../server.js';
 import { broadcast, shotView } from './net.js';
-import { gainXp, openOffer } from './progression.js';
+import { gainXp } from './progression.js';
 import { nodeGrid, MAX_SHOTS, launch, smoulder, slowed, blast, shove } from './shots.js';
 import { hurtBoss, timedIs, holePull } from './events.js';
 
@@ -272,9 +272,7 @@ export function hurtCritter(critter, damage, owner) {
   if (owner?.level < ROOKIE_LEVEL) (critter.foes ??= new Set()).add(owner.id);
   if (critter.hp > 0) return dealt;
   removeCritter(critter, owner.id);
-  if (critter.id === state.goldenId) owner.pending.unshift(true);
   gainXp(owner, critter.def.xp * (critter.minion ? 0.5 : 1), 'critter');
-  openOffer(owner);
   if (critter.owner === 0 && owner.stats.raise > 0 && RAISABLE.has(critter.type)) {
     spawnCritter(critter.type, critter.p, { owner: owner.id, minion: true, life: ABILITY.minion.life });
     trimOwned(owner, 'minion', owner.stats.raise);

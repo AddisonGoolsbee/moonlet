@@ -7,7 +7,7 @@ import {
   respawn, unDive, relocate,
 } from '../server.js';
 import { broadcast, rockView, shotView, send, broadcastRoster } from './net.js';
-import { scoreOf, gainXp, setProgress, openOffer, refreshStats } from './progression.js';
+import { scoreOf, gainXp, setProgress, refreshStats } from './progression.js';
 import { blast, launch, FIRE_SLACK_MS, addShot, endShot, reachOf } from './shots.js';
 import { spawnCritter, removeCritter, onLand, hurtCritter, newWalker, walk } from './critters.js';
 
@@ -530,9 +530,7 @@ function descend(now, survived) {
   const present = [...hits].map(([id, dealt]) => ({ pl: players.get(id), dealt })).filter((entry) => entry.pl);
   const top = present.reduce((best, entry) => (best && best.dealt >= entry.dealt ? best : entry), null);
   broadcast({ t: 'ev', k: 'descend', name, byName: top ? top.pl.name : null, survived: survived ? 1 : undefined });
-  if (top) top.pl.pending.unshift(true);
   for (const { pl, dealt } of present) gainXp(pl, (ASCEND.xp * dealt) / maxHp, 'boss');
-  if (top) openOffer(top.pl);
   if (!pilot) return;
   Object.assign(pilot, {
     piloting: false, level: 1, xp: 0, cls: 'sprout', cards: [], offer: null, pending: [], evo: null,
@@ -588,9 +586,7 @@ function slayBoss(now) {
   const top = present.reduce((best, entry) => (best && best.dealt >= entry.dealt ? best : entry), null);
   broadcast({ t: 'ev', k: 'moondead', byName: top ? top.pl.name : null });
   for (const shot of shots.values()) if (shot.owner === 0) endShot(shot, reachOf(shot, now), 0);
-  if (top) top.pl.pending.unshift(true);
   for (const { pl, dealt } of present) gainXp(pl, Math.max(BOSS_XP_FLOOR, (EVENTS.moon.xp * dealt) / maxHp), 'boss');
-  if (top) openOffer(top.pl);
 }
 
 const EVENT_START = {
