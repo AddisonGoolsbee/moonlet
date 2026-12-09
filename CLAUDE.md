@@ -30,7 +30,7 @@ Addison playtests on that server while other sessions work on this Mac, and a st
 
 ## Testing
 
-`node tools/test-rooms.js --port $(($(tools/port) + 1))` runs the end to end test of private games (HTTP API, WebSocket rooms, limits, idle shutdown, the start screen in headless Chrome) against servers it starts itself. Headless Chromium at full quality runs the game at a few frames a second, so time-based browser checks need `?lite`.
+`node tools/test-rooms.js --port $(($(tools/port) + 1))` runs the end to end test of private games (HTTP API, WebSocket rooms, limits, idle shutdown, the start screen in headless Chrome) against servers it starts itself, in about half a minute. Its checks run side by side in their own rooms, and on a Mac its headless Chrome draws on the real GPU; software rendering made the same run take over three minutes. Headless Chromium at full quality runs the game at a few frames a second, so time-based browser checks need `?lite`.
 
 `node server.js --cards --classes all` proves every upgrade card in about two seconds: players join through the real message handlers on the simulator clock, every card is checked against its text, and every class is checked for cards it is offered that do nothing for it. It needs no server and does not depend on machine load or sleep; the same `--seed` (4242 by default) always prints the same numbers. `--only chain,frost` runs some cards, and `--survey 420` has bots play the full world holding Chain Spark and reports how often a first hit finds a second target.
 

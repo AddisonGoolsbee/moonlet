@@ -2,6 +2,7 @@
 // End to end test of private games: the HTTP API, WebSocket rooms, limits, idle shutdown, and the start screen in headless Chrome.
 // usage: node tools/test-rooms.js [--url http://host:port | --port FIRST] [--shots DIR]
 // Without --url it starts its own servers, one of them with short room timeouts. With --url it skips the checks that need those.
+// The checks run side by side in independent lanes, each in its own rooms, so the run lasts as long as the slowest lane (about half a minute), not the sum.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -71,8 +72,13 @@ async function startServer(env) {
 }
 
 const own = !flag('url');
-const base = flag('url') || await startServer({ ROOMS_PER_IP: '100' });
-const origin = new URL(base).origin;
+const [base, tight, brief] = own
+  ? await Promise.all([
+    startServer({ ROOMS_PER_IP: '100' }),
+    startServer({ ROOM_IDLE_MS: String(IDLE_MS), MAX_ROOMS: String(MAX_ROOMS), ROOMS_PER_IP: '100' }),
+    startServer({ ROOMS_PER_IP: '2' }),
+  ])
+  : [flag('url')];
 
 const api = (pathname, init = {}, at = base) => fetch(at + pathname, { ...init, headers: { origin: new URL(at).origin, 'content-type': 'application/json', ...init.headers } });
 const createRoom = async (settings, at = base) => {
@@ -149,54 +155,55 @@ function connect(room, at = base) {
   return { ws, inbox, next, opened, send, close: () => ws.close() };
 }
 
-// API
-{
-  const noOrigin = await fetch(`${base}/api/rooms`, { method: 'POST', body: '{}' });
-  check('creating a room needs a same-site origin', noOrigin.status === 403, `status ${noOrigin.status}`);
-  const bad = await api('/api/rooms', { method: 'POST', body: '{nope' });
-  check('bad JSON is rejected', bad.status === 400, `status ${bad.status}`);
-  const big = await api('/api/rooms', { method: 'POST', body: JSON.stringify({ pad: 'x'.repeat(10000) }) }).catch(() => ({ status: 'reset' }));
-  check('oversized bodies are refused', big.status !== 201, `status ${big.status}`);
-  check('unknown codes are 404', (await api('/api/rooms/ZZZZZ')).status === 404);
-  check('malformed codes are 404', (await api('/api/rooms/..%2F..')).status === 404);
-}
+async function settingsAndWorld() {
+  {
+    const noOrigin = await fetch(`${base}/api/rooms`, { method: 'POST', body: '{}' });
+    check('creating a room needs a same-site origin', noOrigin.status === 403, `status ${noOrigin.status}`);
+    const bad = await api('/api/rooms', { method: 'POST', body: '{nope' });
+    check('bad JSON is rejected', bad.status === 400, `status ${bad.status}`);
+    const big = await api('/api/rooms', { method: 'POST', body: JSON.stringify({ pad: 'x'.repeat(10000) }) }).catch(() => ({ status: 'reset' }));
+    check('oversized bodies are refused', big.status !== 201, `status ${big.status}`);
+    check('unknown codes are 404', (await api('/api/rooms/ZZZZZ')).status === 404);
+    check('malformed codes are 404', (await api('/api/rooms/..%2F..')).status === 404);
+  }
 
-const { status, body: clamped } = await createRoom({ bots: 99, difficulty: 9, size: 0.33, water: 71, xp: 1.1, critters: -5, events: 'lots', eventList: ['fog', 'meteor', 'nope'] });
-check('room created', status === 201, JSON.stringify(clamped));
-const s = clamped.settings;
-check('settings are clamped and snapped', s.bots === 20 && s.difficulty === ROOM_SETTINGS.difficulty.max && s.size === 0.5 && s.water === 70 && s.xp === 1 && s.critters === 0 && s.events === ROOM_SETTINGS.events.value,
-  JSON.stringify(s));
-check('event list keeps only real events', JSON.stringify(s.eventList) === '["meteor","fog"]', JSON.stringify(s.eventList));
-check('room is listed', (await api(`/api/rooms/${clamped.code}`)).status === 200);
+  const { status, body: clamped } = await createRoom({ bots: 99, difficulty: 9, size: 0.33, water: 71, xp: 1.1, critters: -5, events: 'lots', eventList: ['fog', 'meteor', 'nope'] });
+  check('room created', status === 201, JSON.stringify(clamped));
+  const s = clamped.settings;
+  check('settings are clamped and snapped', s.bots === 20 && s.difficulty === ROOM_SETTINGS.difficulty.max && s.size === 0.5 && s.water === 70 && s.xp === 1 && s.critters === 0 && s.events === ROOM_SETTINGS.events.value,
+    JSON.stringify(s));
+  check('event list keeps only real events', JSON.stringify(s.eventList) === '["meteor","fog"]', JSON.stringify(s.eventList));
+  check('room is listed', (await api(`/api/rooms/${clamped.code}`)).status === 200);
 
-// Public world is untouched
-{
-  const c = connect();
-  const hello = await c.next((m) => m.t === 'hello');
-  check('public hello has no room', hello.room === null);
-  c.close();
-}
+  // Public world is untouched
+  {
+    const c = connect();
+    const hello = await c.next((m) => m.t === 'hello');
+    check('public hello has no room', hello.room === null);
+    c.close();
+  }
 
-// Room world: settings reach the client, exact bot count, critter scaling, world generation agrees
-{
-  const c = connect(clamped.code);
-  const hello = await c.next((m) => m.t === 'hello');
-  check('room hello carries the code and settings', hello.room?.code === clamped.code && hello.room.settings.size === 0.5);
-  check('critters 0 leaves only the crown sentinels and volcano lair', hello.critters.length === GUARDS, `${hello.critters.length} critters`);
-  configureWorld(hello.room.settings);
-  const world = makeWorld(hello.seed);
-  check('client builds the same small planet', R === 27 && hello.nodes.every(([id]) => id < world.nodes.length), `R ${R}, ${world.nodes.length} nodes`);
-  c.send({ t: 'join', name: 'Tester' });
-  const you = await c.next((m) => m.t === 'you');
-  const roster = await c.next((m) => m.t === 'roster' && m.r.some((p) => p.id === you.id));
-  check('room has exactly 20 bots plus the player', roster.r.length === 21, `${roster.r.length} in roster`);
-  const pos = Math.hypot(...you.p);
-  check('player spawns on the unit sphere', Math.abs(pos - 1) < 1e-3);
-  c.close();
+  // Room world: settings reach the client, exact bot count, critter scaling, world generation agrees
+  {
+    const c = connect(clamped.code);
+    const hello = await c.next((m) => m.t === 'hello');
+    check('room hello carries the code and settings', hello.room?.code === clamped.code && hello.room.settings.size === 0.5);
+    check('critters 0 leaves only the crown sentinels and volcano lair', hello.critters.length === GUARDS, `${hello.critters.length} critters`);
+    configureWorld(hello.room.settings);
+    const world = makeWorld(hello.seed);
+    check('client builds the same small planet', R === 27 && hello.nodes.every(([id]) => id < world.nodes.length), `R ${R}, ${world.nodes.length} nodes`);
+    c.send({ t: 'join', name: 'Tester' });
+    const you = await c.next((m) => m.t === 'you');
+    const roster = await c.next((m) => m.t === 'roster' && m.r.some((p) => p.id === you.id));
+    check('room has exactly 20 bots plus the player', roster.r.length === 21, `${roster.r.length} in roster`);
+    const pos = Math.hypot(...you.p);
+    check('player spawns on the unit sphere', Math.abs(pos - 1) < 1e-3);
+    c.close();
+  }
 }
 
 // Events: frequency and the chosen list
-{
+async function eventFrequency() {
   const { body: single } = await createRoom({ bots: 0, events: 0, critters: 1, size: 1 });
   const one = connect(single.code);
   const wild = (await one.next((m) => m.t === 'hello')).critters.length - GUARDS;
@@ -211,7 +218,8 @@ check('room is listed', (await api(`/api/rooms/${clamped.code}`)).status === 200
   check(`4x events start the first event within ${first} s and only from the list`, ev?.k === 'fog', JSON.stringify(ev));
   c.close();
 }
-{
+
+async function eventsOff() {
   const { body } = await createRoom({ bots: 0, events: 0 });
   const c = connect(body.code);
   await c.next((m) => m.t === 'hello');
@@ -221,8 +229,7 @@ check('room is listed', (await api(`/api/rooms/${clamped.code}`)).status === 200
   c.close();
 }
 
-// Player limit
-{
+async function playerLimit() {
   const { body } = await createRoom({ bots: 0, players: 2 });
   const a = connect(body.code), b = connect(body.code), d = connect(body.code);
   for (const [c, name] of [[a, 'A'], [b, 'B']]) {
@@ -239,8 +246,7 @@ check('room is listed', (await api(`/api/rooms/${clamped.code}`)).status === 200
   for (const c of [a, b, d]) c.close();
 }
 
-// Dying and going home
-{
+async function knockoutAndHome() {
   const { body } = await createRoom({ bots: 0, critters: 0, events: 0, water: -3, resources: 0.25 });
   check('water goes down to 0', body.settings.water === 0, JSON.stringify(body.settings));
   const { volcano, nodes, R: radius } = await volcanoOf(body.code);
@@ -288,8 +294,8 @@ check('room is listed', (await api(`/api/rooms/${clamped.code}`)).status === 200
   c.close();
 }
 
-// Public player cap: anyone can watch, 40 can play
-{
+// Anyone can watch the public world, 40 can play
+async function publicCap() {
   const crowd = Array.from({ length: 41 }, () => connect());
   const answers = await Promise.all(crowd.map(async (c, i) => {
     await c.next((m) => m.t === 'hello');
@@ -302,14 +308,12 @@ check('room is listed', (await api(`/api/rooms/${clamped.code}`)).status === 200
   for (const c of [...crowd, ...watchers]) c.close();
 }
 
-// Unknown room upgrade
-{
+async function missingRoom() {
   const c = connect('ZZZZZ');
   check('joining a missing room fails the upgrade', (await c.opened) === false);
 }
 
-if (own) {
-  const tight = await startServer({ ROOM_IDLE_MS: String(IDLE_MS), MAX_ROOMS: String(MAX_ROOMS), ROOMS_PER_IP: '100' });
+async function roomCapAndIdle() {
   const made = [await createRoom({ bots: 0 }, tight)];
   const kept = connect(made[0].body.code, tight);
   await kept.next((m) => m.t === 'hello');
@@ -330,8 +334,9 @@ if (own) {
   watcher.close();
   await sleep(IDLE_MS + 2500);
   check('a room closes once its last visitor leaves', (await api(`/api/rooms/${made[0].body.code}`, {}, tight)).status === 404);
+}
 
-  const brief = await startServer({ ROOMS_PER_IP: '2' });
+async function addressLimit() {
   const first = await createRoom({ bots: 0 }, brief);
   const second = await createRoom({ bots: 0 }, brief);
   const res = await api('/api/rooms', { method: 'POST', body: '{}' }, brief);
@@ -340,12 +345,11 @@ if (own) {
     `${first.status} ${second.status} ${res.status} ${res.headers.get('retry-after')} ${refused.error}`);
 }
 
-// Browser
 async function browser() {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'moonlet-chrome-'));
   const chrome = spawn(CHROME, [
     '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--window-size=1280,800',
-    '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--hide-scrollbars', '--mute-audio', '--no-first-run', 'about:blank',
+    ...(process.platform === 'darwin' ? ['--use-angle=metal'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']), '--hide-scrollbars', '--mute-audio', '--no-first-run', 'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
   const stopGroup = () => {
     try {
@@ -416,128 +420,141 @@ async function browser() {
       fs.writeFileSync(file, Buffer.from(data, 'base64'));
       return file;
     };
-    return { cdp, run, until, go, shot, errors, close: () => cdp('Page.close').catch(() => {}) };
+    const made = { cdp, run, until, go, shot, errors, close: () => cdp('Page.close').catch(() => {}) };
+    pages.push(made);
+    return made;
   }
 
-  const host = await page();
-  await host.go(`${base}/?lite`);
-  check('home loads the public world', await host.until(`document.querySelectorAll('#private-sliders input').length > 0 && !['', 'Connecting…'].includes(document.querySelector('#status').textContent)`));
-  check('home shows the private game button', await host.run(`getComputedStyle(document.querySelector('#private-open')).display !== 'none'`));
-  await host.shot('home');
-  await host.run(`document.querySelector('#private-open').click()`);
-  check('creator opens and hides the join form', await host.until(`!document.querySelector('#private').hidden && getComputedStyle(document.querySelector('#play-form')).display === 'none'`));
-  await host.run(`(() => {
-    const set = (k, v) => { const i = document.querySelector('[data-setting="' + k + '"]'); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); };
-    set('bots', 3); set('size', 0.6); set('water', 50); set('xp', 2);
-    document.querySelector('[data-event="meteor"]').click();
-  })()`);
-  check('slider labels follow the value', await host.run(`document.querySelector('[data-setting="size"]').previousElementSibling.textContent === '60%'`));
-  check('event chips toggle off', await host.run(`document.querySelector('[data-event="meteor"]').getAttribute('aria-pressed') === 'false'`));
-  await host.shot('creator');
-  await host.run(`document.querySelector('#private-create').click()`);
-  check('create navigates into the room', await host.until(`/[?&]room=[A-Z2-9]{5}/.test(location.search) && document.querySelector('#room-code').textContent.length === 5`));
-  const code = await host.run(`document.querySelector('#room-code').textContent`);
-  check('room bar shows the settings', await host.run(`document.querySelector('#room-summary').textContent.includes('Bots 3') && document.querySelector('#room-summary').textContent.includes('World size 60%')`),
-    await host.run(`location.search + ' ' + document.querySelector('#room-summary').textContent`));
-  check('room hides the make-a-game button', await host.run(`getComputedStyle(document.querySelector('#private-open')).display === 'none'`));
-  const roomInfo = await (await api(`/api/rooms/${code}`)).json();
-  check('server got the browser settings', roomInfo.settings.bots === 3 && roomInfo.settings.size === 0.6 && roomInfo.settings.water === 50 && !roomInfo.settings.eventList.includes('meteor'), JSON.stringify(roomInfo.settings));
-  check('browser planet uses the room radius', await host.run('window.__moonlet.R') === 54 * 0.6);
-  await host.shot('room-start');
-  await host.run(`(() => { const i = document.querySelector('#name'); i.value = 'Host'; document.querySelector('.play').click(); })()`);
-  check('host joins and plays', await host.until(`document.body.classList.contains('is-playing')`));
-  check('leaderboard has the host and 3 bots', await host.until(`document.querySelectorAll('#board li').length === 4`), await host.run(`document.querySelectorAll('#board li').length`));
-  check('leaderboard title shows the code', await host.run(`document.querySelector('.board__title').textContent.includes('${code}')`));
-  await sleep(1500);
-  await host.shot('room-playing');
-
-  const { volcano, nodes, R: radius } = await volcanoOf(code);
-  await host.run(`(() => {
-    const stepToward = ${stepToward};
-    const clearOf = ${clearOf};
-    const send = WebSocket.prototype.send;
-    let step = null;
-    WebSocket.prototype.send = function (data) {
-      if (JSON.parse(data).t !== 'm') return send.call(this, data);
-      if (step) return;
-      const d = JSON.parse(data).d;
-      step = { p: d.slice(0, 3), f: d.slice(3, 6) };
-      const timer = setInterval(() => {
-        step = stepToward(step.p, ${JSON.stringify(volcano)}, ${0.8 / radius}, step.f);
-        step.p = clearOf(step.p, ${JSON.stringify(nodes)}, ${radius});
-        send.call(this, JSON.stringify({ t: 'm', d: [...step.p, ...step.f, 0, 1] }));
-      }, 130);
-      window.stopWalk = () => { clearInterval(timer); WebSocket.prototype.send = send; };
-    };
-  })()`);
-  check('host is knocked out', await host.until(`document.querySelector('#death').classList.contains('is-open')`, 40000));
-  await host.run(`window.stopWalk()`);
-  await host.shot('death');
-  await host.run(`document.querySelector('#death-home').click()`);
-  check('Home leaves the death screen for the start screen', await host.until(`document.querySelector('#start').classList.contains('is-open') && !document.body.classList.contains('is-playing') && !document.querySelector('#death').classList.contains('is-open')`));
-  check('Home keeps the nickname', await host.run(`document.querySelector('#name').value`) === 'Host');
-  check('Home stays in the room', await host.run(`location.search.includes('room=${code}') && !document.querySelector('#room-bar').hidden`));
-  check('Home frees the player slot', (await humansIn(code, 0)) === 0);
-  await host.shot('death-home');
-  await host.run(`document.querySelector('.play').click()`);
-  check('host plays again from the start screen', await host.until(`document.body.classList.contains('is-playing')`) && (await humansIn(code, 1)) === 1);
-
-  const guest = await page(844, 390, true);
-  await guest.go(`${base}/?lite`);
-  await guest.until(`document.querySelectorAll('#private-sliders input').length > 0`);
-  await guest.run(`(() => { const i = document.querySelector('#code-input'); i.value = 'zzzzz'; i.dispatchEvent(new Event('input')); document.querySelector('#code-form').requestSubmit(); })()`);
-  check('a wrong code says so', await guest.until(`document.querySelector('#code-status').textContent === 'No game has that code'`),
-    await guest.run(`JSON.stringify([document.querySelector('#code-status').textContent, document.querySelector('#code-input').value, location.href])`));
-  await guest.run(`(() => { const i = document.querySelector('#code-input'); i.value = '${code.toLowerCase()}'; i.dispatchEvent(new Event('input')); document.querySelector('#code-form').requestSubmit(); })()`);
-  check('the code form joins the room', await guest.until(`location.search.includes('room=${code}') && document.querySelector('#room-code').textContent === '${code}'`));
-  await guest.shot('guest-phone-start');
-  await guest.run(`(() => { const i = document.querySelector('#name'); i.value = 'Guest'; document.querySelector('.play').click(); })()`);
-  const humans = await humansIn(code, 2);
-  check('guest joins the same world', humans === 2, `${humans} players in the room`);
-  check('guest plays on a phone', await guest.until(`document.body.classList.contains('is-playing')`));
-  await sleep(1500);
-  await guest.shot('guest-phone-playing');
-  await guest.go(`${base}/?lite`);
-  await guest.run(`document.querySelector('#private-open').click()`);
-  await sleep(300);
-  check('creator fits a phone screen', await guest.run(`(() => { const r = document.querySelector('#private').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })()`),
-    await guest.run(`JSON.stringify(document.querySelector('#private').getBoundingClientRect())`));
-  await guest.shot('creator-phone');
-
-  const { body: tiny } = await createRoom({ bots: 0, players: 2 });
-  const seated = [connect(tiny.code), connect(tiny.code)];
-  for (const [i, c] of seated.entries()) {
-    await c.next((m) => m.t === 'hello');
-    c.send({ t: 'join', name: `Seat ${i}` });
-    await c.next((m) => m.t === 'you');
-  }
-  const late = await page();
-  await late.go(`${base}/?room=${tiny.code}&lite`);
-  await late.until(`document.querySelector('#room-code').textContent === '${tiny.code}'`);
-  await late.run(`(() => { const i = document.querySelector('#name'); i.value = 'Late'; document.querySelector('.play').click(); })()`);
-  check('a full game says so and keeps the visitor on the start screen', await late.until(`document.querySelector('#status').textContent.includes('is full (2 players)')`)
-    && await late.run(`document.querySelector('#start').classList.contains('is-open') && !document.body.classList.contains('is-playing')`), await late.run(`document.querySelector('#status').textContent`));
-  await late.shot('room-full');
-  await late.run(`document.querySelector('#tour').click()`);
-  check('a turned away visitor can take the tour', await late.until(`document.body.classList.contains('is-touring')`));
-  for (const c of seated) c.close();
-
-  const lost = await page();
-  await lost.go(`${base}/?room=QQQQQ&lite`);
-  check('a missing room shows the ended notice', await lost.until(`document.querySelector('.start__stack').classList.contains('is-gone')`));
-  await lost.shot('room-gone');
-
-  for (const p of [host, guest, late, lost]) check(`no page errors`, p.errors.length === 0, p.errors.join(' | '));
+  const pages = [];
+  await hostAndGuest();
+  await fullRoom();
+  await missingRoomPage();
+  for (const p of pages) check(`no page errors`, p.errors.length === 0, p.errors.join(' | '));
   const closed = new Promise((r) => chrome.once('exit', r));
-  const { webSocketDebuggerUrl } = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
-  const control = new WebSocket(webSocketDebuggerUrl);
-  control.onopen = () => control.send(JSON.stringify({ id: 1, method: 'Browser.close' }));
-  await closed;
   stopGroup();
+  await closed;
   fs.rmSync(profile, { recursive: true, force: true });
+
+  async function hostAndGuest() {
+    const host = await page();
+    await host.go(`${base}/?lite`);
+    check('home loads the public world', await host.until(`document.querySelectorAll('#private-sliders input').length > 0 && !['', 'Connecting…'].includes(document.querySelector('#status').textContent)`));
+    check('home shows the private game button', await host.run(`getComputedStyle(document.querySelector('#private-open')).display !== 'none'`));
+    await host.shot('home');
+    await host.run(`document.querySelector('#private-open').click()`);
+    check('creator opens and hides the join form', await host.until(`!document.querySelector('#private').hidden && getComputedStyle(document.querySelector('#play-form')).display === 'none'`));
+    await host.run(`(() => {
+      const set = (k, v) => { const i = document.querySelector('[data-setting="' + k + '"]'); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); };
+      set('bots', 3); set('size', 0.6); set('water', 50); set('xp', 2);
+      document.querySelector('[data-event="meteor"]').click();
+    })()`);
+    check('slider labels follow the value', await host.run(`document.querySelector('[data-setting="size"]').previousElementSibling.textContent === '60%'`));
+    check('event chips toggle off', await host.run(`document.querySelector('[data-event="meteor"]').getAttribute('aria-pressed') === 'false'`));
+    await host.shot('creator');
+    await host.run(`document.querySelector('#private-create').click()`);
+    check('create navigates into the room', await host.until(`/[?&]room=[A-Z2-9]{5}/.test(location.search) && document.querySelector('#room-code').textContent.length === 5`));
+    const code = await host.run(`document.querySelector('#room-code').textContent`);
+    check('room bar shows the settings', await host.run(`document.querySelector('#room-summary').textContent.includes('Bots 3') && document.querySelector('#room-summary').textContent.includes('World size 60%')`),
+      await host.run(`location.search + ' ' + document.querySelector('#room-summary').textContent`));
+    check('room hides the make-a-game button', await host.run(`getComputedStyle(document.querySelector('#private-open')).display === 'none'`));
+    const roomInfo = await (await api(`/api/rooms/${code}`)).json();
+    check('server got the browser settings', roomInfo.settings.bots === 3 && roomInfo.settings.size === 0.6 && roomInfo.settings.water === 50 && !roomInfo.settings.eventList.includes('meteor'), JSON.stringify(roomInfo.settings));
+    check('browser planet uses the room radius', await host.run('window.__moonlet.R') === 54 * 0.6);
+    await host.shot('room-start');
+    await host.run(`(() => { const i = document.querySelector('#name'); i.value = 'Host'; document.querySelector('.play').click(); })()`);
+    check('host joins and plays', await host.until(`document.body.classList.contains('is-playing')`));
+    check('leaderboard has the host and 3 bots', await host.until(`document.querySelectorAll('#board li').length === 4`), await host.run(`document.querySelectorAll('#board li').length`));
+    check('leaderboard title shows the code', await host.run(`document.querySelector('.board__title').textContent.includes('${code}')`));
+    await sleep(1500);
+    await host.shot('room-playing');
+
+    const { volcano, nodes, R: radius } = await volcanoOf(code);
+    await host.run(`(() => {
+      const stepToward = ${stepToward};
+      const clearOf = ${clearOf};
+      const send = WebSocket.prototype.send;
+      let step = null;
+      WebSocket.prototype.send = function (data) {
+        if (JSON.parse(data).t !== 'm') return send.call(this, data);
+        if (step) return;
+        const d = JSON.parse(data).d;
+        step = { p: d.slice(0, 3), f: d.slice(3, 6) };
+        const timer = setInterval(() => {
+          step = stepToward(step.p, ${JSON.stringify(volcano)}, ${0.8 / radius}, step.f);
+          step.p = clearOf(step.p, ${JSON.stringify(nodes)}, ${radius});
+          send.call(this, JSON.stringify({ t: 'm', d: [...step.p, ...step.f, 0, 1] }));
+        }, 130);
+        window.stopWalk = () => { clearInterval(timer); WebSocket.prototype.send = send; };
+      };
+    })()`);
+    check('host is knocked out', await host.until(`document.querySelector('#death').classList.contains('is-open')`, 40000));
+    await host.run(`window.stopWalk()`);
+    await host.shot('death');
+    await host.run(`document.querySelector('#death-home').click()`);
+    check('Home leaves the death screen for the start screen', await host.until(`document.querySelector('#start').classList.contains('is-open') && !document.body.classList.contains('is-playing') && !document.querySelector('#death').classList.contains('is-open')`));
+    check('Home keeps the nickname', await host.run(`document.querySelector('#name').value`) === 'Host');
+    check('Home stays in the room', await host.run(`location.search.includes('room=${code}') && !document.querySelector('#room-bar').hidden`));
+    check('Home frees the player slot', (await humansIn(code, 0)) === 0);
+    await host.shot('death-home');
+    await host.run(`document.querySelector('.play').click()`);
+    check('host plays again from the start screen', await host.until(`document.body.classList.contains('is-playing')`) && (await humansIn(code, 1)) === 1);
+
+    const guest = await page(844, 390, true);
+    await guest.go(`${base}/?lite`);
+    await guest.until(`document.querySelectorAll('#private-sliders input').length > 0`);
+    await guest.run(`(() => { const i = document.querySelector('#code-input'); i.value = 'zzzzz'; i.dispatchEvent(new Event('input')); document.querySelector('#code-form').requestSubmit(); })()`);
+    check('a wrong code says so', await guest.until(`document.querySelector('#code-status').textContent === 'No game has that code'`),
+      await guest.run(`JSON.stringify([document.querySelector('#code-status').textContent, document.querySelector('#code-input').value, location.href])`));
+    await guest.run(`(() => { const i = document.querySelector('#code-input'); i.value = '${code.toLowerCase()}'; i.dispatchEvent(new Event('input')); document.querySelector('#code-form').requestSubmit(); })()`);
+    check('the code form joins the room', await guest.until(`location.search.includes('room=${code}') && document.querySelector('#room-code').textContent === '${code}'`));
+    await guest.shot('guest-phone-start');
+    await guest.run(`(() => { const i = document.querySelector('#name'); i.value = 'Guest'; document.querySelector('.play').click(); })()`);
+    const humans = await humansIn(code, 2);
+    check('guest joins the same world', humans === 2, `${humans} players in the room`);
+    check('guest plays on a phone', await guest.until(`document.body.classList.contains('is-playing')`));
+    await sleep(1500);
+    await guest.shot('guest-phone-playing');
+    await guest.go(`${base}/?lite`);
+    await guest.run(`document.querySelector('#private-open').click()`);
+    await sleep(300);
+    check('creator fits a phone screen', await guest.run(`(() => { const r = document.querySelector('#private').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })()`),
+      await guest.run(`JSON.stringify(document.querySelector('#private').getBoundingClientRect())`));
+    await guest.shot('creator-phone');
+  }
+
+  async function fullRoom() {
+    const { body: tiny } = await createRoom({ bots: 0, players: 2 });
+    const seated = [connect(tiny.code), connect(tiny.code)];
+    for (const [i, c] of seated.entries()) {
+      await c.next((m) => m.t === 'hello');
+      c.send({ t: 'join', name: `Seat ${i}` });
+      await c.next((m) => m.t === 'you');
+    }
+    const late = await page();
+    await late.go(`${base}/?room=${tiny.code}&lite`);
+    await late.until(`document.querySelector('#room-code').textContent === '${tiny.code}'`);
+    await late.run(`(() => { const i = document.querySelector('#name'); i.value = 'Late'; document.querySelector('.play').click(); })()`);
+    check('a full game says so and keeps the visitor on the start screen', await late.until(`document.querySelector('#status').textContent.includes('is full (2 players)')`)
+      && await late.run(`document.querySelector('#start').classList.contains('is-open') && !document.body.classList.contains('is-playing')`), await late.run(`document.querySelector('#status').textContent`));
+    await late.shot('room-full');
+    await late.run(`document.querySelector('#tour').click()`);
+    check('a turned away visitor can take the tour', await late.until(`document.body.classList.contains('is-touring')`));
+    for (const c of seated) c.close();
+  }
+
+  async function missingRoomPage() {
+    const lost = await page();
+    await lost.go(`${base}/?room=QQQQQ&lite`);
+    check('a missing room shows the ended notice', await lost.until(`document.querySelector('.start__stack').classList.contains('is-gone')`));
+    await lost.shot('room-gone');
+  }
 }
 
-if (!args.includes('--no-browser')) await browser();
+await Promise.all([
+  settingsAndWorld(), eventFrequency(), eventsOff(), playerLimit(), knockoutAndHome(), publicCap(), missingRoom(),
+  ...(own ? [roomCapAndIdle(), addressLimit()] : []),
+  ...(args.includes('--no-browser') ? [] : [browser()]),
+]);
 
 console.log(`\n${failures ? `${failures} FAILED` : 'all passed'}; screenshots in ${shotsDir}`);
 process.exit(failures ? 1 : 0);
