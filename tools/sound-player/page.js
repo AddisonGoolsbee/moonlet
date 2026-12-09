@@ -15,8 +15,15 @@ function fire(name) {
   audio.play(name, { volume: +$('volume').value });
 }
 
+audio.setMusicVolume(0);
+$('mood').append(new Option('off', ''));
 for (const mood of audio.moods) $('mood').append(new Option(mood, mood));
-$('mood').onchange = () => { audio.unlock(); audio.setMusic($('mood').value); };
+$('mood').onchange = () => {
+  audio.unlock();
+  const mood = $('mood').value;
+  audio.setMusicVolume(mood ? 1 : 0);
+  if (mood) audio.setMusic(mood);
+};
 $('master').oninput = () => audio.setVolume(+$('master').value);
 $('rate').onchange = () => { if (repeating) { const { name, button } = repeating; stop(); repeat(name, button); } };
 

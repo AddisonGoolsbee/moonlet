@@ -869,7 +869,7 @@ function deck(m, dest) {
   return { play, stop };
 }
 
-let ctx = null, kit = null, sfx = null, music = null, current = null, mood = 'menu', volume = 1, paused = false, voices = [];
+let ctx = null, kit = null, sfx = null, music = null, current = null, mood = 'menu', volume = 1, musicLevel = 1, paused = false, voices = [];
 
 function startMusic() {
   const transport = getContext().transport, m = MOODS[mood];
@@ -928,7 +928,7 @@ function start([classes, global]) {
   Tone.connect(sfx, dest);
   const rand = mulberry32(Date.now()), echo = echoSend(ctx, sfx);
   kit = { ctx, rand, buf: noiseBuffer(ctx, rand), echo: echo.input, echoDelay: echo.delay, verb: reverbSend(ctx, sfx, rand) };
-  music = new Tone.Gain(MUSIC_GAIN).connect(dest);
+  music = new Tone.Gain(MUSIC_GAIN * musicLevel).connect(dest);
   startMusic();
   getContext().transport.scheduleRepeat((time) => current.play(time), '16n');
   getContext().transport.start();
@@ -952,6 +952,10 @@ export const audio = {
   play(name, opts = {}) {
     if (!FX[name]) throw new Error(`audio: unknown effect "${name}"`);
     if (kit && !paused) play(name, opts);
+  },
+  setMusicVolume(level) {
+    musicLevel = level;
+    if (music) music.gain.rampTo(MUSIC_GAIN * level, 0.05);
   },
   setVolume(level) {
     volume = level;
