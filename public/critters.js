@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CRITTERS, CRITTER_KEYS, R, sunDirection, leapHeight } from '../shared/world.js';
-import { rimMaterial, buildCritterGeometries, rimmed } from './models.js';
+import { rimMaterial, rimmed } from './models.js';
 import { state } from './state.js';
 import { tmpColor, scene, critters, tmpA, eventOn, tangentize, tmpB, tmpC, ground, clamp, smooth, tmpD, tmpQ, tmpM, tmpQ2, tmpS, roster } from './scene.js';
 import { sunNow } from './sky.js';
@@ -10,6 +10,7 @@ import { buildPlaces } from './places.js';
 import { burst } from './effects.js';
 import { play } from './sound.js';
 import { nearness } from './camera.js';
+import { buildCritterGeometries } from './geometry.js';
 
 const CRITTER_MAX = 96;
 const critterMeshes = {};

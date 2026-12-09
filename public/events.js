@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { EVENTS, PLACE_SCALE, R } from '../shared/world.js';
-import { buildCritterGeometries } from './models.js';
 import { hud } from './hud.js';
 import { scene, tmpA, tmpB, tangentize, roster, ground, orient, Y_AXIS, serverNow, clamp, avatars, timed, anyTangent, tmpColor, eventOn, camera, tmpC } from './scene.js';
 import { moon, softTexture } from './sky.js';
@@ -13,6 +12,7 @@ import { LASER } from './shots.js';
 import { nearness, eye } from './camera.js';
 import { guide } from './ui.js';
 import { me } from './motion.js';
+import { buildCritterGeometries } from './geometry.js';
 
 export const meteors = new Map();
 
