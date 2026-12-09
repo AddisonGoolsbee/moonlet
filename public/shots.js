@@ -30,6 +30,7 @@ let dodgeAt = 0;
 
 export const volleys = [];
 let ghostId = 0;
+let bossShotAt = -Infinity;
 
 export const shifts = new Map();
 const aimDir = new THREE.Vector3(), barrelSide = new THREE.Vector3(), barrelAt = new THREE.Vector3(), barrelDir = new THREE.Vector3(), muzzle = new THREE.Vector3();
@@ -108,7 +109,10 @@ export function addShot(r, confirmed) {
   else if (s.owner !== me.id) {
     const v = nearness(s.p0);
     const info = roster.get(s.owner);
-    if (s.kind === SHOT_KIND.boss) play('bossShot', v * 0.5);
+    if (s.kind === SHOT_KIND.boss) {
+      if (performance.now() - bossShotAt > 60) play('bossShot', v * 0.5);
+      bossShotAt = performance.now();
+    }
     else if (s.kind === SHOT_KIND.critter) play('spitterSpit', v * 0.7);
     else if (s.kind === SHOT_KIND.ray) play('rayGun', v * 0.7);
     else if (s.kind === SHOT_KIND.moon) play('moonRock', Math.max(0.15, v) * 0.6);

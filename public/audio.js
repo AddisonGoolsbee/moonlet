@@ -190,31 +190,38 @@ const FX = {
     noise(v, 'lowpass', [900, 200], 0.06, 0.18);
   },
   shootLob(v) {
-    pluck(v, choose(v, SHOT_NOTES), 0.22, 0.15, { bright: 1600, bend: 0.75 });
-    noise(v, 'lowpass', 900, 0.04, 0.14);
+    const f = hz(choose(v, SHOT_NOTES)), d = 0.24 + v.rand() * 0.05;
+    tone(v, 'sawtooth', [f / 2, f, f], d, 0.13, { verb: true, atk: 0.002, lp: [1000, 1800 + v.rand() * 400, f * 1.1] });
+    tone(v, 'sine', [f / 4, f / 2, f / 2], d * 0.8, 0.16, { verb: true, atk: 0.002 });
+    noise(v, 'lowpass', 900, 0.03, 0.12, { atk: 0.001 });
   },
   shellLand(v) {
-    thump(v, 0, 0.8, 145, 0.7);
-    noise(v, 'bandpass', 2500, 0.04, 0.6, { q: 2 });
-    noise(v, 'lowpass', [5000, 100], 0.6, 0.4);
-    rubble(v, 4, 0.14, 0.08, 1100, 0.4);
+    const n = choose(v, SHOT_NOTES) - 24, f = hz(n);
+    noise(v, 'lowpass', [2600, 300], 0.26, 1, { atk: 0.001 });
+    tone(v, 'sine', [f * 1.5, f], 0.45, 0.6, { atk: 0.001 });
+    tone(v, 'triangle', hz(n + 12), 0.36, 0.22, { atk: 0.002, lp: [1800, 500] });
+    tone(v, 'sine', hz(n + 19), 0.2, 0.07, { atk: 0.002 });
   },
   gloopSplat(v) {
-    thump(v, 0, 0.8, 145, 0.7);
-    noise(v, 'bandpass', 2500, 0.04, 0.6, { q: 2 });
-    noise(v, 'lowpass', [5000, 100], 0.6, 0.4);
-    rubble(v, 4, 0.14, 0.08, 1100, 0.4);
+    const f = hz(choose(v, SHOT_NOTES) - 24);
+    noise(v, 'lowpass', [1400, 220], 0.24, 1.5, { atk: 0.001, q: 8 });
+    noise(v, 'bandpass', 1600, 0.03, 0.8, { atk: 0.001, q: 1.5 });
+    tone(v, 'sine', [f * 1.5, f], 0.34, 0.6, { atk: 0.001 });
+    for (let i = 0; i < 3; i++) {
+      const b = 300 + v.rand() * 250;
+      tone(v, 'sine', [b, b * 2.2], 0.06, 0.2, { at: 0.1 + i * 0.07 + v.rand() * 0.02, atk: 0.002 });
+    }
   },
   shootEmber(v) {
-    const f = hz(choose(v, SHOT_NOTES) + 12);
-    tone(v, 'sine', f, 0.22, 0.12, { verb: true });
-    tone(v, 'sine', f * 3, 0.08, 0.03, { verb: true });
-    noise(v, 'bandpass', [700, 2200], 0.12, 0.18, { q: 1.5, verb: true });
+    const f = hz(choose(v, SHOT_NOTES)), d = 0.18 + v.rand() * 0.04;
+    noise(v, 'lowpass', [350, 1800 + v.rand() * 400, 450], d, 0.4, { atk: 0.004, hold: 0.02, q: 3 });
+    tone(v, 'triangle', [f * 0.94, f], d * 0.8, 0.04, { verb: true, atk: 0.004, lp: 1500 });
   },
   boulder(v) {
-    pluck(v, choose(v, SHOT_NOTES) - 24, 0.5, 0.18, { bright: 900 });
-    tone(v, 'sine', [120, 44], 0.36, 0.4);
-    noise(v, 'lowpass', [600, 120], 0.38, 0.45, { atk: 0.02 });
+    const f = hz(choose(v, SHOT_NOTES) - 24), d = 0.5 + v.rand() * 0.1;
+    tone(v, 'sawtooth', f, d, 0.2, { verb: true, atk: 0.002, vib: [5 + v.rand() * 2, 0.012], lp: [1100 + v.rand() * 300, 500, f * 1.2] });
+    tone(v, 'sine', f / 2, d * 0.8, 0.3, { verb: true, atk: 0.002 });
+    noise(v, 'lowpass', [500, 100], 0.3, 0.4, { atk: 0.002 });
   },
   pop(v) {
     noise(v, 'lowpass', [2400, 300], 0.14, 0.38);
@@ -222,16 +229,14 @@ const FX = {
     tone(v, 'sine', [340, 90], 0.1, 0.28);
   },
   splash(v) {
-    noise(v, 'bandpass', [1100, 3800], 0.32, 0.7, { atk: 0.012, q: 1.2 });
-    noise(v, 'highpass', 5200, 0.26, 0.16, { at: 0.04, atk: 0.02 });
-    tone(v, 'sine', [520, 170], 0.12, 0.26);
+    const f = 240 + v.rand() * 30;
+    tone(v, 'sine', [f, f * 3, f * 3.2], 0.12, 0.34, { atk: 0.002 });
+    noise(v, 'bandpass', [f * 2.5, f * 8], 0.09, 0.5, { atk: 0.002, q: 4 });
+    noise(v, 'bandpass', [5000, 3500], 0.11, 0.16, { atk: 0.003, q: 0.9 });
   },
   clash(v) {
-    noise(v, 'bandpass', [7000, 2200], 0.1, 0.8, { q: 3 });
-    tone(v, 'square', [2400, 380], 0.09, 0.08, { lp: 5000 });
-    tone(v, 'triangle', [1100, 210], 0.16, 0.34);
-    tone(v, 'sine', [3300, 2900], 0.22, 0.09, { at: 0.01 });
-    noise(v, 'lowpass', [1800, 300], 0.12, 0.3, { at: 0.02 });
+    tone(v, 'sine', [1500, 480], 0.05, 0.3, { atk: 0.001 });
+    noise(v, 'bandpass', 1200, 0.006, 0.6, { atk: 0.001, q: 2 });
   },
   hitTree(v) {
     tone(v, 'triangle', [300, 270], 0.08, 0.36, { atk: 0.001, lp: 1400 });
@@ -352,10 +357,11 @@ const FX = {
     noise(v, 'highpass', 8000, 0.5, 0.06, { verb: true });
   },
   stomp(v) {
-    thump(v, 0, 0.7, 135, 0.36);
-    tone(v, 'sine', 415, 0.5, 0.08);
-    tone(v, 'sine', 622, 0.4, 0.05);
-    tone(v, 'triangle', 207, 0.45, 0.07);
+    const f = hz(choose(v, [33, 36, 38, 40, 43]));
+    tone(v, 'sine', [f * 1.9, f * 1.05, f, f * 0.96], 0.48, 0.62, { atk: 0.001 });
+    tone(v, 'triangle', [f * 3.8, f * 2], 0.12, 0.14, { atk: 0.001, lp: 1400 });
+    noise(v, 'lowpass', [1800, 200], 0.2, 0.55, { atk: 0.001 });
+    rubble(v, 5, 0.005, 0.025, 600, 0.3);
   },
   swimEnter(v) {
     sample(v, 'swim-enter');
@@ -366,9 +372,9 @@ const FX = {
     bubbles(v, 3, 0.14, 0.08);
   },
   surface(v) {
-    noise(v, 'bandpass', [600, 4200], 0.26, 0.7, { atk: 0.03, q: 1.2 });
-    noise(v, 'highpass', 5500, 0.2, 0.14, { at: 0.08, atk: 0.02 });
-    tone(v, 'sine', [200, 660], 0.15, 0.24, { atk: 0.01 });
+    noise(v, 'lowpass', [300, 700, 3500], 0.26, 0.6, { atk: 0.003, hold: 0.06, q: 2.5 });
+    tone(v, 'sine', [160, 260, 520], 0.2, 0.14, { atk: 0.003, vib: [12, 0.08] });
+    noise(v, 'bandpass', [3000, 4200], 0.1, 0.12, { at: 0.12, atk: 0.003, q: 1 });
   },
   geyser(v) {
     noise(v, 'bandpass', [400, 2600, 900], 0.75, 0.6, { atk: 0.004, hold: 0.2, q: 1.3 });
@@ -399,22 +405,26 @@ const FX = {
     noise(v, 'lowpass', 1800, 0.01, 0.2, { atk: 0.001 });
   },
   bossShot(v) {
-    tone(v, 'sawtooth', [1800, 200], 0.16, 0.24, { vib: [90, 0.4], lp: 4000 });
-    tone(v, 'square', [2400, 300], 0.12, 0.08);
-    noise(v, 'highpass', 5000, 0.15, 0.22);
-    noise(v, 'bandpass', 3000, 0.04, 0.45, { at: 0.11, q: 5 });
+    const f = hz(choose(v, SHOT_NOTES) - 24);
+    tone(v, 'sawtooth', f, 0.26, 0.1, { atk: 0.002, det: -14, vib: [7, 0.01], lp: [1600, 250] });
+    tone(v, 'sawtooth', f, 0.26, 0.1, { atk: 0.002, det: 14, lp: [1600, 250] });
+    tone(v, 'sine', f / 2, 0.28, 0.18, { atk: 0.003 });
+    noise(v, 'lowpass', 2000, 0.015, 0.25, { atk: 0.001 });
   },
   popperFuse(v) {
-    tone(v, 'sawtooth', [1800, 200], 0.16, 0.24, { vib: [90, 0.4], lp: 4000 });
-    tone(v, 'square', [2400, 300], 0.12, 0.08);
-    noise(v, 'highpass', 5000, 0.15, 0.22);
-    noise(v, 'bandpass', 3000, 0.04, 0.45, { at: 0.11, q: 5 });
+    noise(v, 'bandpass', [350, 1600], 0.4, 0.17, { atk: 0.002, hold: 0.25, q: 2 });
+    tone(v, 'sine', [110, 220], 0.4, 0.06, { atk: 0.002, hold: 0.25, vib: [24, 0.1] });
+    for (let i = 0; i < 14; i++) {
+      const x = i / 14;
+      noise(v, 'bandpass', (700 + x * 1600) * (0.8 + v.rand() * 0.4), 0.02, 0.35 + x * 0.35, { at: 0.36 * (1 - (1 - x) ** 1.8), atk: 0.001, q: 6 });
+    }
   },
   zap(v) {
-    tone(v, 'sawtooth', [1800, 200], 0.16, 0.24, { vib: [90, 0.4], lp: 4000 });
-    tone(v, 'square', [2400, 300], 0.12, 0.08);
-    noise(v, 'highpass', 5000, 0.15, 0.22);
-    noise(v, 'bandpass', 3000, 0.04, 0.45, { at: 0.11, q: 5 });
+    const f = hz(choose(v, SHOT_NOTES));
+    tone(v, 'sawtooth', f, 0.18, 0.13, { atk: 0.001, det: -10, vib: [75, 0.015], lp: [3200, 500] });
+    tone(v, 'sawtooth', f * 2, 0.15, 0.08, { atk: 0.001, det: 10, vib: [75, 0.015], lp: [3200, 700] });
+    tone(v, 'sine', f / 2, 0.16, 0.24, { atk: 0.001 });
+    for (let i = 0; i < 3; i++) noise(v, 'bandpass', 1500 + v.rand() * 1000, 0.012, 0.6, { at: i * 0.03 + v.rand() * 0.01, atk: 0.001, q: 6 });
   },
   raise(v) {
     const notes = choose(v, RAISE_CHORDS);
@@ -424,9 +434,10 @@ const FX = {
     noise(v, 'bandpass', [600, 4200], 0.34, 0.12, { atk: 0.002, q: 2.5, verb: true });
   },
   critterDie(v) {
-    tone(v, 'sine', [1350, 500], 0.13, 0.3, { vib: [30, 0.1] });
-    noise(v, 'bandpass', [1500, 4000], 0.14, 0.42, { at: 0.1, atk: 0.02, q: 1.5 });
-    tone(v, 'sine', 2637, 0.12, 0.07, { at: 0.1 });
+    noise(v, 'bandpass', 1200, 0.012, 0.9, { atk: 0.001, q: 1.5 });
+    tone(v, 'sine', [1400, 1700, 650], 0.08, 0.18, { atk: 0.001, vib: [35, 0.05] });
+    noise(v, 'bandpass', [1100, 420], 0.17, 0.8, { atk: 0.002, q: 1.4 });
+    rubble(v, 3, 0.03, 0.03, 1000, 0.25);
   },
   goldenChime(v) {
     [88, 93, 96, 100].forEach((m, i) => {
@@ -510,12 +521,15 @@ const FX = {
     tone(v, 'sine', [110, 220], 0.5, 0.2, { atk: 0.003, hold: 0.15 });
   },
   laser(v) {
-    tone(v, 'square', [2300, 520], 0.09, 0.1, { lp: [5200, 1500] });
-    tone(v, 'sine', [3100, 700], 0.08, 0.16);
+    const f = hz(choose(v, SHOT_NOTES)), d = 0.13 + v.rand() * 0.03;
+    tone(v, 'sine', [f * 4, f, f, f, f], d, 0.2, { atk: 0.001 });
+    tone(v, 'triangle', [f * 2, f / 2, f / 2, f / 2], d * 0.6, 0.08, { atk: 0.001, lp: 1500 });
+    noise(v, 'bandpass', 1800, 0.004, 0.15, { atk: 0.001, q: 2 });
   },
   laserHit(v) {
-    noise(v, 'bandpass', [3600, 1200], 0.06, 0.4, { q: 3 });
-    tone(v, 'sine', [900, 300], 0.07, 0.12);
+    const f = hz(choose(v, SHOT_NOTES));
+    noise(v, 'lowpass', [2200, 400], 0.05, 0.5, { atk: 0.001, q: 1.5 });
+    tone(v, 'sine', [f * 2, f, f / 2], 0.09, 0.18, { atk: 0.001 });
   },
   deathRay(v) {
     tone(v, 'sawtooth', [70, 260, 110], 3, 0.24, { atk: 0.2, hold: 2.4, vib: [34, 0.3], lp: [500, 2400, 700] });
@@ -536,8 +550,9 @@ const FX = {
     sample(v, 'ship-crash');
   },
   dash(v) {
-    noise(v, 'bandpass', [700, 4200], 0.16, 0.9, { atk: 0.03, q: 1.5 });
-    tone(v, 'sine', [300, 900], 0.1, 0.12, { atk: 0.02 });
+    noise(v, 'bandpass', [600, 1900, 800], 0.17, 1.7, { atk: 0.002, q: 2 });
+    noise(v, 'bandpass', 1100, 0.01, 0.35, { atk: 0.001, q: 1.5 });
+    for (let i = 0; i < 3; i++) tone(v, 'sine', hz(choose(v, SPARKLE_NOTES) - 12), 0.08, 0.035, { at: 0.03 + i * 0.03 + v.rand() * 0.01, atk: 0.001 });
   },
   grapple(v) {
     noise(v, 'bandpass', 2600, 0.03, 0.5, { q: 3 });
@@ -550,10 +565,11 @@ const FX = {
     noise(v, 'lowpass', [1600, 300], 0.5, 0.2, { atk: 0.003 });
   },
   reflect(v) {
-    tone(v, 'sawtooth', [1800, 200], 0.16, 0.24, { vib: [90, 0.4], lp: 4000 });
-    tone(v, 'square', [2400, 300], 0.12, 0.08);
-    noise(v, 'highpass', 5000, 0.15, 0.22);
-    noise(v, 'bandpass', 3000, 0.04, 0.45, { at: 0.11, q: 5 });
+    [76, 81, 84, 88, 93].forEach((m, i) => {
+      tone(v, 'triangle', hz(m), 0.14, 0.13, { at: i * 0.022, atk: 0.001, det: (i % 2 ? 7 : -7), lp: 4500 });
+      tone(v, 'sine', hz(m + 12), 0.06, 0.025, { at: i * 0.022, atk: 0.001 });
+    });
+    noise(v, 'bandpass', [1500, 3500], 0.12, 0.12, { atk: 0.002, q: 3 });
   },
   plantTurret(v) {
     noise(v, 'bandpass', 1200, 0.03, 0.6, { q: 2 });
@@ -594,25 +610,25 @@ const FX = {
 // dB per effect so effects in the same group sound equally loud (measured in tools: loudest 100 ms, K-weighted).
 const LEVEL_DB = {
   // Shots
-  shoot: 4.8, shootHeavy: -2.1, shootLob: 3.1, shootEmber: 5.5, boulder: -8.9, laser: 2.0, rayGun: -2.8, moonRock: -5.3,
-  bossShot: -2.1, spitterSpit: 2.5,
+  shoot: 4.8, shootHeavy: -2.1, shootLob: 2.0, shootEmber: 6.9, boulder: -7.0, laser: 2.3, rayGun: -2.8, moonRock: -5.3,
+  bossShot: -1.4, spitterSpit: 2.5,
   // Hits
-  hit: 0.0, hitTree: 1.7, hitRock: 0.8, hitCrystal: -2.4, clash: -4.7, pop: -0.8, laserHit: 6.4,
+  hit: 0.0, hitTree: 1.7, hitRock: 0.8, hitCrystal: -2.4, clash: 1.8, pop: -0.8, laserHit: 4.2,
   // Breaks
   breakTree: -1.3, breakRock: -0.7, breakCrystal: 0.7, breakPod: 2.6,
   // Blasts and landings
-  shellLand: -2.8, gloopSplat: -2.8, boomPod: -1.7, meteorImpact: -1.1, stomp: 1.1, stompCrash: 2.0, potatoBlast: 5.3,
+  shellLand: 0.4, gloopSplat: 0.6, boomPod: -1.7, meteorImpact: -1.1, stomp: 0.9, stompCrash: 2.0, potatoBlast: 5.3,
   shipCrash: 5.2,
   // Movement and water
-  jump: 2.4, land: 1.5, dash: 3.2, grapple: 2.1, swimEnter: 1.9, dive: -0.6, surface: 0.0, splash: -2.1, warpIn: -2.6,
+  jump: 2.4, land: 1.5, dash: 4.7, grapple: 2.1, swimEnter: 1.9, dive: -0.6, surface: 1.0, splash: 1.4, warpIn: -2.6,
   warpOut: -9.1, geyser: -9.7,
   // Critters
-  blobSquish: 0.0, critterDie: 0.6, popperFuse: -0.8, zap: -0.8, raise: 0.5,
+  blobSquish: 0.0, critterDie: 2.0, popperFuse: 4.3, zap: 1.8, raise: 0.5,
   // Rewards and UI
   xp: 5.5, luckyBreak: -3.8, goldenChime: -2.9, cardOffer: 0.0, cardPick: -2.9, uiDeny: -3.7, countdownTick: 3.3,
   potatoTick: 7.5, potatoToss: 0.8, joinGame: 2.7, plantTurret: -0.2,
   // Player moments
-  levelUp: 2.4, evolveOffer: -0.6, evolve: -7.8, knockedOut: 0.0, respawn: -1.7, stasis: 0.0, reflect: 1.0,
+  levelUp: 2.4, evolveOffer: -0.6, evolve: -7.8, knockedOut: 0.0, respawn: -1.7, stasis: 0.0, reflect: 4.0,
   // Events
   meteorWarn: 1.9, meteorFinale: -10.5, eclipseStart: -7.2, swarmStart: 0.0, gravityStart: -0.9, bountyStart: 4.3,
   moonWake: -11.3, moonDown: -8.5, shipLand: 1.0, shipBoard: 0.8, deathRay: 0.2,
@@ -630,7 +646,8 @@ const TUNED = new Set([
   'shoot', 'shootHeavy', 'shootLob', 'shootEmber', 'boulder', 'luckyBreak', 'xp', 'respawn', 'levelUp', 'cardOffer',
   'cardPick', 'evolveOffer', 'evolve', 'raise', 'goldenChime', 'meteorWarn', 'gravityStart', 'bountyStart',
   'shipBoard', 'countdownTick', 'joinGame', 'potatoTick', 'knockedOut', 'warpIn', 'warpOut', 'meteorImpact',
-  'moonWake', 'stasis', 'potatoToss',
+  'moonWake', 'stasis', 'potatoToss', 'shellLand', 'gloopSplat', 'stomp', 'bossShot', 'zap', 'laser', 'laserHit',
+  'reflect',
 ]);
 
 const mono = (type, [attack, decay, sustain, release], [baseFrequency, octaves], osc = {}) => ({

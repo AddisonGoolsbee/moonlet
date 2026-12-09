@@ -449,7 +449,7 @@ const handlers = {
       flashEffect(tmpA.copy(dir).multiplyScalar(R + ground(dir) + 1), 0.4, 1.8, 0.25, '#fff3a0');
       burst(tmpA, dir, '#fff7b0', 8, 6, 0.7);
     }
-    play('zap', nearness(pts[0]) * (m.by === me.id ? 0.5 : 0.3), 1.6);
+    play('zap', nearness(pts[0]) * (m.by === me.id ? 0.5 : 0.3));
   },
   afflict(m) {
     const c = critters.get(m.id);
