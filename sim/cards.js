@@ -71,7 +71,7 @@ let spot, fwd, side, at, where, BENCH, A, B;
 const dummyDef = (type, extra) => ({ ...CRITTERS[type], hp: 1000, xp: 0, touch: 0, ...extra });
 const still = (p, hp = 1000, extra) => ({ type: 'shard', p, hp, extra: { def: dummyDef('shard', extra) } });
 const loose = (p, hp = 1000) => ({ type: 'blob', p, hp, extra: { def: dummyDef('blob', { sense: 0 }) } });
-const chaser = (p) => ({ type: 'blob', p, hp: 1000, extra: { temp: true, def: dummyDef('blob', { touch: CRITTERS.blob.touch }) } });
+const chaser = (p) => ({ type: 'blob', p, hp: 1000, extra: { def: dummyDef('blob', { touch: CRITTERS.blob.touch }) } });
 
 function clear() {
   for (const critter of [...critters.values()]) removeCritter(critter, 0);

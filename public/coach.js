@@ -7,7 +7,7 @@ const fmt = (n) => n.toLocaleString('en-US');
 const ordinal = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
 
 const HINTS = [
-  { id: 'move', need: 2, groups: [{ keys: ['W', 'A', 'S', 'D'], text: 'Move' }], touch: [{ keys: [], text: 'Left stick moves' }] },
+  { id: 'move', session: true, need: 2, groups: [{ keys: ['W', 'A', 'S', 'D'], text: 'Move' }], touch: [{ keys: [], text: 'Left stick moves' }] },
   { id: 'shoot', groups: [{ keys: ['click'], text: 'Shoot' }], touch: [{ keys: [], text: 'Right stick shoots' }] },
   { id: 'jump', groups: [{ keys: ['Space'], text: 'Jump' }], touch: [{ keys: [], text: 'Tap Jump' }] },
   { id: 'auto', session: true, groups: [{ keys: ['E'], text: 'Turn on auto fire' }], when: (s) => !s.touch && !s.auto },

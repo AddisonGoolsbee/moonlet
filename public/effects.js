@@ -57,7 +57,7 @@ export function initParticles() {
 }
 
 export function healStreamer(a) {
-  Object.assign(streamers[streamNext], { a, turn: Math.random() * Math.PI * 2, age: 0, life: 0.7 + Math.random() * 0.35, reach: 0.65 + Math.random() * 0.3, rise: 2 + Math.random() * 1.2 });
+  Object.assign(streamers[streamNext], { a, turn: Math.random() * Math.PI * 2, age: 0, life: 0.4 + Math.random() * 0.15, reach: 0.7 + Math.random() * 0.25, rise: 6 + Math.random() * 2 });
   streamNext = (streamNext + 1) % STREAM_MAX;
 }
 
@@ -71,7 +71,7 @@ function updateStreamers(dt) {
       streamMesh.setMatrixAt(i, tmpM.makeScale(0, 0, 0));
       continue;
     }
-    const { a } = s, size = a.size, turn = s.turn + s.age * 1.6;
+    const { a } = s, size = a.size, turn = s.turn + s.age * 2.5;
     anyTangent(a.p, streamSide);
     streamFront.crossVectors(a.p, streamSide);
     tmpA.copy(a.av.group.position)
@@ -79,7 +79,7 @@ function updateStreamers(dt) {
       .addScaledVector(streamSide, Math.cos(turn) * s.reach * size)
       .addScaledVector(streamFront, Math.sin(turn) * s.reach * size);
     tmpQ.setFromUnitVectors(Y_AXIS, a.p);
-    streamMesh.setMatrixAt(i, tmpM.compose(tmpA, tmpQ, tmpS.set(1, 0.7 * size * Math.sin((Math.PI * s.age) / s.life), 1)));
+    streamMesh.setMatrixAt(i, tmpM.compose(tmpA, tmpQ, tmpS.set(1.3, 1.1 * size * Math.sin((Math.PI * s.age) / s.life), 1.3)));
   }
   streamMesh.instanceMatrix.needsUpdate = true;
 }

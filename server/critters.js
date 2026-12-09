@@ -22,6 +22,7 @@ const BURST_GAP_S = 0.15;
 const SPIT_BAND = [10, 16];
 const CHARGER_GAP = 0.6;
 const MINION_LEASH = 8;
+const ROOKIE_LEVEL = 3;
 const WARDEN_LEASH = 12;
 export const RAISABLE = new Set(['blob', 'hopper', 'spitter', 'golem', 'sentinel', 'warden', 'popper', 'charger']);
 const CRITTER_HABITS = {
@@ -268,7 +269,7 @@ export function hurtCritter(critter, damage, owner) {
   if (owner?.stats?.execute && critter.hp < ABILITY.execute.below * critter.def.hp) damage *= 1 + owner.stats.execute;
   const dealt = Math.min(critter.hp, damage);
   critter.hp -= dealt;
-  if (owner) (critter.foes ??= new Set()).add(owner.id);
+  if (owner?.level < ROOKIE_LEVEL) (critter.foes ??= new Set()).add(owner.id);
   if (critter.hp > 0) return dealt;
   removeCritter(critter, owner.id);
   gainXp(owner, critter.def.xp * (critter.minion ? 0.5 : 1), 'critter');
@@ -281,7 +282,7 @@ export function hurtCritter(critter, damage, owner) {
 }
 
 const hostile = (def) => def.touch > 0 || Boolean(def.shoot || def.slam || def.fuse || def.charge);
-const spared = (critter, pl) => !critter.temp && !eclipsed() && hostile(critter.def) && !critter.foes?.has(pl.id);
+const spared = (critter, pl) => pl.level < ROOKIE_LEVEL && hostile(critter.def) && !critter.foes?.has(pl.id);
 
 function nearestPlayer(critter, range, now) {
   const p = critter.p, home = LAND_NAV.part[navAt(p)];

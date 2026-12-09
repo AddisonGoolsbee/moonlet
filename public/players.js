@@ -64,7 +64,7 @@ export function updateAvatars(dt) {
       tmpB.copy(a.av.group.position).addScaledVector(a.f, -0.5 * a.size).addScaledVector(a.p, (0.2 + Math.random() * 0.9) * a.size);
       drift(tmpB, tmpC.copy(a.f).multiplyScalar(-5 - Math.random() * 3).addScaledVector(a.p, 0.8), surge >= 1 ? '#ffe9a0' : '#e6f4ff', 0.55 + surge * 0.35);
     }
-    if (a.healing && !a.dead && a.y > -0.5 && Math.random() < dt * 16) healStreamer(a);
+    if (a.healing && !a.dead && a.y > -0.5 && Math.random() < dt * 7) healStreamer(a);
     a.av.setTagZoom(clamp(camera.position.distanceTo(a.av.group.position) / 16, 0.7, 3.2));
     const high = state.world.height(a.p.x, a.p.y, a.p.z), wet = high < SWIM.depth + state.sea, floor = wet ? SWIM_DEPTH + state.sea : high;
     a.base = a.base === undefined ? floor : a.base + (floor - a.base) * Math.min(1, dt * 9);

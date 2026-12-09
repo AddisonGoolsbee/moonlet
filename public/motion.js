@@ -429,8 +429,8 @@ export function updateMe(dt, now) {
       }
     }
     hud.setTag(moonPilot() ? 'Click throws moon rocks' : me.pilot ? 'Look down to aim closer' : avatars.get(me.id)?.prot ? 'Spawn shield' : soaking ? 'Hot springs: healing, no shooting' : me.diving ? 'Diving: nothing can hit you' : me.swimming ? 'Swimming: no shooting' : eventOn('gravity') ? 'Low gravity' : me.heat >= 1 ? 'Spun up: top fire rate, slow walk' : me.heat > 0 ? 'Spinning up' : me.auto ? 'Auto fire on' : null);
-    if (me.stats.ramp && held && now - me.lastFire < 500) me.heat = Math.min(1, me.heat + dt / ABILITY.ramp.time);
-    else if (!held || now - me.lastFire > 600) me.heat = 0;
+    if (me.stats.ramp && firing && now - me.lastFire < 500) me.heat = Math.min(1, me.heat + dt / ABILITY.ramp.time);
+    else if (!firing || now - me.lastFire > 600) me.heat = 0;
     const rate = (moonPilot() ? ASCEND.rocks.rate : me.pilot ? EVENTS.ship.laser.rate : me.stats.fireRate * (me.stats.ramp ? 1 + (me.stats.ramp - 1) * me.heat : 1)) * 0.97;
     const ready = (me.pilot || !soaking) && !me.swimming && me.y < FIRE_CEILING && now - me.lastFire >= 1000 / rate;
     const charging = me.stats.charge === 1 && !me.pilot && state.mouseFire && ready;
@@ -443,11 +443,11 @@ export function updateMe(dt, now) {
       me.charge = 0;
       me.lastFire = now;
       sendPosition(now, true);
-      send({ t: 'fire', d: [me.c.x, me.c.y, me.c.z].map((v) => Math.round(v * 10000) / 10000), e: Math.round(lobTilt() * 1000) / 1000, c, h: held ? 1 : 0, n: ++fireSeq });
+      send({ t: 'fire', d: [me.c.x, me.c.y, me.c.z].map((v) => Math.round(v * 10000) / 10000), e: Math.round(lobTilt() * 1000) / 1000, c, h: firing ? 1 : 0, n: ++fireSeq });
       if (!me.pilot) predictVolley(now, c, fireSeq);
       if (moonPilot()) play('moonRock');
       else if (me.pilot) play('laser', 0.6);
-      else sfx.fire(0.7, me.cls);
+      else sfx.fire(0.45, me.cls);
       me.shake = Math.max(me.shake, moonPilot() ? 0.5 : 0.18);
       if (held) coach.did('shoot');
     }
