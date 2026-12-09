@@ -87,6 +87,13 @@ function readBody(req) {
   });
 }
 
+const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+
+function clientAddress(req) {
+  const peer = req.socket.remoteAddress, forwarded = req.headers['x-forwarded-for'];
+  return LOOPBACK.has(peer) && forwarded ? forwarded.split(',').at(-1).trim() : peer;
+}
+
 async function create(req, res, sameOrigin) {
   if (!sameOrigin) return reply(res, 403, { error: 'Private games can only be made from this site.' });
   let raw;
@@ -96,7 +103,7 @@ async function create(req, res, sameOrigin) {
     return reply(res, 400, { error: 'Those settings did not make sense.' });
   }
   if ([...rooms.values()].length >= MAX_ROOMS) return reply(res, 503, { error: 'Every private world is taken right now. Try again in a few minutes.' });
-  const now = Date.now(), ip = req.socket.remoteAddress;
+  const now = Date.now(), ip = clientAddress(req);
   for (const [key, times] of made) {
     const recent = times.filter((t) => t > now - PER_IP_MS);
     if (recent.length) made.set(key, recent);
