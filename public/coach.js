@@ -89,10 +89,9 @@ export const coach = {
   },
 
   heard(id) {
-    if (told.has(id)) return false;
+    if (told.has(id)) return;
     told.add(id);
     write(TIPS_KEY, told);
-    return true;
   },
 
   goal(s) {

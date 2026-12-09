@@ -172,9 +172,7 @@ export function updateHud(now) {
     : meteors.size > 0 || eventOn('swarm') || eventOn('erupt') || eventOn('flood') || eventOn('blackhole') || eventOn('giant') || reign.mine ? 'danger' : sky.material.uniforms.uDay.value > 0.5 ? 'day' : 'night');
   const wait = me.stats.regenDelay - (now - me.hurtAt) / 1000;
   const soaking = me.playing && inSprings();
-  const regen = !me.playing || me.dead || me.hp >= me.maxHp ? null : me.healing || soaking ? 'heal' : 'wait';
-  hud.setRegen(regen, Math.max(0, wait));
-  if (regen === 'wait' && coach.heard('heal')) hud.toast(`Avoid hits for ${Math.round(me.stats.regenDelay)}s to heal`);
+  hud.setRegen(!me.playing || me.dead || me.hp >= me.maxHp ? null : me.healing || soaking ? 'heal' : 'wait', Math.max(0, wait));
   hud.setSlowed(me.playing && !me.dead && slowShare(me.slows, now) > 0);
   hud.setBurning(Boolean(avatars.get(me.id)?.burning));
   hud.setHealth(me.hp, me.maxHp);
