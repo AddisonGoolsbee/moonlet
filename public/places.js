@@ -9,6 +9,7 @@ import { ship } from './events.js';
 import { nearness, tour, saucer, eye } from './camera.js';
 import { me } from './motion.js';
 import { buildPlaceGeometries } from './geometry.js';
+import { fissureZone } from './quake.js';
 
 export let placeGeos = null;
 export const places = { holes: [], holeGlows: [], holeRings: [], geysers: [], zones: new Map(), swirl: [], vents: [], lavaAt: 0, steamAt: 0, sprayAt: 0 };
@@ -368,6 +369,10 @@ const flameMesh = (color, opacity, order) => {
 };
 
 export function addZone(z) {
+  if (z.q) {
+    places.zones.set(z.id, fissureZone(z));
+    return;
+  }
   const dir = new THREE.Vector3(z.p[0], z.p[1], z.p[2]).normalize();
   const goo = z.kind === 'goo';
   const zone = { dir, r: z.r, until: z.until, start: serverNow(), goo, flames: [], mesh: flatDisc(dir, z.r, R + ground(dir) + 0.22, goo ? '#7dff4a' : '#3a1408', goo ? 0.5 : 0.55), ring: null };
@@ -458,8 +463,11 @@ export function updatePlaces(now) {
       }
       continue;
     }
-    scene.remove(z.mesh);
-    z.mesh.material.dispose();
+    if (z.drop) z.drop();
+    else {
+      scene.remove(z.mesh);
+      z.mesh.material.dispose();
+    }
     if (z.ring) dropMark(z.ring);
     places.zones.delete(id);
   }

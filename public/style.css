@@ -1107,20 +1107,20 @@ body:not(.is-playing) .pointer {
   color: var(--berry);
 }
 
-.b-erupt {
+.b-quake {
   --band: #2b1830;
 }
 
-.b-erupt .banner__band {
+.b-quake .banner__band {
   background: linear-gradient(#2b1830 0 60%, var(--ember) 60% 82%, var(--gold) 82%);
 }
 
-.b-erupt .banner__title {
+.b-quake .banner__title {
   color: #ff9a4a;
   -webkit-text-stroke-color: #14091a;
 }
 
-.b-erupt .banner__text {
+.b-quake .banner__text {
   animation: rumble .4s linear infinite;
 }
 
@@ -2983,7 +2983,7 @@ body:not(.is-playing) .pointer {
   .reign.is-mine,
   .charge.is-full,
   .b-ascend::before,
-  .b-erupt .banner__text,
+  .b-quake .banner__text,
   .vitals.is-healing .regen i,
   .is-playing .coach.is-open,
   .coach .mouse--left::before,

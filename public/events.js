@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { EVENTS, PLACE_SCALE, R } from '../shared/world.js';
+import { EVENTS, PLACE_SCALE, PLACES, R } from '../shared/world.js';
 import { hud } from './hud.js';
 import { scene, tmpA, tmpB, tangentize, roster, ground, orient, Y_AXIS, serverNow, clamp, avatars, timed, anyTangent, tmpColor, eventOn, camera, tmpC } from './scene.js';
 import { moon, softTexture } from './sky.js';
@@ -13,6 +13,7 @@ import { nearness, eye } from './camera.js';
 import { guide } from './ui.js';
 import { me } from './motion.js';
 import { buildCritterGeometries } from './geometry.js';
+import { addCrack } from './quake.js';
 
 export const meteors = new Map();
 
@@ -89,14 +90,15 @@ export function updateMoon(dt, now) {
 }
 
 export function addMeteor(m) {
+  if (m.q) return addCrack(m);
   const dir = new THREE.Vector3(m.p[0], m.p[1], m.p[2]).normalize();
   const base = R + ground(dir) + 0.3;
   const rock = new THREE.Mesh(m.pod ? placeGeos.pod : nodeGeos.rock, propMaterial);
   if (m.pod) rock.quaternion.setFromUnitVectors(Y_AXIS, dir);
-  const radius = m.pod ? 2.5 : m.fire ? EVENTS.erupt.radius : m.big ? EVENTS.meteor.finaleRadius : EVENTS.meteor.radius;
+  const radius = m.pod ? 2.5 : m.fire ? PLACES.volcano.spit.radius : m.big ? EVENTS.meteor.finaleRadius : EVENTS.meteor.radius;
   rock.scale.setScalar(m.pod ? 1 : m.big ? 4 : 1.2);
   scene.add(rock);
-  meteors.set(m.id, { dir, base, mark: ringMark(dir, radius, RING_RED), rock, big: Boolean(m.big), pod: Boolean(m.pod), at: m.at, from: m.at - (m.pod ? 1 : m.fire ? EVENTS.erupt.warn : m.big ? EVENTS.meteor.finaleWarn : EVENTS.meteor.warn) * 1000 });
+  meteors.set(m.id, { dir, base, mark: ringMark(dir, radius, RING_RED), rock, big: Boolean(m.big), pod: Boolean(m.pod), at: m.at, from: m.at - (m.pod ? 1 : m.fire ? PLACES.volcano.spit.warn : m.big ? EVENTS.meteor.finaleWarn : EVENTS.meteor.warn) * 1000 });
 }
 
 export function updateMeteors() {

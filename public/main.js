@@ -17,6 +17,7 @@ import { initShots, initAim, dropStaleVolleys, updateShots, updateAim } from './
 import { initCritters, updateCritters, updateTelegraphs } from './critters.js';
 import { initShip, initBlackhole, boss, ship, updateGiant, updateBlackhole, updateMeteors, updateShip, updateMoon, updatePotato } from './events.js';
 import { initTour, tour, updateTour, updateVisitors, updateCamera } from './camera.js';
+import { updateQuake } from './quake.js';
 import { initGuides, updatePips, updateHud } from './ui.js';
 import { initInput, keys, updateTouch } from './input.js';
 import { updateAvatars } from './players.js';
@@ -64,6 +65,7 @@ function tick(now) {
   dropStaleVolleys(now);
   updateShots();
   updateMeteors();
+  updateQuake();
   updatePlaces(now);
   updatePips(now);
   updateTouch(dt);

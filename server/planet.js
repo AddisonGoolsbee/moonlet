@@ -57,6 +57,15 @@ export function advance(p, d, angle) {
   return unit([p[0] * c + d[0] * s, p[1] * c + d[1] * s, p[2] * c + d[2] * s]);
 }
 
+// The point of the short arc from a to b nearest to p.
+export function nearestOn(p, a, b) {
+  const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], k = Math.max(0, Math.min(1, (dot(p, ab) - dot(a, ab)) / dot(ab, ab)));
+  return unit([a[0] + ab[0] * k, a[1] + ab[1] * k, a[2] + ab[2] * k]);
+}
+
+// How far p is from a hazard: its centre, or for one laid along a crack, the nearest point of the crack.
+export const gapTo = (p, thing) => dist(p, thing.q ? nearestOn(p, thing.p, thing.q) : thing.p);
+
 export function carry(p, d, angle) {
   const c = Math.cos(angle), s = Math.sin(angle);
   return [d[0] * c - p[0] * s, d[1] * c - p[1] * s, d[2] * c - p[2] * s];

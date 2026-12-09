@@ -467,6 +467,28 @@ const FX = {
     noise(v, 'bandpass', [700, 120], 1.4, 0.9, { atk: 0.003, hold: 0.3, q: 0.9 });
     rubble(v, 10, 0.2, 0.1, 1500, 0.5);
   },
+  quakeRumble(v) {
+    noise(v, 'bandpass', [1600, 500], 0.06, 0.7, { atk: 0.001, q: 1.4 });
+    tone(v, 'sine', [hz(33), hz(33) * 0.85], 1.7, 0.55, { atk: 0.008, hold: 0.6, vib: [7, 0.12] });
+    noise(v, 'lowpass', [300, 110], 1.7, 1, { atk: 0.008, hold: 0.7, q: 0.7 });
+    noise(v, 'bandpass', [520, 160], 1.4, 0.35, { atk: 0.015, hold: 0.4, q: 1 });
+    rubble(v, 10, 0.08, 0.13, 700, 0.35);
+  },
+  crackOpen(v) {
+    noise(v, 'highpass', [3200, 1400], 0.03, 0.45, { atk: 0.001 });
+    noise(v, 'bandpass', [1500, 450], 0.13, 0.6, { atk: 0.001, q: 2.5 });
+    tone(v, 'sine', [115, 50], 0.18, 0.35, { atk: 0.002 });
+    rubble(v, 4, 0.02, 0.035, 1600, 0.3);
+  },
+  lavaBurst(v) {
+    const f = hz(choose(v, [45, 48, 50, 52, 55, 57]));
+    noise(v, 'lowpass', [700, 3000, 450], 0.4, 0.7, { atk: 0.003 });
+    noise(v, 'bandpass', 950, 0.05, 0.4, { atk: 0.001, q: 2 });
+    thump(v, 0, 0.45, 120, 0.3);
+    tone(v, 'sawtooth', [f * 2, f], 0.32, 0.15, { atk: 0.002, lp: [1800, 400] });
+    tone(v, 'sine', [f, f * 0.5], 0.4, 0.3, { atk: 0.002 });
+    bubbles(v, 3, 0.08, 0.06);
+  },
   eclipseStart(v) {
     tone(v, 'sine', [311, 156], 1.5, 0.22, { atk: 0.4, hold: 0.4, det: -20 });
     tone(v, 'sine', [311, 156], 1.5, 0.22, { atk: 0.4, hold: 0.4, det: 25 });
@@ -615,10 +637,10 @@ const LEVEL_DB = {
   // Hits
   hit: 0.0, hitTree: 1.7, hitRock: 0.8, hitCrystal: -2.4, clash: 1.8, pop: -0.8, laserHit: 4.2,
   // Breaks
-  breakTree: -1.3, breakRock: -0.7, breakCrystal: 0.7, breakPod: 2.6,
+  breakTree: -1.3, breakRock: -0.7, breakCrystal: 0.7, breakPod: 2.6, crackOpen: 1.6,
   // Blasts and landings
   shellLand: 0.4, gloopSplat: 0.6, boomPod: -1.7, meteorImpact: -1.1, stomp: 0.9, stompCrash: 2.0, potatoBlast: 5.3,
-  shipCrash: 5.2,
+  shipCrash: 5.2, lavaBurst: 3.1,
   // Movement and water
   jump: 2.4, land: 1.5, dash: 4.7, grapple: 2.1, swimEnter: 1.9, dive: -0.6, surface: 1.0, splash: 1.4, warpIn: -2.6,
   warpOut: -9.1, geyser: -9.7,
@@ -631,7 +653,7 @@ const LEVEL_DB = {
   levelUp: 2.4, evolveOffer: -0.6, evolve: -7.8, knockedOut: 0.0, respawn: -1.7, stasis: 0.0, reflect: 4.0,
   // Events
   meteorWarn: 1.9, meteorFinale: -10.5, eclipseStart: -7.2, swarmStart: 0.0, gravityStart: -0.9, bountyStart: 4.3,
-  moonWake: -11.3, moonDown: -8.5, shipLand: 1.0, shipBoard: 0.8, deathRay: 0.2,
+  moonWake: -11.3, moonDown: -8.5, shipLand: 1.0, shipBoard: 0.8, deathRay: 0.2, quakeRumble: -9.5,
 };
 
 for (const name in FX) if (!(name in LEVEL_DB)) throw new Error(`audio: ${name} has no LEVEL_DB entry`);
@@ -639,7 +661,7 @@ for (const name in FX) if (!(name in LEVEL_DB)) throw new Error(`audio: ${name} 
 const BIG = new Set([
   'luckyBreak', 'boomPod', 'knockedOut', 'respawn', 'levelUp', 'cardOffer', 'evolveOffer', 'evolve', 'meteorWarn',
   'meteorImpact', 'meteorFinale', 'eclipseStart', 'swarmStart', 'gravityStart', 'bountyStart', 'moonWake', 'moonDown',
-  'shipLand', 'shipBoard', 'deathRay', 'shipCrash', 'joinGame', 'potatoBlast',
+  'shipLand', 'shipBoard', 'deathRay', 'shipCrash', 'joinGame', 'potatoBlast', 'quakeRumble', 'lavaBurst',
 ]);
 
 const TUNED = new Set([
@@ -647,7 +669,7 @@ const TUNED = new Set([
   'cardPick', 'evolveOffer', 'evolve', 'raise', 'goldenChime', 'meteorWarn', 'gravityStart', 'bountyStart',
   'shipBoard', 'countdownTick', 'joinGame', 'potatoTick', 'knockedOut', 'warpIn', 'warpOut', 'meteorImpact',
   'moonWake', 'stasis', 'potatoToss', 'shellLand', 'gloopSplat', 'stomp', 'bossShot', 'zap', 'laser', 'laserHit',
-  'reflect',
+  'reflect', 'lavaBurst',
 ]);
 
 const mono = (type, [attack, decay, sustain, release], [baseFrequency, octaves], osc = {}) => ({

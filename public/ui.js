@@ -169,7 +169,7 @@ export function updateHud(now) {
   const { label, ready } = abilityState(now);
   hud.setAbility(label, ready);
   sound.setMusic(!me.playing && !tour.on ? 'menu' : boss.state === 1 || boss.state === 2 ? 'boss' : eventOn('ship') ? 'ship' : eventOn('eclipse') ? 'eclipse'
-    : meteors.size > 0 || eventOn('swarm') || eventOn('erupt') || eventOn('flood') || eventOn('blackhole') || eventOn('giant') || reign.mine ? 'danger' : sky.material.uniforms.uDay.value > 0.5 ? 'day' : 'night');
+    : meteors.size > 0 || eventOn('swarm') || eventOn('quake') || eventOn('flood') || eventOn('blackhole') || eventOn('giant') || reign.mine ? 'danger' : sky.material.uniforms.uDay.value > 0.5 ? 'day' : 'night');
   const wait = me.stats.regenDelay - (now - me.hurtAt) / 1000;
   const soaking = me.playing && inSprings();
   hud.setRegen(!me.playing || me.dead || me.hp >= me.maxHp ? null : me.healing || soaking ? 'heal' : 'wait', clamp(1 - wait / me.stats.regenDelay, 0, 1));
@@ -178,7 +178,7 @@ export function updateHud(now) {
   hud.setHealth(me.hp, me.maxHp);
   const names = {
     swarm: () => 'Swarm', gravity: () => 'Low gravity', eclipse: () => 'Eclipse', bounty: (n) => `Bounty on ${n}`, ship: (n) => `${n} is flying the UFO`,
-    hill: () => 'King of the hill', flood: () => 'Flood', rush: () => 'Gold rush', erupt: () => 'Eruption', ascend: (n) => `${n} is the Moon`,
+    hill: () => 'King of the hill', flood: () => 'Flood', rush: () => 'Gold rush', quake: () => 'Earthquake', ascend: (n) => `${n} is the Moon`,
     shuffle: () => 'Shuffle', fog: () => 'Fog', potato: (n) => `Hot potato: ${n}`, blackhole: () => 'Black hole', giant: (n) => `Giant: ${n}`,
   };
   const list = [];

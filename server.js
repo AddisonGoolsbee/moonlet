@@ -9,7 +9,7 @@ import { CLI, ROOM } from './server/config.js';
 import { clock, critters, players, reign, state, bump, tally, shots, zones, conns, arena } from './server/state.js';
 import {
   lm, spawnPoints, dist, unit, tangent, advance, cellOf, r4, heightAt, pickOne, nodes, PLAIN_NODES, rollLucky,
-  world,
+  world, gapTo,
 } from './server/planet.js';
 import { broadcast, send, broadcastRoster, shotView, zoneView, snapshot, flushMe, upkeep, startRoom, startServer } from './server/net.js';
 import { refreshStats, scoreOf, gainXp, lineage, setProgress, refreshEvo, openOffer } from './server/progression.js';
@@ -695,7 +695,7 @@ function respawnNodes(now) {
 }
 
 export function addZone(p, r, now, seconds, extra) {
-  const zone = { id: nextZoneId++, p: p.map(r4), r, until: now + seconds * 1000, kind: 'fire', owner: 0, ...extra };
+  const zone = { id: nextZoneId++, p: p.map(r4), r, until: now + seconds * 1000, kind: 'fire', owner: 0, dps: EVENTS.meteor.burnDps, source: FIRE, ...extra };
   zones.set(zone.id, zone);
   broadcast({ t: 'zone', ...zoneView(zone) });
 }
@@ -708,8 +708,8 @@ function hazards(now) {
     if (timedIs('blackhole') && dist(pl.p, state.timed.p) <= EVENTS.blackhole.core) hurtPlayer(pl, EVENTS.blackhole.dps * HAZARD_S, HOLE, now);
     if (pl.dead || pl.y >= JUMP_DODGE) continue;
     for (const zone of zones.values()) {
-      if (zone.kind !== 'fire' || dist(pl.p, zone.p) > zone.r) continue;
-      hurtPlayer(pl, EVENTS.meteor.burnDps * HAZARD_S, FIRE, now);
+      if (zone.kind !== 'fire' || gapTo(pl.p, zone) > zone.r) continue;
+      hurtPlayer(pl, zone.dps * HAZARD_S, zone.source, now);
       break;
     }
   }

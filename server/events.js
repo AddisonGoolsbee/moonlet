@@ -1,7 +1,7 @@
-import { EVENTS, R, xpNeed, PLACES, PLACE_SCALE, EVOLVE_LEVELS, LEVEL_CAP, REIGN, SHOT_KIND, ASCEND } from '../shared/world.js';
+import { EVENTS, R, xpNeed, PLACES, PLACE_SCALE, EVOLVE_LEVELS, LEVEL_CAP, REIGN, SHOT_KIND, ASCEND, JUMP_DODGE } from '../shared/world.js';
 import { SETTINGS, CLI } from './config.js';
 import { state, players, falling, critters, reign, shots, clock } from './state.js';
-import { tangent, advance, dist, pickOne, spawnPoints, randomLand, scatter, unit, r4, nodes, between, r2, lm, PLAIN_NODES, randomTangent, rotate, carry, flip } from './planet.js';
+import { tangent, advance, dist, pickOne, spawnPoints, randomLand, scatter, unit, r4, nodes, between, r2, lm, PLAIN_NODES, randomTangent, rotate, carry, flip, gapTo } from './planet.js';
 import {
   hurtPlayer, regrowAt, addZone, runSpeed, marked, isDiving, humanCount, canAscend,
   respawn, unDive, relocate,
@@ -22,10 +22,10 @@ const BOSS_BLOBS = 3;
 const BOSS_BLOB_GAP = 1.5;
 const BOSS_BLOB_LIFE = 30;
 const BOSS_XP_FLOOR = 50;
-const TIMED = new Set(['swarm', 'gravity', 'eclipse', 'bounty', 'hill', 'flood', 'rush', 'erupt', 'shuffle', 'fog', 'potato', 'blackhole', 'giant']);
+const TIMED = new Set(['swarm', 'gravity', 'eclipse', 'bounty', 'hill', 'flood', 'rush', 'quake', 'shuffle', 'fog', 'potato', 'blackhole', 'giant']);
 const FIREBALL = { id: 0, name: 'a fireball' };
 const FIREBALL_BURN_S = 3;
-const FIREBALL_NEAR = 10;
+const FISSURE = { id: 0, name: 'a fissure' };
 const POD_WARN_MS = 1000;
 const HUNT_PACKS = 3;
 const MOON = { id: 0, name: 'the Moon' };
@@ -90,14 +90,15 @@ function crowdSpot() {
 }
 
 function rockSpec(kind) {
-  const m = EVENTS.meteor, e = EVENTS.erupt;
+  const m = EVENTS.meteor, spit = PLACES.volcano.spit, quake = EVENTS.quake;
   if (kind === 'big') return { r: m.finaleRadius, damage: m.finaleDamage, smash: true, burn: FINALE_BURN_RADIUS, seconds: m.burn, source: METEOR };
-  if (kind === 'fire') return { r: e.radius, damage: e.damage, smash: false, burn: e.radius, seconds: FIREBALL_BURN_S, source: FIREBALL };
+  if (kind === 'fire') return { r: spit.radius, damage: spit.damage, smash: false, burn: spit.radius, seconds: FIREBALL_BURN_S, source: FIREBALL };
+  if (kind === 'crack') return { r: quake.burst, damage: quake.damage, smash: false, burn: quake.width, seconds: quake.burn, source: FISSURE, jumpable: true, dps: quake.burnDps };
   return { r: m.radius, damage: m.damage, smash: true, burn: m.radius, seconds: m.burn, source: METEOR };
 }
 
-function dropRock(p, warn, kind, now) {
-  const rock = { id: nextMeteorId++, p: unit(p.map(r4)), at: now + warn * 1000, kind, r: rockSpec(kind).r };
+function dropRock(p, warn, kind, now, extra) {
+  const rock = { id: nextMeteorId++, p: unit(p.map(r4)), at: now + warn * 1000, kind, r: rockSpec(kind).r, ...extra };
   falling.push(rock);
   broadcast({ t: 'met', ...rockView(rock) });
 }
@@ -105,7 +106,7 @@ function dropRock(p, warn, kind, now) {
 function meteorImpact(rock, now) {
   const spec = rockSpec(rock.kind);
   for (const pl of players.values()) {
-    if (!pl.dead && dist(pl.p, rock.p) <= spec.r) hurtPlayer(pl, spec.damage, spec.source, now);
+    if (!pl.dead && !(spec.jumpable && pl.y >= JUMP_DODGE) && gapTo(pl.p, rock) <= spec.r) hurtPlayer(pl, spec.damage, spec.source, now);
   }
   for (const node of nodes) {
     if (!spec.smash || node.hp <= 0 || dist(node.p, rock.p) > spec.r) continue;
@@ -114,7 +115,7 @@ function meteorImpact(rock, now) {
     node.respawnAt = regrowAt(node, now);
     broadcast({ t: 'n', id: node.id, hp: 0, by: 0 });
   }
-  addZone(rock.p, spec.burn, now, spec.seconds);
+  addZone(rock.p, spec.burn, now, spec.seconds, rock.q && { q: rock.q, dps: spec.dps, source: spec.source });
 }
 
 function landRocks(now) {
@@ -181,16 +182,49 @@ export function spitLava(now, dt) {
   const cfg = PLACES.volcano.spit;
   spitIn = cfg.every;
   const near = [...players.values()].filter((pl) => !pl.dead && !pl.piloting && dist(pl.p, lm.volcano) < PLACES.volcano.crater * PLACE_SCALE);
-  if (near.length) dropRock(scatter(pickOne(near).p, cfg.near), EVENTS.erupt.warn, 'fire', now);
+  if (near.length) dropRock(scatter(pickOne(near).p, cfg.near), cfg.warn, 'fire', now);
 }
 
-function tickErupt(now, dt) {
-  const cfg = EVENTS.erupt;
+// A crack from `from` that zigzags to `to`, runs on past it and stops.
+function crackPath(from, to) {
+  const cfg = EVENTS.quake, pts = [from];
+  let p = from, heading = tangent(from, to), side = Math.random() < 0.5 ? 1 : -1, run = 0, past = Infinity;
+  while (run < cfg.reach && past > 0) {
+    if (past === Infinity && dist(p, to) < cfg.step) past = cfg.past;
+    if (past === Infinity) heading = tangent(p, to) ?? heading;
+    const len = cfg.step * (0.7 + 0.6 * Math.random()), next = advance(p, rotate(p, heading, side * cfg.zig * (0.5 + Math.random())), len / R);
+    heading = tangent(next, heading) ?? heading;
+    side = -side;
+    pts.push(next);
+    p = next;
+    run += len;
+    if (past !== Infinity) past -= len;
+  }
+  return pts;
+}
+
+// Each crack reaches for the player farthest from every crack so far, from the crater rim or the nearest point of an earlier crack.
+function openCrack(alive, now) {
+  const cfg = EVENTS.quake, { forks } = state.timed;
+  const near = (p) => forks.reduce((best, fork) => (dist(p, fork) < dist(p, best) ? fork : best), advance(lm.volcano, tangent(lm.volcano, p) ?? randomTangent(lm.volcano), (PLACES.volcano.crater * PLACE_SCALE) / R));
+  const target = alive.reduce((best, pl) => (dist(pl.p, near(pl.p)) > dist(best.p, near(best.p)) ? pl : best));
+  const pts = crackPath(near(target.p), target.p);
+  let run = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], open = now + (run / cfg.speed) * 1000;
+    run += dist(a, b);
+    if (onLand(a) || onLand(b)) dropRock(a, run / cfg.speed + cfg.warn, 'crack', now, { q: unit(b.map(r4)), open: Math.round(open) });
+  }
+  forks.push(...pts);
+}
+
+function tickQuake(now, dt) {
+  const cfg = EVENTS.quake;
   state.timed.tickIn -= dt;
-  if (state.timed.tickIn > 0 || state.timed.left <= 0) return;
-  state.timed.tickIn += cfg.every;
-  const alive = [...players.values()].filter((pl) => !pl.dead);
-  dropRock(alive.length && Math.random() < cfg.aimed ? scatter(pickOne(alive).p, FIREBALL_NEAR) : randomLand(), cfg.warn, 'fire', now);
+  if (state.timed.tickIn > 0 || state.timed.left <= cfg.stop) return;
+  const alive = [...players.values()].filter((pl) => !pl.dead && !pl.piloting);
+  state.timed.tickIn += cfg.every / Math.max(1, alive.length);
+  if (alive.length) openCrack(alive, now);
 }
 
 function startRush() {
@@ -207,7 +241,7 @@ function endSwarm() {
   for (const critter of critters.values()) if (critter.prey && !critter.hunt) removeCritter(critter, 0);
 }
 
-const TIMED_TICK = { hill: tickHill, flood: tickFlood, erupt: tickErupt, shuffle: tickShuffle };
+const TIMED_TICK = { hill: tickHill, flood: tickFlood, quake: tickQuake, shuffle: tickShuffle };
 export const timedIs = (k) => state.timed !== null && state.timed.k === k;
 const TIMED_END = { swarm: endSwarm, flood: () => { state.sea = 0; }, potato: endPotato, giant: endGiant };
 
@@ -584,7 +618,7 @@ const EVENT_START = {
   hill: () => startTimed('hill', null, { p: pickOne(spawnPoints).map(r4) }),
   flood: () => startTimed('flood', null, { rise: EVENTS.flood.rise }),
   rush: startRush,
-  erupt: () => startTimed('erupt', null),
+  quake: startQuake,
   eclipse: () => startTimed('eclipse', null),
   bounty: () => startTimed('bounty', leader() ?? randomHuman()),
   shuffle: () => startTimed('shuffle', null, { tickIn: EVENTS.shuffle.delay }),
@@ -593,6 +627,11 @@ const EVENT_START = {
   blackhole: () => startTimed('blackhole', null, { p: spawnPointNear(crowdSpot(), EVENTS.blackhole.near).map(r4) }),
   giant: startGiant,
 };
+
+function startQuake() {
+  startTimed('quake', null, { tickIn: EVENTS.quake.delay });
+  state.timed.forks = [];
+}
 
 function startGiant() {
   const alive = [...players.values()].filter((pl) => !pl.dead && !pl.piloting);

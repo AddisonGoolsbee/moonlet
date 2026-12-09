@@ -8,7 +8,7 @@ import { N_HEADS, SLOTS, makeNet, readBrain, N_IN, N_LOGITS, HEADS, HEAD, HEAD_O
 import { option, SETTINGS, CLI } from './config.js';
 import { players, clock, zones, falling, shots, critters, reign, state } from './state.js';
 import {
-  pickOne, world, lm, dist, waterSpots, waterDepths, nodes, NODE_RATE, NODE_AT, tangent, cross, dot, BOT_BODY, unit, GRID_REACH, buildNodeGrid, COVER_STEP, cellOf, advance, heightAt, rotate,
+  pickOne, world, lm, dist, waterSpots, waterDepths, nodes, NODE_RATE, NODE_AT, tangent, cross, dot, BOT_BODY, unit, GRID_REACH, buildNodeGrid, COVER_STEP, cellOf, advance, heightAt, rotate, gapTo, nearestOn,
 } from './planet.js';
 import {
   addPlayer, devBots, removePlayer, REWARD, untouchable, swimming, hotHands, runSpeed, firingPace,
@@ -142,8 +142,8 @@ const slamReach = (critter) => critter.def.slam.radius + BOT_SLAM_GAP;
 function hazardAt(p) {
   if (world.lavaGap(p[0], p[1], p[2]) < LAVA_MARGIN) return lm.volcano;
   if (timedIs('blackhole') && dist(p, state.timed.p) < EVENTS.blackhole.core + BOT_HOLE_GAP) return state.timed.p;
-  for (const zone of zones.values()) if (dist(p, zone.p) < zone.r + 0.5) return zone.p;
-  for (const rock of falling) if (dist(p, rock.p) < rock.r + 0.5) return rock.p;
+  for (const zone of zones.values()) if (gapTo(p, zone) < zone.r + 0.5) return zone.p;
+  for (const rock of falling) if (!(rock.open > clock.now()) && gapTo(p, rock) < rock.r + 0.5) return rock.p;
   for (const critter of slams) if (dist(p, slamAt(critter)) < slamReach(critter)) return slamAt(critter);
   return null;
 }
@@ -160,8 +160,9 @@ function nearestPeril(p) {
       bestGap = gap;
     }
   };
-  for (const zone of zones.values()) weigh(zone.p, zone.r);
-  for (const rock of falling) weigh(rock.p, rock.r);
+  const near = (thing) => (thing.q ? nearestOn(p, thing.p, thing.q) : thing.p);
+  for (const zone of zones.values()) weigh(near(zone), zone.r);
+  for (const rock of falling) if (!(rock.open > clock.now())) weigh(near(rock), rock.r);
   for (const critter of slams) weigh(slamAt(critter), slamReach(critter));
   return best && [bestGap, best];
 }
@@ -445,7 +446,7 @@ export function botSense(bot, now) {
   flag(eclipsed());
   skip(1);
   flag(timedIs('fog'));
-  flag(events.active === 'meteor' || timedIs('erupt') || timedIs('swarm'));
+  flag(events.active === 'meteor' || timedIs('quake') || timedIs('swarm'));
   flag(state.boss);
   if (k !== N_IN) throw new Error(`bot senses fill ${k} inputs, the brain expects ${N_IN}`);
 

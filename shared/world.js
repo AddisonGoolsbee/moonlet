@@ -168,7 +168,7 @@ export const PLACES = {
   volcano: {
     radius: 19.5, rim: 10, crater: 8, floor: 2.6, lip: 5.2, jag: 1.6, breach: 0.3, dig: 0.55, bank: 0.9, lavaDps: 100, obsidian: 11,
     lake: { r: 4, lobes: [[2, 0.7], [3, 0.5]] }, river: { count: [2, 3], width: [1, 1.4], mouth: 0.7, step: 0.9, swing: 0.1, pool: 2.5 },
-    lair: { ring: 6.9, chargers: 3, golems: 1, respawn: 45 }, spit: { every: 3, near: 3.5 },
+    lair: { ring: 6.9, chargers: 3, golems: 1, respawn: 45 }, spit: { every: 3, near: 3.5, warn: 1.2, radius: 4, damage: 90 },
   },
   springs: { radius: 5.5, heal: 14 },
   hole: { radius: 1.4, mound: 6, cooldown: 4, safe: 1 },
@@ -178,7 +178,7 @@ export const PLACES = {
 export const EVENTS = {
   firstDelay: 60,
   gap: 90,
-  cycle: ['meteor', 'hill', 'swarm', 'rush', 'ship', 'flood', 'gold', 'gravity', 'erupt', 'moon', 'eclipse', 'bounty', 'shuffle', 'fog', 'potato', 'blackhole', 'giant'],
+  cycle: ['meteor', 'hill', 'swarm', 'rush', 'ship', 'flood', 'gold', 'gravity', 'quake', 'moon', 'eclipse', 'bounty', 'shuffle', 'fog', 'potato', 'blackhole', 'giant'],
   shuffle: { duration: 4, delay: 3 },
   fog: { duration: 35 },
   potato: { duration: 30, near: 6, blast: 140, pass: 1.2 },
@@ -194,7 +194,7 @@ export const EVENTS = {
   hill: { duration: 45, radius: 14, every: 2, xp: 50, share: 0.08 },
   flood: { duration: 35, rise: 1.4, swell: 5 },
   rush: { duration: 25 },
-  erupt: { duration: 22, every: 0.14, warn: 1.2, radius: 4, damage: 90, aimed: 0.75 },
+  quake: { duration: 26, delay: 1.5, stop: 4, every: 5.5, speed: 45, step: 3.4, zig: 0.6, past: 14, reach: 240, burst: 2.4, width: 0.9, warn: 0.9, damage: 150, burn: 6, burnDps: 120 },
   ship: { wait: 360, board: 3, fuel: 60, crashRadius: 9, crashDamage: 220, altitude: 16, speed: 1.8, laser: { rate: 5, range: 24, near: 1.5, delay: 0.25, splash: 1, damage: 18 }, ray: { warm: 0.4, seconds: 3, radius: 4.5, dps: 100, every: 0.25, cooldown: 9, slow: 0.5 } },
 };
 

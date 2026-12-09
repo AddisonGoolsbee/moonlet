@@ -19,6 +19,7 @@ import { addShot, volleys, shifts, shotAt, FIX_MS, LATE_FADE, LATE_MAX, passTarg
 import { applyCritters, buildCritters, telegraph, raiseCritter } from './critters.js';
 import { applyBoss, applyShip, addMeteor, startBlackhole, startHill, giantMark, potatoBlast, potato, boss, ship, endHill, endBlackhole } from './events.js';
 import { nearness, applyVisitors, tour, eye, startKillcam, stopKillcam } from './camera.js';
+import { startQuake } from './quake.js';
 import { rank, markAttacker, reign, banner } from './ui.js';
 import { capturePointer, touch } from './input.js';
 import { dropAvatar, addAvatar } from './players.js';
@@ -697,11 +698,10 @@ const handlers = {
       setTimed('rush', '', until);
       banner('Gold rush', `Trees and rocks pay ${LUCKY.xp} times as much`, 'rush');
       play('goldenChime');
-    } else if (m.k === 'erupt') {
-      setTimed('erupt', '', until);
-      banner('The volcano is erupting', 'Stay out of the red rings', 'erupt');
-      play('meteorWarn');
-      me.shake = Math.max(me.shake, 2);
+    } else if (m.k === 'quake') {
+      setTimed('quake', '', until);
+      banner('Earthquake', 'Jump the cracks', 'quake');
+      startQuake();
     } else if (m.k === 'ascend') {
       setTimed('ascend', m.name, until);
       banner(`${m.name} has become the Moon`, 'Team up to shoot it down', 'ascend');
