@@ -133,6 +133,8 @@ export function roomApi(req, res, pathname, sameOrigin) {
 export function enterRoom(code, req, socket, head) {
   const room = rooms.get(code);
   if (!room || !room.live || !room.child.connected) return false;
-  room.child.send({ t: 'upgrade', url: req.url, headers: req.headers, head: head.toString('base64') }, socket);
+  room.child.send({ t: 'upgrade', url: req.url, headers: req.headers, head: head.toString('base64') }, socket, (err) => {
+    if (err) socket.destroy();
+  });
   return true;
 }

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  R, EVENTS, SHOT_KIND, CRITTERS, critterBase, AIR_DODGE, PLAYER_HEIGHT, PLAYER_RADIUS, shotRange, ABILITY, spreadOf, shotAltitude, SHOT_ALT, LAUNCH_FADE, MAX_ELEVATION, ASCEND,
+  R, CLASSES, EVENTS, SHOT_KIND, CRITTERS, critterBase, AIR_DODGE, PLAYER_HEIGHT, PLAYER_RADIUS, shotRange, ABILITY, spreadOf, shotAltitude, SHOT_ALT, LAUNCH_FADE, MAX_ELEVATION, ASCEND,
 } from '../shared/world.js';
 import { overlaps, altitudeOf, SHOT_STEP, clashIndex, clashKey, CLASH_CELLS, settleClash } from '../shared/shots.js';
 import { hud } from './hud.js';

@@ -11,7 +11,7 @@ import {
   lm, spawnPoints, dist, unit, tangent, advance, cellOf, r4, heightAt, pickOne, nodes, PLAIN_NODES, rollLucky,
   world,
 } from './server/planet.js';
-import { broadcast, send, broadcastRoster, shotView, zoneView, snapshot, flushMe, upkeep, startRoom, startServer } from './server/net.js';
+import { broadcast, send, broadcastRoster, shotView, zoneView, snapshot, flushMe, upkeep, startRoom, startServer, logHealth } from './server/net.js';
 import { refreshStats, scoreOf, gainXp, setProgress, refreshEvo, openOffer } from './server/progression.js';
 import { slowed, shipPace, nodeGrid, fire, MAX_SHOTS, launch, SHOT_LEAD, shipRay, SHELL_CEILING, smoulder, ignite, sweepShots } from './server/shots.js';
 import {
@@ -823,15 +823,34 @@ export function simulate(now, dt) {
   flushMe(now);
 }
 
+let lastStart = 0, nextHealth = 0, nextStall = 0, worstGap = 0, worstTick = 0;
 function tick() {
   const now = clock.now();
-  const dt = Math.min(0.25, (now - lastTick) / 1000);
+  const start = performance.now(), gap = start - lastStart;
+  lastStart = start;
+  const dt = Math.max(0, Math.min(0.25, (now - lastTick) / 1000));
   lastTick = now;
   // ws has no public cork, so batch each tick's sends into one write per socket through its underlying socket.
   const sockets = [...conns].map((conn) => conn.ws._socket);
   for (const socket of sockets) socket.cork();
-  simulate(now, dt);
-  for (const socket of sockets) socket.uncork();
+  try {
+    simulate(now, dt);
+  } finally {
+    for (const socket of sockets) socket.uncork();
+  }
+  if (!sockets.length) return;
+  const cost = Math.round(performance.now() - start);
+  worstGap = Math.max(worstGap, Math.round(gap));
+  worstTick = Math.max(worstTick, cost);
+  if (start >= nextStall && Math.max(gap, cost) >= 500) {
+    logHealth('tick-stall', { gapMs: Math.round(gap), tickMs: cost });
+    nextStall = start + 15000;
+  }
+  if (start >= nextHealth) {
+    logHealth('world-health', { maxGapMs: worstGap, maxTickMs: worstTick, rssMiB: Math.round(process.memoryUsage.rss() / 1048576) });
+    nextHealth = start + 60000;
+    worstGap = worstTick = 0;
+  }
 }
 
 export function startWorld() {
@@ -839,6 +858,9 @@ export function startWorld() {
   const firstBot = players.values().next().value;
   if (firstBot) botSense(firstBot, clock.now());
   populateCritters();
+  lastTick = clock.now();
+  lastStart = performance.now();
+  process.on('uncaughtExceptionMonitor', (_error, origin) => logHealth('world-crash', { origin }));
   setInterval(tick, TICK_MS);
   setInterval(upkeep, 1000);
 }

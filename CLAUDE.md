@@ -52,3 +52,13 @@ https://moonlet.csroom.org runs on iad0, CS Room's primary host (`ssh root@iad0.
 - `moonlet-pull.timer` runs `/usr/local/bin/moonlet-pull` every 10 seconds: it fetches `origin/main`, and when it moved, hard resets to it, runs `npm ci --omit=dev` if `package-lock.json` changed, and restarts `moonlet`. Its output is in `journalctl -u moonlet-pull`.
 - So every push to `main` is live within about 10 seconds, and each deploy restarts the server, which disconnects everyone playing.
 - Caddy on iad0 proxies `moonlet.csroom.org` to port 8787. That site is a `caddy_extra_sites` entry in the csroom repo's `infra/inventory/hosts.yml`; a hand edit to the live Caddyfile is lost on the next Ansible run. The two systemd units and the pull script are hand installed on iad0 and are not in any repo.
+
+For a freeze, read the game and deploy journals over the same time window. For example, for 12:50 PM Seattle time on December 9:
+
+```sh
+journalctl --utc -u moonlet -u moonlet-pull --since '2026-12-09 20:45 UTC' --until '2026-12-09 20:55 UTC'
+```
+
+Use the process ID and world seed to group records. An occupied world writes `world-health` once a minute with its player count, longest tick gap, longest simulation tick and memory use. A gap or tick of at least 500 ms writes `tick-stall` when the server can run again. `world-crash` precedes Node's fatal stack trace. A browser with a working socket can report a frame or message exception, graphics loss, or a long gap between frames or snapshots. `client-fault` records have a visitor number and, for exceptions in the bundle, the filename, line and column. Match these to the same build in `build/maps`. Client reports are rate limited and omit player names, room codes, URLs and error text. A killed or disconnected browser cannot guarantee a final report.
+
+For a shell impact regression, run a local worktree with `TEST_CLASS=lobber npm run dev`. Join from two tabs and fire until a shell lands. Both tabs must keep drawing. Repeat with `TEST_CLASS=gloop` to exercise the other impact sound. `npm test` checks for undefined identifiers across the game and exercises frame recovery and the journal field limits.

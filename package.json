@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "test": "eslint public shared server sim server.js rooms.js brain.js && node --test test/*.test.js",
     "start": "node --max-semi-space-size=2 server.js",
     "dev": "PORT=${PORT:-$(tools/port)} MOONLET_DEV=1 node server.js"
   },
@@ -23,6 +24,8 @@
     "ws": "8.23.1"
   },
   "devDependencies": {
+    "eslint": "9.39.5",
+    "globals": "16.5.0",
     "playwright-core": "1.65.2",
     "wabt": "1.0.39"
   }

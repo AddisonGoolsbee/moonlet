@@ -4,6 +4,8 @@ import {
 } from '../shared/world.js';
 import { PLAYER_ROW, decodeFlags, PLAYER_FLAG } from '../shared/protocol.js';
 import { ROOM_CODE } from '../shared/rooms.js';
+import { faultFields } from '../shared/diagnostics.js';
+import { recovery } from './recovery.js';
 import { hud } from './hud.js';
 import { coach } from './coach.js';
 import { lobby } from './lobby.js';
@@ -66,7 +68,6 @@ function healStart(a) {
 
 function applySnapshot(m) {
   state.serverOffset = Math.max(m.now - performance.now(), state.serverOffset - 0.25);
-  state.snapAt = performance.now();
   for (const r of m.p) {
     const id = r[PLAYER_ROW.id];
     let a = avatars.get(id);
@@ -136,6 +137,7 @@ function applySnapshot(m) {
   applyBoss(m.b);
   applyShip(m.ship);
   applyVisitors(m.v);
+  state.snapAt = performance.now();
 }
 
 function countCards(ids) {
@@ -772,20 +774,56 @@ const handlers = {
 };
 
 let ws;
+const lastReport = new Map();
+export function reportFault(kind, error, ms) {
+  const now = performance.now();
+  if (now - (lastReport.get(kind) ?? -Infinity) < 15000) return;
+  lastReport.set(kind, now);
+  if (error) console.error(`Moonlet ${kind}`, error);
+  if (ws?.readyState !== WebSocket.OPEN || ws.bufferedAmount > 32768) return;
+  const match = typeof error?.stack === 'string' && error.stack.match(/\/build\/((?:main|chunk)(?:-[A-Z0-9]{8})?\.js):(\d+):(\d+)/);
+  const fault = faultFields({ kind, error: error?.name, ms: Math.round(ms), file: match?.[1], line: Number(match?.[2]), col: Number(match?.[3]) });
+  if (fault) ws.send(JSON.stringify({ t: 'client-fault', ...fault }));
+}
 
 export function connect() {
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws${roomCode ? `?room=${encodeURIComponent(roomCode)}` : ''}`);
   hud.setStatus('Connecting…');
+  const gameError = (error) => {
+    if (typeof error?.stack === 'string' && error.stack.includes(`${location.origin}/build/`)) reportFault('runtime-error', error);
+  };
+  window.addEventListener('error', (e) => gameError(e.error));
+  window.addEventListener('unhandledrejection', (e) => gameError(e.reason));
+  let visibleAt = performance.now(), stale = false;
+  const visibility = () => { visibleAt = performance.now(); };
+  document.addEventListener('visibilitychange', visibility);
+  const watch = setInterval(() => {
+    const gap = performance.now() - Math.max(state.snapAt, visibleAt);
+    const waiting = !document.hidden && me.playing && gap > 5000;
+    if (waiting === stale) return;
+    stale = waiting;
+    recovery('connection', waiting ? 'Waiting for world updates.' : null);
+    if (waiting) reportFault('snapshot-gap', null, gap);
+  }, 1000);
   ws.onmessage = (e) => {
-    const m = JSON.parse(e.data);
-    handlers[m.t](m);
+    let m;
+    try {
+      m = JSON.parse(e.data);
+      handlers[m.t](m);
+    } catch (error) {
+      reportFault('message-error', error);
+      if (m?.t === 'hello' || m?.t === 'you') recovery('startup', 'Could not load the game.');
+    }
   };
   ws.onclose = () => {
+    clearInterval(watch);
+    document.removeEventListener('visibilitychange', visibility);
+    recovery('connection', null);
     me.playing = false;
     tour.on = false;
     hud.setTouring(false);
     stopKillcam();
-    document.exitPointerLock();
+    if (document.pointerLockElement) document.exitPointerLock();
     hud.setPlaying(false);
     hud.hideDeath();
     hud.hideCards();

@@ -5,6 +5,7 @@ import zlib from 'node:zlib';
 import { WebSocketServer } from 'ws';
 import { xpNeed, slowPace, REIGN } from '../shared/world.js';
 import { ROOM_CODE } from '../shared/rooms.js';
+import { faultFields } from '../shared/diagnostics.js';
 import { encodeFlags, PLAYER_FLAG } from '../shared/protocol.js';
 import { roomApi, enterRoom } from '../rooms.js';
 import { SETTINGS, ROOM, SEED } from './config.js';
@@ -140,6 +141,7 @@ export function onMessage(conn, text) {
   if (msg === null || typeof msg !== 'object') return;
   const now = clock.now();
   const pl = conn.player;
+  if (msg.t === 'client-fault') return recordClientFault(conn, msg);
   if (msg.t === 'join') {
     if (!pl) join(conn, msg.name, now);
     return;
@@ -161,6 +163,27 @@ export function onMessage(conn, text) {
     case 'geyser': return onGeyser(pl, msg.i, now);
     case 'dev': return DEV ? onDev(pl, msg, now) : undefined;
   }
+}
+
+let clientWindow = 0, clientLogs = 0;
+function recordClientFault(conn, msg) {
+  const now = performance.now();
+  if (now < (conn.nextFault ?? 0)) return;
+  if (now >= clientWindow) {
+    clientWindow = now + 60000;
+    clientLogs = 0;
+  }
+  if (clientLogs >= 30) return;
+  const fields = faultFields(msg);
+  if (!fields) return;
+  conn.nextFault = now + 1000;
+  clientLogs++;
+  logHealth('client-fault', { visitor: conn.visitor, ...fields });
+}
+
+export function logHealth(event, details) {
+  console.log(JSON.stringify({ event, at: new Date().toISOString(), pid: process.pid, seed: SEED, world: ROOM ? 'private' : 'public',
+    humans: humanCount(), connections: conns.size, shots: shots.size, critters: critters.size, ...details }));
 }
 
 function onTour(conn, d) {
