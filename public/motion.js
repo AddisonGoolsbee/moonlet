@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  BASE_STATS, noSlows, NODE_PAD, R, PLACES, PLACE_SCALE, ABILITY, MAX_ELEVATION, SWIM, ASCEND, EVENTS, WARP, GRAVITY, arc, arcY, arcV, JUMP_GRAVITY, diveY, slowPace, paceOf, sizeOf, JUMP_COOLDOWN,
+  BASE_STATS, noSlows, NODE_PAD, R, PLACES, PLACE_SCALE, ABILITY, MAX_ELEVATION, SWIM, ASCEND, EVENTS, WARP, GRAVITY, arc, arcY, arcV, JUMP_GRAVITY, diveY, slowPace, paceAt, JUMP_COOLDOWN,
   FIRE_CEILING,
 } from '../shared/world.js';
 import { hud } from './hud.js';
@@ -353,7 +353,7 @@ export function updateMe(dt, now) {
     const flow = flowing ? Math.min(1, me.flow + dt / ABILITY.momentum.build) : 0;
     if (flow >= 1 && me.flow < 1) surgeBurst(avatars.get(me.id));
     me.flow = flow;
-    const run = me.stats.moveSpeed * paceOf(sizeOf(me.level)) * rush * (1 + me.stats.momentum * me.flow);
+    const run = me.stats.moveSpeed * paceAt(me.level) * rush * (1 + me.stats.momentum * me.flow);
     if (me.zip) {
       zipStep(now);
     } else if (ix || iz) {

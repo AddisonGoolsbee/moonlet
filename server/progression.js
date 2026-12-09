@@ -85,7 +85,10 @@ export function gainXp(pl, base, kind, name) {
   }
   if (was < EVOLVE_LEVELS[0] && pl.level >= EVOLVE_LEVELS[0] && !pl.at10) pl.at10 = clock.now();
   if (was < EVOLVE_LEVELS[1] && pl.level >= EVOLVE_LEVELS[1] && !pl.at20) pl.at20 = clock.now();
-  if (pl.level === was) return;
+  if (pl.level === was) {
+    if (pl.level >= LEVEL_CAP) setProgress(pl);
+    return;
+  }
   setProgress(pl);
   refreshMaxHp(pl);
   openOffer(pl);

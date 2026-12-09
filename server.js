@@ -1,6 +1,6 @@
 import {
   R, TICK_MS, JUMP_DODGE, PLAYER_RADIUS, EVOLVE_LEVELS, PROTECT_MS, RESPAWN_MS,
-  DEATH_LEVEL_KEEP, UNDERDOG, REIGN, ASCEND, STOMP_RADIUS, STOMP_FALLOFF, STOMP_HOP, SWIM, SPAWN_CLEARANCE, LUCKY, maxHpAt, bounty, sizeOf, paceOf,
+  DEATH_LEVEL_KEEP, UNDERDOG, REIGN, ASCEND, STOMP_RADIUS, STOMP_FALLOFF, STOMP_HOP, SWIM, SPAWN_CLEARANCE, LUCKY, maxHpAt, bounty, sizeOf, paceAt, overgrowth,
   ABILITY, PLACES, PLACE_SCALE, EVENTS, SHOT_KIND, CLASSES, evolutionsOf,
   classForLevel, deriveStats, MEND, MAX_ELEVATION, PLAYER_HEIGHT, JUMP_GRAVITY, GRAVITY, JUMP_COOLDOWN,
   WARP, arc, arcY, arcV, arcLeft, diveY, noSlows, diveScale,
@@ -97,7 +97,7 @@ export const firingPace = (pl, now) => (now - pl.firedAt < FIRING_MS ? 1 - (1 - 
 
 function paceNow(pl, now) {
   const { stats } = pl;
-  const run = stats.moveSpeed * paceOf(paceSize(pl)) * slowed(pl, now) * (stats.charge > 0 ? 1 + ABILITY.charge.run : 1) * (adrenal(pl) ? ABILITY.adrenaline.run : 1) * surge(pl);
+  const run = stats.moveSpeed * paceAt(pl.level) * slowed(pl, now) * (stats.charge > 0 ? 1 + ABILITY.charge.run : 1) * (adrenal(pl) ? ABILITY.adrenaline.run : 1) * surge(pl);
   const stride = (pl.diveUntil ? SWIM.diveSpeed : !pl.piloting && swimming(pl) ? SWIM.speed : 1) * firingPace(pl, now);
   const pace = pl.piloting === 'moon' ? ASCEND.speed : pl.piloting ? shipPace() : now < pl.dashUntil ? ABILITY.dash.speed : stride;
   return run * (pace + (timedIs('blackhole') && !pl.piloting ? stride * EVENTS.blackhole.pull * holeStrength() : 0));
@@ -281,8 +281,7 @@ export function onRespawn(pl, now) {
 
 export const swimming = (pl) => (!pl.air || pl.popping) && wetAt(pl.p);
 export const isGiant = (pl) => state.timed !== null && state.timed.k === 'giant' && state.timed.target === pl.id;
-const paceSize = (pl) => sizeOf(pl.level);
-export const sizeFor = (pl) => sizeOf(pl.level) * (pl.id === reign.id ? 1 + REIGN.giant * reign.stage : 1) * (isGiant(pl) ? EVENTS.giant.scale : 1);
+export const sizeFor = (pl) => (sizeOf(pl.level) + overgrowth(pl.level, pl.xp)) * (pl.id === reign.id ? 1 + REIGN.giant * reign.stage : 1) * (isGiant(pl) ? EVENTS.giant.scale : 1);
 export const hotHands = (pl) => state.timed !== null && state.timed.k === 'potato' && state.timed.target === pl.id;
 export const marked = (pl) => state.timed !== null && (state.timed.k === 'giant' || state.timed.k === 'potato') && state.timed.target === pl.id;
 export const canAscend = (pl) => !state.moonFreeAt && pl.id === reign.id && reign.stage >= REIGN.stages && !pl.piloting && !pl.dead && !marked(pl) && !(state.boss && state.boss.pilot);
@@ -760,7 +759,7 @@ export function removePlayer(pl) {
 }
 
 const surge = (pl) => 1 + pl.stats.momentum * pl.flow;
-export const runSpeed = (pl, now) => pl.stats.moveSpeed * paceOf(paceSize(pl)) * slowed(pl, now) * surge(pl) * (swimming(pl) ? SWIM.speed : 1);
+export const runSpeed = (pl, now) => pl.stats.moveSpeed * paceAt(pl.level) * slowed(pl, now) * surge(pl) * (swimming(pl) ? SWIM.speed : 1);
 
 // The bot's body: what it can sense and how an order turns into movement, jumps and shots. Every choice comes from its brain.
 
