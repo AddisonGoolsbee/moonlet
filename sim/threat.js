@@ -11,6 +11,7 @@ const WARMUP_MIN = 6;
 const LIMIT_S = 180;
 const BASELINE_S = 60;
 const PILOT = 'the pilot';
+const GIANT = 'the giant';
 
 function board(bot) {
   state.ship = { state: 3, p: bot.p, pilot: bot.id, left: 0, fuel: EVENTS.ship.fuel, rayLeft: 0, rayIn: 0, warden: null };
@@ -47,11 +48,16 @@ function trial(name, skill) {
   for (const bot of bots) level += bot.level;
   scenario.start(pilot);
   const flying = () => pilot.piloting;
-  let flew = 0, moonLeft = null;
+  let flew = 0, moonLeft = null, giant = null, giantKos = 0, giantFell = false;
   while (scenario.running((clock.ms - start) / 1000) && clock.ms - start < LIMIT_S * 1000) {
     const wasFlying = flying();
-    if (state.boss?.pilot) moonLeft = state.boss.hp / state.boss.maxHp;
+    if (state.boss) moonLeft = state.boss.hp / state.boss.maxHp;
     step();
+    if (!giant && state.timed?.k === 'giant' && state.timed.target) {
+      giant = players.get(state.timed.target);
+      giantKos = giant.kos;
+    }
+    if (giant && giant.dead && state.timed?.k === 'giant') giantFell = true;
     if (wasFlying) flew += TICK_MS / 1000;
     for (const pl of players.values()) {
       for (const hit of pl.hits) {
@@ -72,7 +78,11 @@ function trial(name, skill) {
     deaths['a player'] -= deaths[PILOT];
   }
   if (harm[PILOT]) harm['a player'] -= harm[PILOT];
-  return { seconds, harm, deaths, level: level / BOTS, flew, hurt: hurtBy.size, moonLeft };
+  if (giant) {
+    deaths[GIANT] = giant.kos - giantKos;
+    deaths['a player'] -= deaths[GIANT];
+  }
+  return { seconds, harm, deaths, level: level / BOTS, flew, hurt: hurtBy.size, moonLeft, giantFell };
 }
 
 const fixed = (n, d = 2) => n.toFixed(d);
@@ -84,7 +94,7 @@ export function runThreat() {
   console.log(`${runs} runs per scenario, ${BOTS} bots at ${option('skill') ?? 'human'} skill, ${WARMUP_MIN} minutes of play before each scenario`);
   console.log('per run: seconds the scenario lasted, deaths and health bars lost by cause (summed over all bots)');
   for (const name of names) {
-    const sum = { seconds: 0, harm: {}, deaths: {}, level: 0, flew: 0, hurt: 0, downed: 0 };
+    const sum = { seconds: 0, harm: {}, deaths: {}, level: 0, flew: 0, hurt: 0, downed: 0, fell: 0 };
     for (let run = 0; run < runs; run++) {
       const r = trial(name, skill);
       sum.seconds += r.seconds;
@@ -92,13 +102,18 @@ export function runThreat() {
       sum.flew += r.flew;
       sum.hurt += r.hurt;
       if (r.moonLeft !== null && r.moonLeft < 0.02) sum.downed++;
+      if (r.giantFell) sum.fell++;
       for (const key of ['harm', 'deaths']) for (const [cause, n] of Object.entries(r[key])) sum[key][cause] = (sum[key][cause] || 0) + n;
     }
     const causes = [...new Set([...Object.keys(sum.harm), ...Object.keys(sum.deaths)])]
       .map((cause) => [cause, (sum.deaths[cause] || 0) / runs, (sum.harm[cause] || 0) / runs])
       .filter(([, d, h]) => d > 0.005 || h > 0.005)
       .sort((a, b) => b[2] - a[2]);
-    const extra = name === 'ufo' || name === 'ascend' ? `, flew ${fixed(sum.flew / runs, 1)} s, pilot hurt ${fixed(sum.hurt / runs, 1)} bots${name === 'ascend' ? `, players brought the moon down in ${sum.downed} of ${runs} runs` : ''}` : '';
+    const extra = [
+      name === 'ufo' || name === 'ascend' ? `, flew ${fixed(sum.flew / runs, 1)} s, pilot hurt ${fixed(sum.hurt / runs, 1)} bots` : '',
+      name === 'ascend' || name === 'moon' ? `, players brought the moon down in ${sum.downed} of ${runs} runs` : '',
+      name === 'giant' ? `, the giant fell in ${sum.fell} of ${runs} runs` : '',
+    ].join('');
     console.log(`\n${name}: ${fixed(sum.seconds / runs, 1)} s, mean level ${fixed(sum.level / runs, 1)}${extra}`);
     for (const [cause, d, h] of causes) console.log(`  ${cause.padEnd(18)} deaths ${fixed(d).padStart(6)}   bars ${fixed(h).padStart(6)}   deaths/min ${fixed((d * 60) / (sum.seconds / runs)).padStart(6)}`);
   }
