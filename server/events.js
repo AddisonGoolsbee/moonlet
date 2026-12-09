@@ -456,10 +456,10 @@ function runShip(now, dt) {
 
 function startMoon() {
   const cfg = EVENTS.moon, p = farthestSpawnPoint();
-  const maxHp = cfg.baseHp + cfg.hpPerHuman * humanCount();
+  const maxHp = cfg.hp + cfg.hpPerPlayer * players.size;
   state.boss = {
     state: 1, p, dir: randomTangent(p), hp: maxHp, maxHp, left: cfg.descend, pilot: 0, hunt: 0,
-    ringIn: cfg.ringEvery, spawnIn: cfg.spawnEvery, hits: new Map(), walker: newWalker(),
+    ringIn: cfg.ringEvery, rockIn: cfg.rockEvery, stormIn: cfg.storm.every, hits: new Map(), walker: newWalker(),
   };
   broadcast({ t: 'ev', k: 'moon' });
 }
@@ -484,6 +484,45 @@ function bossBlobs() {
   }
 }
 
+function throwRock(owner, aim, now) {
+  const cfg = ASCEND.rocks;
+  const rock = addShot({
+    owner: owner.id, source: owner === MOON ? MOON : null, p0: state.boss.p, d: aim, sp: cfg.speed, rg: cfg.range,
+    r: cfg.radius, t0: now, kind: SHOT_KIND.moon, flags: 0, damage: cfg.damage, pierce: MOON_ROCK_PIERCE, splash: 0,
+  });
+  broadcast({ t: 'sh', s: [shotView(rock)] });
+}
+
+// Rocks fall on everyone within reach of the Moon: on their feet, then where they are running, then close by.
+function rockStorm(cfg, spare, now) {
+  const warn = EVENTS.meteor.warn;
+  for (const prey of players.values()) {
+    if (prey === spare || prey.dead || dist(prey.p, state.boss.p) > cfg.reach) continue;
+    dropRock(prey.p, warn, 'shower', now);
+    if (cfg.rocks > 1) dropRock(prey.p.map((v, i) => v + prey.vel[i] * warn), warn, 'shower', now);
+    if (cfg.rocks > 2) dropRock(scatter(prey.p, cfg.near), warn, 'shower', now);
+  }
+  bossBlobs();
+}
+
+function nearestPrey(from, reach, now) {
+  let best = null, bestGap = reach;
+  for (const pl of players.values()) {
+    if (pl.dead || untouchable(pl, now)) continue;
+    const gap = dist(from, pl.p);
+    if (gap < bestGap) [best, bestGap] = [pl, gap];
+  }
+  return best;
+}
+
+function bossRock(now) {
+  const prey = nearestPrey(state.boss.p, ASCEND.rocks.range, now);
+  if (!prey) return;
+  const lead = dist(state.boss.p, prey.p) / ASCEND.rocks.speed;
+  const aim = tangent(state.boss.p, unit(prey.p.map((v, i) => v + prey.vel[i] * lead)) ?? prey.p);
+  if (aim) throwRock(MOON, aim, now);
+}
+
 function driveBoss(now, dt) {
   const cfg = EVENTS.moon, prey = players.get(state.boss.hunt);
   const chase = prey && !prey.dead ? tangent(state.boss.p, prey.p) : null;
@@ -496,41 +535,31 @@ function driveBoss(now, dt) {
   } else {
     state.boss.dir = flip(state.boss.dir);
   }
-  state.boss.ringIn -= dt;
-  if (state.boss.ringIn <= 0) {
+  if ((state.boss.ringIn -= dt) <= 0) {
     state.boss.ringIn += cfg.ringEvery;
     bossRing(MOON, cfg.ringShots, now);
   }
-  state.boss.spawnIn -= dt;
-  if (state.boss.spawnIn <= 0) {
-    state.boss.spawnIn += cfg.spawnEvery;
-    bossBlobs();
+  if ((state.boss.rockIn -= dt) <= 0) {
+    state.boss.rockIn += cfg.rockEvery;
+    bossRock(now);
+  }
+  if ((state.boss.stormIn -= dt) <= 0) {
+    state.boss.stormIn += cfg.storm.every;
+    rockStorm(cfg.storm, null, now);
   }
 }
 
 export function moonRocks(pl, aim, now) {
-  const cfg = ASCEND.rocks;
   if (now < pl.fireAt - FIRE_SLACK_MS) return;
-  pl.fireAt = Math.max(pl.fireAt, now - FIRE_SLACK_MS) + 1000 / cfg.rate;
-  const rock = addShot({
-    owner: pl.id, p0: pl.p, d: aim, sp: cfg.speed, rg: cfg.range,
-    r: cfg.radius, t0: now, kind: SHOT_KIND.moon, flags: 0, damage: cfg.damage, pierce: MOON_ROCK_PIERCE, splash: 0,
-  });
-  broadcast({ t: 'sh', s: [shotView(rock)] });
+  pl.fireAt = Math.max(pl.fireAt, now - FIRE_SLACK_MS) + 1000 / ASCEND.rocks.rate;
+  throwRock(pl, aim, now);
 }
 
 export function moonStorm(pl, now) {
-  const cfg = ASCEND.storm, warn = EVENTS.meteor.warn;
   if (now < pl.actAt) return;
-  pl.actAt = now + cfg.every * 1000;
-  for (const prey of players.values()) {
-    if (prey === pl || prey.dead) continue;
-    dropRock(prey.p, warn, 'shower', now);
-    dropRock(prey.p.map((v, i) => v + prey.vel[i] * warn), warn, 'shower', now);
-    dropRock(scatter(prey.p, cfg.near), warn, 'shower', now);
-  }
-  bossBlobs();
-  if (pl.conn) send(pl.conn, { t: 'act', cd: cfg.every });
+  pl.actAt = now + ASCEND.storm.every * 1000;
+  rockStorm(ASCEND.storm, pl, now);
+  if (pl.conn) send(pl.conn, { t: 'act', cd: ASCEND.storm.every });
 }
 
 export function ascend(pl, now) {
@@ -541,7 +570,7 @@ export function becomeMoon(pl, now) {
   const maxHp = ASCEND.hp + ASCEND.hpPerPlayer * (players.size - 1);
   state.boss = {
     state: 2, p: pl.p, dir: pl.f, hp: maxHp, maxHp, left: ASCEND.duration, pilot: pl.id, name: pl.name, hunt: 0,
-    ringIn: 0, spawnIn: 0, ringAt: now + ASCEND.ringEvery * 1000, hits: new Map(), walker: newWalker(),
+    ringAt: now + ASCEND.ringEvery * 1000, hits: new Map(), walker: newWalker(),
   };
   Object.assign(pl, { piloting: 'moon', air: null, y: 0, fireAt: 0, actAt: 0, meDirty: true });
   broadcast({ t: 'ev', k: 'ascend', name: pl.name, dur: ASCEND.duration });

@@ -13,7 +13,7 @@ import {
 import {
   addPlayer, devBots, removePlayer, REWARD, untouchable, swimming, hotHands, runSpeed, firingPace,
   shielded, isProtected, inSprings, isGiant, eclipsed,
-  sizeFor, act, zipStep, fly, fall, canAscend,
+  sizeFor, act, zipStep, fly, fall, canAscend, moonFoe,
 } from '../server.js';
 import { uniqueName } from './net.js';
 import { scoreOf, evolve, takeCard, outfit, classesAt } from './progression.js';
@@ -30,6 +30,7 @@ const BOT_NAMES = [
 ].map((name) => `${name} (bot)`);
 const DEGREE = Math.PI / 180;
 const BOT_MOON_GAP = 12;
+const BOT_MOON_NERVE = 0.5;
 export const BOT_THINK_S = 0.2;
 export const BOT_SKILL = { aim: 3, dodge: 0.3, react: BOT_THINK_S };
 const BOT_TIERS = {
@@ -666,6 +667,18 @@ function botHunt(bot, now) {
   order.allowed = hazardAt(bot.p) ? anywhere : safeGround;
 }
 
+// The Moon is no slot the brain can pick, so the body walks into reach of it and shoots it, unless the bot is hurt.
+function botMoon(bot) {
+  if (bot.piloting || !moonFoe(bot.id) || inSprings(bot) || swimming(bot)) return;
+  const moon = players.get(state.boss.pilot) ?? state.boss;
+  if (dist(bot.p, moon.p) <= shotRange(bot.stats) + EVENTS.moon.radius) {
+    order.target = moon;
+    order.fire = true;
+  } else if (bot.hp >= bot.maxHp * BOT_MOON_NERVE && !hazardAt(bot.p)) {
+    order.heading = tangent(bot.p, moon.p) ?? order.heading;
+  }
+}
+
 export function botTick(bot, now, dt) {
   const s = bot.bot;
   if (timedIs('blackhole') && !bot.piloting) bot.p = pushOutOfNodes(holePull(bot.p, botStride(bot, now), dt), BOT_BODY);
@@ -680,6 +693,7 @@ export function botTick(bot, now, dt) {
   }
   mindOrder(bot, now);
   botHunt(bot, now);
+  botMoon(bot);
   botBrace(bot, now);
   botBody(bot, now, dt);
 }

@@ -22,9 +22,9 @@ export const REIGN = {
   giant: 0.15,
 };
 export const ASCEND = {
-  duration: 75, cooldown: 900, hp: 1800, hpPerPlayer: 200, speed: 2.4, ringEvery: 2.2, ringShots: 14, xp: 2500, starHp: 0.05, maxStars: 5, surviveStars: 2,
-  rocks: { rate: 1.2, speed: 22, range: 48, radius: 0.9, damage: 220 },
-  storm: { every: 6, near: 7 },
+  duration: 75, cooldown: 900, hp: 1950, hpPerPlayer: 250, speed: 2.4, ringEvery: 2.2, ringShots: 14, xp: 2500, starHp: 0.05, maxStars: 5, surviveStars: 2,
+  rocks: { rate: 1.2, speed: 22, range: 48, radius: 0.9, damage: 180 },
+  storm: { every: 8, near: 7, rocks: 2, reach: Infinity },
 };
 export const SPAWN_CLEARANCE = 18;
 export const RESPAWN_MS = 3500;
@@ -190,7 +190,7 @@ export const EVENTS = {
   swarm: { power: 34, near: [4, 8], rage: 15, haste: 1.5, fury: 1.6, life: 90, mix: { popper: [0.3, 1], spitter: [0.3, 1.5], charger: [0.3, 2.5], golem: [0.08, 6] } },
   gold: { life: 45 },
   gravity: { duration: 30, scale: 0.35 },
-  moon: { duration: 110, descend: 6, radius: 5, baseHp: 4000, hpPerHuman: 800, ringEvery: 3, ringShots: 16, shotSpeed: 15, shotRange: 70, shotDamage: 45, shotRadius: 0.75, spawnEvery: 9, speed: 1.6, xp: 1500 },
+  moon: { duration: 110, descend: 6, radius: 5, hp: 1950, hpPerPlayer: 400, ringEvery: 2.5, ringShots: 16, shotSpeed: 15, shotRange: 70, shotDamage: 45, shotRadius: 0.75, rockEvery: 1.5, storm: { every: 10, near: 7, rocks: 2, reach: 60 }, speed: 1.6, xp: 1500 },
   eclipse: { duration: 40, xp: 2 },
   bounty: { duration: 45, multiplier: 2 },
   hill: { duration: 45, radius: 14, every: 2, xp: 50, share: 0.08 },
