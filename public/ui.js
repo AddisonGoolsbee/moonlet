@@ -172,7 +172,9 @@ export function updateHud(now) {
     : meteors.size > 0 || eventOn('swarm') || eventOn('erupt') || eventOn('flood') || eventOn('blackhole') || eventOn('giant') || reign.mine ? 'danger' : sky.material.uniforms.uDay.value > 0.5 ? 'day' : 'night');
   const wait = me.stats.regenDelay - (now - me.hurtAt) / 1000;
   const soaking = me.playing && inSprings();
-  hud.setRegen(!me.playing || me.dead || me.hp >= me.maxHp ? null : me.healing || soaking ? 'heal' : 'wait', Math.max(0, wait));
+  const regen = !me.playing || me.dead || me.hp >= me.maxHp ? null : me.healing || soaking ? 'heal' : 'wait';
+  hud.setRegen(regen, Math.max(0, wait));
+  if (regen === 'wait' && coach.heard('heal')) hud.toast(`Avoid hits for ${Math.round(me.stats.regenDelay)}s to heal`);
   hud.setSlowed(me.playing && !me.dead && slowShare(me.slows, now) > 0);
   hud.setBurning(Boolean(avatars.get(me.id)?.burning));
   hud.setHealth(me.hp, me.maxHp);
@@ -190,7 +192,7 @@ export function updateHud(now) {
   hud.setEvents(list.slice(0, 3));
   hud.setCharge(me.charge > 0 ? me.charge : me.heat > 0 && !me.dead ? me.heat : null);
   const free = me.playing && !me.dead && !me.pilot && !me.offer && !me.evo;
-  const lesson = coach.update(now, { active: free, touch: touch.on });
+  const lesson = coach.update(now, { active: free, touch: touch.on, auto: me.auto });
   hud.setCoach(lesson);
   const above = roster.get(rank.above), mine = roster.get(me.id);
   if (rank.passed && now > rank.passed.until) rank.passed = null;

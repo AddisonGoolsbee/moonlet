@@ -69,6 +69,7 @@ export const me = {
   swimming: false,
   diving: false,
   diveUntil: 0,
+  popping: false,
   diveAt: 0,
   pilot: false,
   toldSwim: false,
@@ -276,6 +277,7 @@ function updateWarp(dt) {
 
 export function takeOff(v, k, now, y = 0) {
   me.air = arc(y, v, k, now, eventOn('gravity'));
+  me.popping = false;
   me.y = y;
   me.vy = v;
 }
@@ -313,7 +315,7 @@ export function updateMe(dt, now) {
   me.moving = false;
   if (!me.dead) {
     const dashing = now < me.dashUntil, held = state.mouseFire || keys.has('Enter') || keys.has('KeyF'), firing = held || me.auto;
-    me.swimming = !me.pilot && !me.zip && !me.air && state.world.height(me.p.x, me.p.y, me.p.z) < SWIM.depth + state.sea;
+    me.swimming = !me.pilot && !me.zip && (!me.air || me.popping) && state.world.height(me.p.x, me.p.y, me.p.z) < SWIM.depth + state.sea;
     const wasDiving = me.diving;
     const wasSwimming = me.wet;
     me.wet = me.swimming;
@@ -338,8 +340,10 @@ export function updateMe(dt, now) {
     else hud.clearPrompt();
     if (wasDiving && !me.diving) me.diveAt = now + SWIM.diveCooldown * 1000;
     if (me.diving) me.y = diveY(Math.max(0, now - me.diveStart), avatars.get(me.id).size);
-    else if (wasDiving) takeOff(SWIM.pop, GRAVITY, now);
-    else if (me.y < 0) me.y = 0;
+    else if (wasDiving) {
+      takeOff(SWIM.pop, GRAVITY, now);
+      me.popping = true;
+    } else if (me.y < 0) me.y = 0;
     const iz = dashing ? 1 : clamp((keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0) + touch.z, -1, 1);
     const ix = dashing ? 0 : clamp((keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0) + touch.x, -1, 1);
     const slow = slowPace(me.slows, now);

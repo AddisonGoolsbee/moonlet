@@ -59,6 +59,13 @@ function applyRoster(list) {
   if (!me.playing) hud.setStatus(state.fullNote || (list.length === 1 ? '1 explorer on the planet' : `${list.length} explorers on the planet`));
 }
 
+function healStart(a) {
+  ringEffect(a.p, R + ground(a.p) + 0.3, 0.8, 3.4, 0.55, '#6dff9a', false);
+  burst(tmpA.copy(a.av.group.position).addScaledVector(a.p, a.size), a.p, '#6dff9a', 14, 4, 1.1);
+  const [x, y] = screenPoint(tmpB.copy(a.av.group.position).addScaledVector(a.p, 2.6 * a.size));
+  if (tmpB.z < 1) hud.floater('Healing', x, y, 'heal');
+}
+
 function applySnapshot(m) {
   state.serverOffset = Math.max(m.now - performance.now(), state.serverOffset - 0.25);
   state.snapAt = performance.now();
@@ -107,6 +114,7 @@ function applySnapshot(m) {
         me.flow = 0;
       }
       me.hp = hp;
+      if (a.healing && !me.healing && !dead) healStart(a);
       me.healing = a.healing;
       continue;
     }
@@ -569,8 +577,10 @@ const handlers = {
       return;
     }
     if (me.diving) Object.assign(me, { diving: false, diveAt: now + SWIM.diveCooldown * 1000 });
-    if (m.a) takeOff(m.a[1], m.a[2], now, m.a[0]);
-    else Object.assign(me, { air: null, y: 0, vy: 0 });
+    if (m.a) {
+      takeOff(m.a[1], m.a[2], now, m.a[0]);
+      me.popping = Boolean(m.pop);
+    } else Object.assign(me, { air: null, y: 0, vy: 0 });
   },
   pos(m) {
     if (me.warp || me.dead) return;

@@ -155,6 +155,7 @@ window.addEventListener('keydown', (e) => {
   respawn();
 });
 
+const HEART = html`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21C6 16.5 2.5 13 2.5 8.8 2.5 6 4.7 4 7.2 4c1.9 0 3.6 1 4.8 2.8C13.2 5 14.9 4 16.8 4c2.5 0 4.7 2 4.7 4.8 0 4.2-3.5 7.7-9.5 12.2z"/></svg>`;
 const markView = (id, cls) => html`<i class="mark mark--${cls}"><svg viewBox="0 0 24 24" aria-hidden="true">${unsafeSVG(CARD_ICONS[id])}</svg></i>`;
 
 function drawHealth() {
@@ -175,7 +176,7 @@ function drawHealth() {
       <i class="hp__ghost" style="width: ${width}"></i>
       <i class="hp__fill" style="width: ${width}"></i>
     </div>
-    <span class="vitals__regen">${regen === 'wait' ? html`<i class="regen__ring" style="--left: ${health.left}"></i><b>${Math.ceil(health.seconds)}</b>` : regen === 'heal' ? html`<b class="regen__plus">+</b>` : nothing}</span>`, vitals);
+    <span class="vitals__regen">${regen ? html`<i class="regen__heart" style="--left: ${regen === 'heal' ? 0 : health.left}">${HEART}${HEART}</i><b>${regen === 'heal' ? '+' : `${Math.ceil(health.seconds)}s`}</b>` : nothing}</span>`, vitals);
 }
 
 function drawBars() {

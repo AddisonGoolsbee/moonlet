@@ -8,8 +8,9 @@ const ordinal = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st
 
 const HINTS = [
   { id: 'move', need: 2, groups: [{ keys: ['W', 'A', 'S', 'D'], text: 'Move' }], touch: [{ keys: [], text: 'Left stick moves' }] },
-  { id: 'shoot', groups: [{ keys: ['click'], text: 'Shoot' }, { keys: ['E'], text: 'Auto fire' }], touch: [{ keys: [], text: 'Right stick shoots' }] },
+  { id: 'shoot', groups: [{ keys: ['click'], text: 'Shoot' }], touch: [{ keys: [], text: 'Right stick shoots' }] },
   { id: 'jump', groups: [{ keys: ['Space'], text: 'Jump' }], touch: [{ keys: [], text: 'Tap Jump' }] },
+  { id: 'auto', groups: [{ keys: ['E'], text: 'Turn on auto fire' }], when: (s) => !s.touch && !s.auto },
 ];
 
 const FIRST_TIPS = [
@@ -38,7 +39,7 @@ const told = read(TIPS_KEY);
 const progress = {};
 let shown = null, idle = 0, cheerUntil = 0, last = 0;
 
-const next = () => HINTS.find((hint) => !learned.has(hint.id)) || null;
+const next = (s) => HINTS.find((hint) => !learned.has(hint.id) && (!hint.when || hint.when(s))) || null;
 
 function view(hint, s) {
   return { id: hint.id, groups: s.touch ? hint.touch : hint.groups, cheer: cheerUntil > 0 };
@@ -71,7 +72,7 @@ export const coach = {
     }
     if (!s.active) return null;
     if (shown) return view(shown, s);
-    const hint = next();
+    const hint = next(s);
     if (!hint) return null;
     idle += dt;
     if (idle < WAIT_MS) return null;
@@ -88,9 +89,10 @@ export const coach = {
   },
 
   heard(id) {
-    if (told.has(id)) return;
+    if (told.has(id)) return false;
     told.add(id);
     write(TIPS_KEY, told);
+    return true;
   },
 
   goal(s) {

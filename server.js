@@ -149,13 +149,14 @@ function snapBack(pl, now) {
 function tellAir(pl, now) {
   if (!pl.conn) return;
   const flying = pl.air && now >= pl.air.t;
-  send(pl.conn, { t: 'air', a: flying ? [r4(pl.y), r4(arcV(pl.air, now)), pl.air.k] : null, dive: pl.diveUntil ? Math.round(pl.diveUntil - now) : 0 });
+  send(pl.conn, { t: 'air', a: flying ? [r4(pl.y), r4(arcV(pl.air, now)), pl.air.k] : null, pop: flying && pl.popping, dive: pl.diveUntil ? Math.round(pl.diveUntil - now) : 0 });
 }
 
 const wetAt = (p) => heightAt(p) < SWIM.depth + state.sea;
 
 export function fly(pl, v, k, at, y = 0) {
   pl.air = arc(y, v, k, at, timedIs('gravity'));
+  pl.popping = false;
 }
 
 function land(pl, now, at = now) {
@@ -187,7 +188,9 @@ function dive(pl, was, now) {
 
 function surface(pl, now, pop) {
   Object.assign(pl, { diveUntil: 0, under: false, surfacedAt: now, y: 0 });
-  if (pop) fly(pl, SWIM.pop, GRAVITY, now);
+  if (!pop) return;
+  fly(pl, SWIM.pop, GRAVITY, now);
+  pl.popping = true;
 }
 
 export function unDive(pl, now) {
@@ -276,7 +279,7 @@ export function onRespawn(pl, now) {
   if (pl.dead && now >= pl.respawnAt) respawn(pl, now);
 }
 
-export const swimming = (pl) => !pl.air && wetAt(pl.p);
+export const swimming = (pl) => (!pl.air || pl.popping) && wetAt(pl.p);
 export const isGiant = (pl) => state.timed !== null && state.timed.k === 'giant' && state.timed.target === pl.id;
 const paceSize = (pl) => sizeOf(pl.level);
 export const sizeFor = (pl) => sizeOf(pl.level) * (pl.id === reign.id ? 1 + REIGN.giant * reign.stage : 1) * (isGiant(pl) ? EVENTS.giant.scale : 1);
@@ -362,7 +365,7 @@ export function addPlayer(name, conn, now) {
     p: null, f: null, y: 0, mv: 0, air: null, landAt: -Infinity, dead: false, protectedUntil: 0, respawnAt: 0, hits: [],
     fireAt: 0, firedAt: 0, heat: 0, volleys: 0, lastHurt: -Infinity, lastStomp: -Infinity, flow: 0, standSpent: false,
     zip: null, stasisUntil: 0, chilled: 0, dashUntil: 0, actAt: 0, warpAt: 0,
-    stars: 0, drones: [], burn: null, slows: noSlows(), shieldUntil: 0, dashing: false, vel: [0, 0, 0], was: null, frozen: false, dealt: 0, kos: 0, at10: 0, at20: 0, under: false, diveAt: 0, diveUntil: 0, surfacedAt: -Infinity, piloting: false,
+    stars: 0, drones: [], burn: null, slows: noSlows(), shieldUntil: 0, dashing: false, vel: [0, 0, 0], was: null, frozen: false, dealt: 0, kos: 0, at10: 0, at20: 0, under: false, diveAt: 0, diveUntil: 0, surfacedAt: -Infinity, popping: false, piloting: false,
     meDirty: false, hpDirty: false, meAt: 0, stride: MOVE_BURST_MIN, strideAt: now, snapAt: 0,
   };
   place(pl, now);

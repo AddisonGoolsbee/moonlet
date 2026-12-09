@@ -158,6 +158,7 @@ function press(code, repeat) {
     localStorage.setItem(AUTO_KEY, me.auto ? 'on' : 'off');
     hud.toast(me.auto ? 'Auto fire on' : 'Auto fire off');
     coach.did('shoot');
+    coach.did('auto');
     coach.heard('auto');
   }
   keys.add(e.code);
