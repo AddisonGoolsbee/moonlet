@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import {
   R, PLACE_SCALE, EVENTS, BASE_STATS, PLACES, ABILITY, GRAVITY,
   SWIM, MAX_ELEVATION, JUMP_COOLDOWN, ASCEND, sizeOf, paceOf,
-  JUMP_GRAVITY, FIRE_CEILING, NODE_PAD, WARP, arc, arcY, arcV, diveY, noSlows, slowShare, slowPace, diveScale,
+  JUMP_GRAVITY, FIRE_CEILING, NODE_PAD, WARP, arc, arcY, arcV, diveY, noSlows, slowPace, diveScale,
 } from '../shared/world.js';
 import { ROOM_CODE } from '../shared/rooms.js';
 import { Avatar } from './models.js';
@@ -14,17 +14,18 @@ import { state } from './state.js';
 import { handlers } from './net.js';
 import {
   scene, Y_AXIS, tmpB, tmpC, tmpA, tangentize, ground, camera, clamp, nodeViews, tmpColor, serverNow, avatars, roster, shots,
-  critters, screenPoint, eventOn, orient, timed, roomCode, canvas, coarse, render,
+  critters, screenPoint, eventOn, orient, roomCode, canvas, coarse, render,
 } from './scene.js';
-import { initSky, sky, updateClouds, updateSky } from './sky.js';
+import { initSky, updateClouds, updateSky } from './sky.js';
 import { initGhosts, updateNodes, fadeOccluders } from './planet.js';
 import { initPlaces, places, veil, eruptGeyser, updatePlaces } from './places.js';
 import { initParticles, burst, ringEffect, initEffects, ringGeo, surgeBurst, drift, updateRings, updateAilments, updateLevelFx, updateMotes, updateParticles, updateBars } from './effects.js';
 import { initSound, play, sfx } from './sound.js';
 import { initShots, initAim, lobTilt, predictVolley, hopOf, JUMP_SHOW, dropStaleVolleys, updateShots, updateAim } from './shots.js';
 import { initCritters, updateCritters, updateTelegraphs } from './critters.js';
-import { initShip, initBlackhole, boss, potato, ship, hole, holeStrength, hill, meteors, updateGiant, updateBlackhole, updateMeteors, updateShip, updateMoon, updatePotato } from './events.js';
+import { initShip, initBlackhole, boss, potato, ship, hole, holeStrength, hill, updateGiant, updateBlackhole, updateMeteors, updateShip, updateMoon, updatePotato } from './events.js';
 import { initTour, tour, stopKillcam, startTour, leaveTour, killcam, updateTour, updateVisitors, updateCamera } from './camera.js';
+import { initGuides, pick, abilityState, beam, guide, updateHitMarker, updatePips, updateHud } from './ui.js';
 
 const SWIM_DEPTH = -1;
 
@@ -100,7 +101,6 @@ export const me = {
   toldSwim: false,
   score: 0,
 };
-export const rank = { place: 0, above: 0, passed: null };
 
 export function addAvatar(info) {
   const av = new Avatar({ hue: info.hue, name: info.name, tint: tmpColor.setHSL(info.hue / 360, 0.85, 0.6) });
@@ -133,106 +133,11 @@ initShip();
 
 initTour();
 
-const guides = {};
-
-const compass = document.getElementById('compass');
-let compassHalf = 0;
-const measureCompass = () => { compassHalf = (Math.min(300, compass.parentElement.clientWidth) - 22) / 2; };
-window.addEventListener('resize', measureCompass);
-measureCompass();
-
-function makeGuide(kind, color, glyph) {
-  const pillar = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.35, 0.9, 70, 12, 1, true),
-    new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }),
-  );
-  pillar.visible = false;
-  scene.add(pillar);
-  const mark = document.createElement('i');
-  mark.className = 'compass__mark';
-  mark.textContent = glyph;
-  mark.style.background = color;
-  compass.appendChild(mark);
-  guides[kind] = { pillar, mark };
-}
-makeGuide('crown', '#ffd84a', '♛');
-makeGuide('boss', '#ff7a6a', '☾');
-makeGuide('ship', '#fff1d0', '▲');
-makeGuide('gold', '#ffe066', '★');
-makeGuide('hill', '#6dff9a', '▲');
-makeGuide('blackhole', '#a26bff', '◉');
-makeGuide('giant', '#ff4d6d', '◆');
-makeGuide('prey', '#ff5a4f', '◎');
-
-export function guide(kind, dir, show) {
-  const g = guides[kind], on = show && me.playing && !me.dead;
-  g.pillar.visible = show;
-  g.mark.style.visibility = on ? 'visible' : 'hidden';
-  if (show) {
-    g.pillar.position.copy(dir).multiplyScalar(R + ground(dir) + 36);
-    g.pillar.quaternion.setFromUnitVectors(Y_AXIS, dir);
-  }
-  if (!on) return;
-  tmpA.copy(dir).sub(me.p);
-  const near = tmpA.length() * R < 9;
-  tangentize(tmpA, me.p);
-  tmpB.crossVectors(me.c, me.p);
-  const angle = near ? 0 : Math.atan2(tmpA.dot(tmpB), tmpA.dot(me.c));
-  g.mark.style.transform = `translateX(${(clamp(angle / 2.4, -1, 1) * compassHalf).toFixed(1)}px) scale(${near ? 1.25 : 1})`;
-  g.mark.style.opacity = Math.abs(angle) > 2.4 ? 0.5 : 1;
-}
-
-const beam = new THREE.Mesh(
-  new THREE.CylinderGeometry(0.35, 0.9, 70, 12, 1, true),
-  new THREE.MeshBasicMaterial({ color: '#ffd84a', transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }),
-);
-beam.visible = false;
-scene.add(beam);
+initGuides();
 
 initBlackhole();
 
 initAim();
-
-const hitFrom = { dir: new THREE.Vector3(), until: 0 };
-
-export function markAttacker(by) {
-  const attacker = by > 0 ? avatars.get(by) : null;
-  if (attacker) {
-    hitFrom.dir.copy(attacker.p);
-  } else if (by === -1) {
-    let best = Infinity;
-    for (const c of critters.values()) {
-      const d = me.p.distanceToSquared(c.p);
-      if (!c.owner && d < best) {
-        best = d;
-        hitFrom.dir.copy(c.p);
-      }
-    }
-    if (best === Infinity) return;
-  } else {
-    return;
-  }
-  hitFrom.until = performance.now() + 1300;
-}
-
-function updateHitMarker(now) {
-  if (now > hitFrom.until || !me.playing || me.dead) {
-    hud.setPointer('swarm', 0, 0, 0, false);
-    return;
-  }
-  tmpA.copy(hitFrom.dir).sub(me.p);
-  tangentize(tmpA, me.p);
-  tmpB.crossVectors(me.c, me.p);
-  const angle = Math.atan2(tmpA.dot(tmpB), tmpA.dot(me.c));
-  hud.setPointer('swarm', window.innerWidth / 2 + Math.sin(angle) * 120, window.innerHeight / 2 - Math.cos(angle) * 120, (angle * 180) / Math.PI, true);
-}
-
-function pick(i) {
-  const open = me.evo || me.offer;
-  if (!me.playing || !open || i >= open.length || !hud.cardsReady()) return;
-  send({ t: 'pick', i });
-  play(me.evo ? 'evolve' : 'cardPick');
-}
 
 const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws${roomCode ? `?room=${encodeURIComponent(roomCode)}` : ''}`);
 export const send = (m) => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m)); };
@@ -511,14 +416,10 @@ function stepTo(dir, ang) {
 }
 
 const inPlace = (dir, radius) => me.p.distanceTo(dir) * R < radius;
-const inSprings = () => !me.air && inPlace(places.springs, PLACES.springs.radius * PLACE_SCALE);
+export const inSprings = () => !me.air && inPlace(places.springs, PLACES.springs.radius * PLACE_SCALE);
 
-export const banner = (title, subtitle, kind) => {
-  if (me.playing) hud.banner(title, subtitle, kind);
-};
 export const moonPilot = () => me.pilot && boss.pilot === me.id;
 const adrenaline = () => me.stats.adrenaline && me.hp < ABILITY.adrenaline.below * me.maxHp;
-export const reign = { id: 0, stage: 0, mine: false, resting: false };
 
 const zips = new Map();
 const ROPE_FADE_MS = 450;
@@ -977,85 +878,6 @@ function sendPosition(now, force) {
   send({ t: 'm', d: [r(me.p.x), r(me.p.y), r(me.p.z), r(me.f.x), r(me.f.y), r(me.f.z), me.intent | (me.glideHeld ? 8 : 0), me.moving ? 1 : 0] });
   me.intent = 0;
   me.glideSent = me.glideHeld;
-}
-
-function abilityState(now) {
-  const label = moonPilot() ? 'Meteor storm' : me.pilot ? 'Death ray' : me.stats.dash ? 'Dash' : me.stats.turrets ? 'Plant turret' : me.stats.stasis ? 'Stasis' : me.stats.reflect ? 'Shield' : me.stats.grapple ? 'Grapple' : null;
-  const span = (moonPilot() ? ASCEND.storm.every : me.pilot ? EVENTS.ship.ray.cooldown : me.stats.dash ? ABILITY.dash.cooldown : me.stats.stasis ? ABILITY.stasis.cooldown : me.stats.reflect ? ABILITY.reflect.cooldown : me.stats.grapple ? ABILITY.grapple.cooldown : ABILITY.turret.cooldown) * 1000;
-  return { label: me.playing && !me.dead ? label : null, ready: clamp(1 - (me.abilityAt - now) / span, 0, 1) };
-}
-
-const pips = document.getElementById('pips'), pipJump = document.getElementById('pip-jump'), pipJumpFill = document.getElementById('pip-jump-fill');
-
-const pipAbility = document.getElementById('pip-ability'), pipAbilityLabel = document.getElementById('pip-ability-label');
-let knownAbility = null;
-const pipShown = new Map();
-function pipSet(key, value, write) {
-  if (pipShown.get(key) === value) return;
-  pipShown.set(key, value);
-  write(value);
-}
-function updatePips(now) {
-  const mine = me.playing && !me.dead ? avatars.get(me.id) : null;
-  pipSet('display', mine ? '' : 'none', (v) => { pips.style.display = v; });
-  if (!mine) return;
-  const [x, y] = screenPoint(tmpA.copy(mine.av.group.position).addScaledVector(tmpC.set(0, -1, 0).applyQuaternion(camera.quaternion), 0.55 * mine.shown));
-  pipSet('left', `${x}px`, (v) => { pips.style.left = v; });
-  pipSet('top', `${y + 4}px`, (v) => { pips.style.top = v; });
-  const grounded = me.y === 0 && !me.pilot && !me.swimming, cooling = (now - me.landAt) / (JUMP_COOLDOWN * 1000);
-  const popping = grounded && cooling >= 1 && now - me.landAt - JUMP_COOLDOWN * 1000 < 350;
-  pipJump.classList.toggle('is-on', grounded && (cooling < 1 || popping));
-  pipJump.classList.toggle('is-ready', popping);
-  pipSet('dash', `${(clamp(cooling, 0, 1) * 100).toFixed(1)} 100`, (v) => pipJumpFill.setAttribute('stroke-dasharray', v));
-  const { label, ready } = abilityState(now);
-  pipAbility.classList.toggle('is-on', label !== null);
-  if (label === null) return;
-  if (pipAbilityLabel.textContent !== label) pipAbilityLabel.textContent = label;
-  if (label !== knownAbility && !moonPilot()) {
-    knownAbility = label;
-    banner(`New ability: ${label}`, touch.on ? `Tap the ${label} button to use it` : 'Press Shift or right click to use it', 'reign');
-  }
-  pipSet('ready', ready.toFixed(3), (v) => pipAbility.style.setProperty('--p', v));
-  pipAbility.classList.toggle('is-ready', ready >= 1);
-}
-
-let hudAt = 0;
-function updateHud(now) {
-  if (now < hudAt) return;
-  hudAt = now + 100;
-  const { label, ready } = abilityState(now);
-  hud.setAbility(label, ready);
-  sound.setMusic(!me.playing && !tour.on ? 'menu' : boss.state === 1 || boss.state === 2 ? 'boss' : eventOn('ship') ? 'ship' : eventOn('eclipse') ? 'eclipse'
-    : meteors.size > 0 || eventOn('swarm') || eventOn('erupt') || eventOn('flood') || eventOn('blackhole') || eventOn('giant') || reign.mine ? 'danger' : sky.material.uniforms.uDay.value > 0.5 ? 'day' : 'night');
-  const wait = me.stats.regenDelay - (now - me.hurtAt) / 1000;
-  const soaking = me.playing && inSprings();
-  hud.setRegen(!me.playing || me.dead || me.hp >= me.maxHp ? null : me.healing || soaking ? 'heal' : 'wait', Math.max(0, wait));
-  hud.setSlowed(me.playing && !me.dead && slowShare(me.slows, now) > 0);
-  hud.setBurning(Boolean(avatars.get(me.id)?.burning));
-  hud.setHealth(me.hp, me.maxHp);
-  const names = {
-    swarm: () => 'Swarm', gravity: () => 'Low gravity', eclipse: () => 'Eclipse', bounty: (n) => `Bounty on ${n}`, ship: (n) => `${n} is flying the UFO`,
-    hill: () => 'King of the hill', flood: () => 'Flood', rush: () => 'Gold rush', erupt: () => 'Eruption', ascend: (n) => `${n} is the Moon`,
-    shuffle: () => 'Shuffle', fog: () => 'Fog', potato: (n) => `Hot potato: ${n}`, blackhole: () => 'Black hole', giant: (n) => `Giant: ${n}`,
-  };
-  const list = [];
-  for (const [k, e] of timed) {
-    const left = (e.until - serverNow()) / 1000;
-    if (left <= 0) timed.delete(k);
-    else list.push({ label: names[k](e.name), seconds: Math.ceil(left) });
-  }
-  hud.setEvents(list.slice(0, 3));
-  hud.setCharge(me.charge > 0 ? me.charge : me.heat > 0 && !me.dead ? me.heat : null);
-  const free = me.playing && !me.dead && !me.pilot && !me.offer && !me.evo;
-  const lesson = coach.update(now, { active: free, touch: touch.on });
-  hud.setCoach(lesson);
-  const above = roster.get(rank.above), mine = roster.get(me.id);
-  if (rank.passed && now > rank.passed.until) rank.passed = null;
-  hud.setGoal(free ? coach.goal({
-    ascend: me.ascend, mine: reign.mine, stage: reign.stage, resting: reign.resting, passed: rank.passed, place: rank.place,
-    above: above && mine ? above.name : null, gap: above && mine ? above.score - mine.score + 1 : 0,
-  }) : null);
-  compass.classList.toggle('is-open', me.playing && !me.dead);
 }
 
 let last = performance.now();
