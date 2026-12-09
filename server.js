@@ -569,7 +569,7 @@ function droneTick(pl, now, dt) {
     if (!aim || shots.size >= MAX_SHOTS) continue;
     const shot = launch(pl.p, aim, SHOT_LEAD, {
       owner: pl.id, sp: cfg.speed, rg: cfg.range + 4, r: cfg.radius, t0: now,
-      kind: SHOT_KIND.ember, flags: 0, damage: cfg.damage * (1 + cfg.perLevel * (pl.level - 1)), pierce: 0, splash: 0,
+      kind: SHOT_KIND.ember, flags: 0, damage: cfg.damage * (1 + cfg.perLevel * (pl.level - 1)), pierce: cfg.pierce, splash: 0,
     });
     broadcast({ t: 'sh', s: [shotView(shot)] });
   }

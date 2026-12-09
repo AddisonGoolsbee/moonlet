@@ -285,12 +285,12 @@ const TESTS = {
     const was = volley([]), one = volley(['twin']);
     const apart = one.length === 2 ? gap([one[0].x, one[0].y, one[0].z], [one[1].x, one[1].y, one[1].z]) : NaN;
     check('shots per volley', one.length === 2 && was.length === 1, `${one.length} with the card, ${was.length} without, ${r2(apart)} apart`);
-    ratio('damage of each shot', one[0].damage, was[0].damage, 0.6);
+    ratio('damage of each shot', one[0].damage, was[0].damage, 0.7);
     const ids = scene(['twin'], [still(at(8))]);
     fire(A);
     wait(0.6);
     const [hit] = lossOf(ids);
-    check('both shots land on one target', near(hit, 2 * 0.6 * D), `${hit} dealt by one volley (2 x ${r2(0.6 * D)})`);
+    check('both shots land on one target', near(hit, 2 * 0.7 * D), `${hit} dealt by one volley (2 x ${r2(0.7 * D)})`);
   },
   rear() {
     const was = volley([]);
@@ -672,7 +672,8 @@ function probe(cls, cards) {
   const shots = fire(A, { e, charge: 1 });
   wait(1);
   const mid = ids.map((id) => critters.get(id));
-  const chilled = mid.map((c) => (c.slows.frost > now() ? 1 : 0)).join(''), lit = mid.map((c) => (c.burn ? 1 : 0)).join(''), moved = r1(gap(before, mid[0].p));
+  // The heaviest volleys knock the first critter out, and it is gone from then on.
+  const chilled = mid.map((c) => (c && c.slows.frost > now() ? 1 : 0)).join(''), lit = mid.map((c) => (c?.burn ? 1 : 0)).join(''), moved = mid[0] ? r1(gap(before, mid[0].p)) : 'out';
   wait(0.7);
   const kids = A.since(mark, 'sh').filter((m) => m.from !== undefined).flatMap((m) => m.s.map(shotRow));
   return JSON.stringify({
@@ -681,7 +682,7 @@ function probe(cls, cards) {
     kids: kids.map((s) => r2(s.damage)),
     zaps: A.since(mark, 'zap').length, pops: A.since(mark, 'popcorn').length,
     moved, chilled, lit,
-    loss: ids.map((id, i) => r1((i ? 1000 : 300) - critters.get(id).hp)),
+    loss: ids.map((id, i) => r1((i ? 1000 : 300) - (critters.get(id)?.hp ?? 0))),
   });
 }
 

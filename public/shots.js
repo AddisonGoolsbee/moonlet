@@ -68,7 +68,7 @@ export function initShots() {
   scene.add(rayMesh);
 }
 
-const ploughs = (s) => s.kind === SHOT_KIND.boulder || s.kind === SHOT_KIND.moon;
+const ploughs = (s) => s.kind === SHOT_KIND.boulder || s.kind === SHOT_KIND.moon || s.kind === SHOT_KIND.ember;
 
 function shotColor(owner, kind, flags, out) {
   if (kind === SHOT_KIND.boss) return out.set('#ff3b2f');

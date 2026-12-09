@@ -117,12 +117,12 @@ export function endShot(shot, travelled, hit, by) {
 function burst(shot, target, origin, travelled, toward) {
   const { count, damage, range, angle } = ABILITY.split;
   const heading = (toward && tangent(origin, toward.p)) || tangent(origin, carry(shot.p0, shot.d, travelled / R));
-  const made = [];
+  const made = [], rock = shot.kind === SHOT_KIND.boulder;
   for (let i = 0; i < count; i++) {
     const child = addShot({
       owner: shot.owner, p0: origin, d: rotate(origin, heading, count > 1 ? angle * ((2 * i) / (count - 1) - 1) : 0),
-      sp: shot.sp, slow: shot.slow, rg: range, r: shot.r, t0: timeAt(shot, travelled),
-      kind: SHOT_KIND.normal, flags: 0, damage: shot.damage * damage, pierce: shot.pierce, splash: 0, blast: shot.blast,
+      sp: shot.sp, slow: shot.slow, rg: range, r: rock ? ABILITY.split.shard : shot.r, t0: timeAt(shot, travelled),
+      kind: SHOT_KIND.normal, flags: 0, damage: shot.damage * damage, pierce: rock ? 0 : shot.pierce, splash: 0, blast: shot.blast,
     });
     child.seen = [target];
     made.push(child);
@@ -147,10 +147,8 @@ export function shove(target, push, n) {
 
 function scorch(owner, target, dealt) {
   if (target.hp <= 0 || dealt <= 0) return;
-  const each = (dealt * ABILITY.drone.burn) / ABILITY.burn.ticks;
-  if (!target.burn || target.burn.each * target.burn.left < each * ABILITY.burn.ticks) {
-    target.burn = { by: owner.id, each, left: ABILITY.burn.ticks, in: ABILITY.burn.seconds / ABILITY.burn.ticks };
-  }
+  const { ticks, seconds } = ABILITY.burn, alight = target.burn ? target.burn.each * target.burn.left : 0;
+  target.burn = { by: owner.id, each: (alight + dealt * ABILITY.drone.burn) / ticks, left: ticks, in: target.burn ? target.burn.in : seconds / ticks };
 }
 
 function afflict(owner, target, dealt, push, now) {
