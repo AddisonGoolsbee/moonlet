@@ -2,14 +2,14 @@ import * as THREE from 'three';
 import { CRITTERS, CRITTER_KEYS, R, sunDirection, leapHeight } from '../shared/world.js';
 import { rimMaterial, rimmed } from './models.js';
 import { state } from './state.js';
-import { tmpColor, scene, critters, tmpA, eventOn, tangentize, tmpB, tmpC, ground, clamp, smooth, tmpD, tmpQ, tmpM, tmpQ2, tmpS, roster } from './scene.js';
+import { tmpColor, scene, critters, tmpA, eventOn, tangentize, tmpB, tmpC, ground, clamp, smooth, tmpD, tmpQ, tmpM, tmpQ2, tmpS, roster, anyTangent, avatars, Y_AXIS } from './scene.js';
 import { sunNow } from './sky.js';
 import { nodeGeos, propMaterial } from './planet.js';
 import { dropMark, placeMark, setMark, ringPulse } from './marks.js';
 import { buildPlaces } from './places.js';
-import { burst } from './effects.js';
+import { burst, drift, ringEffect, effect } from './effects.js';
 import { play } from './sound.js';
-import { nearness } from './camera.js';
+import { nearness, eye } from './camera.js';
 import { buildCritterGeometries } from './geometry.js';
 
 const CRITTER_MAX = 96;
@@ -25,11 +25,20 @@ const tmpE = new THREE.Euler();
 
 const telegraphs = new Map();
 
-let critterRim;
+const RISE = { seconds: 0.75, turns: 1.5, steps: 18, reach: 1.1, view: 70, tether: 45 };
+const RIM_COLOR = '#1a2138';
+const rising = new Set();
+const soul = new THREE.Color(), risingGlow = new THREE.Color(3, 3, 3), wispA = new THREE.Vector3(), wispB = new THREE.Vector3();
+
+let critterRim, haloMesh;
 
 export function initCritters() {
   critterRim = rimMaterial(0.1);
+  critterRim.color.set('#ffffff');
 }
+
+const possessed = (c) => c.owner && c.key !== 'turret';
+const soulOf = (owner, light) => soul.setHSL(owner.hue / 360, 0.9, light);
 
 export const leapShare = (c) => (performance.now() - c.leapAt) / c.leapMs;
 
@@ -49,7 +58,36 @@ export function buildCritters() {
     rim.instanceMatrix = mesh.instanceMatrix;
     rim.count = 0;
     scene.add(rim);
+    rim.setColorAt(0, tmpColor.set(RIM_COLOR));
     critterRims[key] = rim;
+  }
+  haloMesh = new THREE.InstancedMesh(new THREE.TorusGeometry(1, 0.2, 6, 24).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial(), CRITTER_MAX);
+  haloMesh.frustumCulled = false;
+  haloMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  haloMesh.setColorAt(0, tmpColor.set('#ffffff'));
+  haloMesh.count = 0;
+  scene.add(haloMesh);
+}
+
+export function raiseCritter(m) {
+  const dir = new THREE.Vector3(m.p[0], m.p[1], m.p[2]).normalize(), owner = roster.get(m.by), c = critters.get(m.id);
+  if (c) c.rise = 0;
+  else rising.add(m.id);
+  play('raise', nearness(dir));
+  if (!owner || eye.distanceTo(dir) * R > RISE.view) return;
+  const color = `#${soulOf(owner, 0.68).getHexString()}`, size = Math.max(0.8, CRITTERS[CRITTER_KEYS[m.k]].radius);
+  const alt = R + ground(dir);
+  ringEffect(dir, alt + 0.2, 0.4, 3.4 * size, 0.6, color, false);
+  ringEffect(dir, alt + 0.3, 0.2, 1.8 * size, 0.4, '#ffffff', false);
+  const pillar = effect('pillar', 0.6 * size, 1.1 * size, 0.8, color, false);
+  pillar.position.copy(dir).multiplyScalar(alt);
+  pillar.quaternion.setFromUnitVectors(Y_AXIS, dir);
+  const a = avatars.get(m.by);
+  if (!a || a.p.distanceTo(dir) * R > RISE.tether) return;
+  const from = tmpA.copy(a.av.group.position).addScaledVector(a.p, 1.6 * a.size), to = tmpB.copy(dir).multiplyScalar(alt + 1);
+  for (let i = 0; i < 14; i++) {
+    const pos = wispA.copy(from).lerp(to, i / 14);
+    drift(pos, wispB.subVectors(to, pos).multiplyScalar(2.6), i % 3 ? color : '#ffffff', 0.8);
   }
 }
 
@@ -59,7 +97,8 @@ export function applyCritters(rows) {
     seen.add(r[0]);
     let c = critters.get(r[0]);
     if (!c) {
-      c = { id: r[0], key: CRITTER_KEYS[r[1]], p: new THREE.Vector3(r[2], r[3], r[4]), f: new THREE.Vector3(r[5], r[6], r[7]), tp: new THREE.Vector3(), tf: new THREE.Vector3(), hp: r[8], owner: r[9], flash: 0, t: Math.random() * 10, grow: 0, dying: 0, spit: 0, warnAt: 0, warnMs: 0, leapAt: 0, leapMs: 0, hop: 0, sniff: 0 };
+      c = { id: r[0], key: CRITTER_KEYS[r[1]], p: new THREE.Vector3(r[2], r[3], r[4]), f: new THREE.Vector3(r[5], r[6], r[7]), tp: new THREE.Vector3(), tf: new THREE.Vector3(), hp: r[8], owner: r[9], flash: 0, t: Math.random() * 10, grow: 0, dying: 0, spit: 0, warnAt: 0, warnMs: 0, leapAt: 0, leapMs: 0, hop: 0, sniff: 0, rise: 1 };
+      if (rising.delete(c.id)) c.rise = 0;
       critters.set(c.id, c);
     }
     const at = performance.now();
@@ -78,6 +117,7 @@ export function applyCritters(rows) {
 
 export function updateCritters(dt) {
   const counts = {};
+  let halos = 0;
   for (const key of CRITTER_KEYS) counts[key] = 0;
   const k = 1 - Math.exp(-10 * dt);
   sunDirection(Date.now(), sunNow);
@@ -147,6 +187,16 @@ export function updateCritters(dt) {
     } else {
       hop = CRITTERS[c.key].lift + Math.sin(c.t * 2) * 0.15;
     }
+    if (c.rise < 1) {
+      const was = Math.floor(c.rise * RISE.steps);
+      c.rise = Math.min(1, c.rise + dt / RISE.seconds);
+      c.grow = 1;
+      const left = (1 - c.rise) ** 3;
+      hop -= left * CRITTERS[c.key].height * 1.1;
+      turn += left * RISE.turns * Math.PI * 2;
+      sy *= 1 + Math.sin(c.rise * Math.PI) * 0.25;
+      wisps(c, was);
+    }
     const flight = leapShare(c);
     if (flight > 0 && flight < 1) {
       hop = leapHeight(flight);
@@ -178,15 +228,46 @@ export function updateCritters(dt) {
     if (owner) tmpColor.setHSL(owner.hue / 360, 0.8, 0.62).multiplyScalar(1.6);
     else if (c.key !== 'shard' && c.key !== 'golden' && eclipse) tmpColor.setRGB(1.7, 0.7, 0.7);
     else tmpColor.setScalar(1);
+    if (c.rise < 1) tmpColor.lerp(risingGlow, 1 - c.rise);
     mesh.setColorAt(i, tmpColor.addScalar(c.flash * 2.5));
+    const soulful = owner && possessed(c);
+    critterRims[c.key].setColorAt(i, soulful ? soulOf(owner, 0.6 + Math.sin(c.t * 1.3 + c.id) * 0.12) : tmpColor.set(RIM_COLOR));
+    if (soulful && !c.dying && halos < CRITTER_MAX) {
+      const def = CRITTERS[c.key], ring = Math.max(0.42, def.radius * 0.6);
+      tmpC.addScaledVector(c.p, def.height * g * sy + 0.45 + Math.sin(c.t * 0.9 + c.id) * 0.12);
+      tmpQ.multiply(tmpQ2.setFromEuler(tmpE.set(Math.sin(c.t * 0.7 + c.id) * 0.18, performance.now() / 500, 0)));
+      haloMesh.setMatrixAt(halos, tmpM.compose(tmpC, tmpQ, tmpS.setScalar(ring * c.rise)));
+      haloMesh.setColorAt(halos++, soulOf(owner, 0.78));
+    }
     counts[c.key] = i + 1;
   }
   for (const key of CRITTER_KEYS) {
-    const mesh = critterMeshes[key];
-    mesh.count = critterRims[key].count = counts[key];
+    const mesh = critterMeshes[key], rim = critterRims[key];
+    mesh.count = rim.count = counts[key];
     mesh.instanceMatrix.needsUpdate = true;
     mesh.instanceColor.needsUpdate = true;
+    rim.instanceColor.needsUpdate = true;
   }
+  haloMesh.count = halos;
+  haloMesh.instanceMatrix.needsUpdate = true;
+  haloMesh.instanceColor.needsUpdate = true;
+}
+
+function wisps(c, was) {
+  const owner = roster.get(c.owner);
+  if (!owner || eye.distanceTo(c.p) * R > RISE.view) return;
+  const def = CRITTERS[c.key], feet = tmpA.copy(c.p).multiplyScalar(R + ground(c.p)), color = `#${soulOf(owner, 0.7).getHexString()}`;
+  anyTangent(c.p, wispA);
+  wispB.crossVectors(c.p, wispA);
+  for (let step = was; step < Math.floor(c.rise * RISE.steps); step++) {
+    const t = step / RISE.steps, reach = RISE.reach * Math.max(1, def.radius) * (1 - t * 0.5);
+    for (let side = 0; side < 2; side++) {
+      const spin = t * Math.PI * 5 + side * Math.PI;
+      tmpB.copy(feet).addScaledVector(c.p, t * def.height * 1.4).addScaledVector(wispA, Math.cos(spin) * reach).addScaledVector(wispB, Math.sin(spin) * reach);
+      drift(tmpB, tmpC.copy(c.p).multiplyScalar(2), side ? '#ffffff' : color, 0.9);
+    }
+  }
+  if (c.rise === 1) burst(tmpB.copy(feet).addScaledVector(c.p, def.height), c.p, color, 14, 5, 0.9);
 }
 
 export function telegraph(c, mark, dashMs, landing = false) {

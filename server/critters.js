@@ -274,8 +274,9 @@ export function hurtCritter(critter, damage, owner) {
   removeCritter(critter, owner.id);
   gainXp(owner, critter.def.xp * (critter.minion ? 0.5 : 1), 'critter');
   if (critter.owner === 0 && owner.stats.raise > 0 && RAISABLE.has(critter.type)) {
-    spawnCritter(critter.type, critter.p, { owner: owner.id, minion: true, life: ABILITY.minion.life });
+    const minion = spawnCritter(critter.type, critter.p, { owner: owner.id, minion: true, life: ABILITY.minion.life });
     trimOwned(owner, 'minion', owner.stats.raise);
+    broadcast({ t: 'raise', id: minion.id, k: minion.ti, p: critter.p.map(r4), by: owner.id });
   }
   return dealt;
 }

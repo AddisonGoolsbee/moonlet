@@ -152,6 +152,7 @@ function rubble(v, count, at, gap, f, vol) {
 }
 
 const SHOT_NOTES = [64, 67, 69, 72, 74];
+const RAISE_CHORDS = [[57, 64, 69, 72], [60, 67, 72, 76], [62, 69, 74, 76], [64, 69, 76, 79]];
 
 function pluck(v, midi, dur, vol, { bright = 2000, bend = 1, vib } = {}) {
   const f = hz(midi);
@@ -406,6 +407,13 @@ const FX = {
     noise(v, 'highpass', 5000, 0.15, 0.22);
     noise(v, 'bandpass', 3000, 0.04, 0.45, { at: 0.11, q: 5 });
   },
+  raise(v) {
+    const notes = choose(v, RAISE_CHORDS);
+    tone(v, 'triangle', [hz(notes[0] - 12), hz(notes[0])], 0.32, 0.18, { atk: 0.002, vib: [9, 0.04], verb: true });
+    seq(v, 'sine', notes, 0.05, 0.24, 0.13);
+    for (const [i, m] of notes.entries()) tone(v, 'triangle', hz(m + 12), 0.16, 0.04, { at: i * 0.05, det: 9, vib: [6, 0.02] });
+    noise(v, 'bandpass', [600, 4200], 0.34, 0.12, { atk: 0.002, q: 2.5, verb: true });
+  },
   critterDie(v) {
     tone(v, 'sine', [1350, 500], 0.13, 0.3, { vib: [30, 0.1] });
     noise(v, 'bandpass', [1500, 4000], 0.14, 0.42, { at: 0.1, atk: 0.02, q: 1.5 });
@@ -599,7 +607,7 @@ const BIG = new Set([
 
 const TUNED = new Set([
   'shoot', 'shootHeavy', 'shootSpray', 'shootLob', 'shootGloop', 'shootEmber', 'boulder', 'hitCrystal', 'luckyBreak', 'xp', 'respawn', 'levelUp', 'cardOffer', 'cardPick', 'evolveOffer', 'evolve',
-  'goldenChime', 'meteorWarn', 'gravityStart', 'bountyStart', 'shipBoard', 'uiHover', 'uiClick', 'uiDeny',
+  'raise', 'goldenChime', 'meteorWarn', 'gravityStart', 'bountyStart', 'shipBoard', 'uiHover', 'uiClick', 'uiDeny',
   'countdownTick', 'joinGame', 'potatoTick',
 ]);
 

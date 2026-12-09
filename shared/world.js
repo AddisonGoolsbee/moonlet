@@ -218,7 +218,7 @@ export const CLASSES = {
   comet: { name: 'Comet', tier: 2, from: 'bruiser', desc: 'Right mouse or Shift: a blazing dash that ends in a shockwave.', mods: { maxHp: 1.28, moveSpeed: 1.06, damage: 0.477, range: 0.5, jump: 1.3, stomp: 46.5, dash: 1 } },
   pogo: { name: 'Pogo', tier: 2, from: 'bruiser', desc: 'Leap sky-high. Shots pass under you and your landing shakes the ground.', mods: { maxHp: 1.12, moveSpeed: 1.05, damage: 0.74, range: 0.6, jump: 2.21, stomp: 108 } },
   keeper: { name: 'Keeper', tier: 1, from: 'sprout', desc: 'Three fireflies circle you. Their slow fireballs pass through everything and set it on fire. They rest while you swim.', mods: { maxHp: 1.07, damage: 0.812, drones: 3 } },
-  shepherd: { name: 'Shepherd', tier: 2, from: 'keeper', desc: 'Critters you knock out get back up and fight for you, up to 6.', mods: { maxHp: 0.973, damage: 0.753, drones: 3, raise: 6 } },
+  shepherd: { name: 'Shepherd', tier: 2, from: 'keeper', desc: 'Critters you knock out get back up and fight for you, up to 20.', mods: { maxHp: 0.973, damage: 0.753, drones: 3, raise: 20 } },
   gardener: { name: 'Gardener', tier: 2, from: 'keeper', desc: 'Right mouse or Shift: plant a turret sprout, up to 3.', mods: { maxHp: 0.834, damage: 0.724, drones: 4, turrets: 3 } },
   mirror: { name: 'Mirror', tier: 1, from: 'sprout', desc: 'Right mouse or Shift: a shield that bounces shots straight back for 2 seconds.', mods: { damage: 1.27, reflect: 2.45, maxHp: 1.25 } },
   prism: { name: 'Prism', tier: 2, from: 'mirror', desc: 'Every shot your shield bounces splits into three.', mods: { damage: 1.19, reflect: 2.35, prism: 1, maxHp: 1.29 } },

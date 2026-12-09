@@ -16,7 +16,7 @@ import { addZone, places, eruptGeyser } from './places.js';
 import { levelUp, burst, surgeBurst, ringEffect, xpMotes, KNOCKOUT_MOTE_XP, BOLT_KINKS, boltMesh, bolts, flashEffect } from './effects.js';
 import { play, sfx } from './sound.js';
 import { addShot, volleys, shifts, shotAt, FIX_MS, LATE_FADE, LATE_MAX, passTarget, shotImpact, SLOWED_SHOT } from './shots.js';
-import { applyCritters, buildCritters, telegraph } from './critters.js';
+import { applyCritters, buildCritters, telegraph, raiseCritter } from './critters.js';
 import { applyBoss, applyShip, addMeteor, startBlackhole, startHill, giantMark, potatoBlast, potato, boss, ship, endHill, endBlackhole } from './events.js';
 import { nearness, applyVisitors, tour, eye, startKillcam, stopKillcam } from './camera.js';
 import { rank, markAttacker, reign, banner } from './ui.js';
@@ -385,6 +385,7 @@ const handlers = {
     }
     critters.delete(m.id);
   },
+  raise: raiseCritter,
   met: addMeteor,
   zone: addZone,
   reign(m) {
