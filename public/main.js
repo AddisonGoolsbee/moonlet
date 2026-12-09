@@ -2977,6 +2977,7 @@ function stepTo(dir, ang) {
 }
 
 const inPlace = (dir, radius) => me.p.distanceTo(dir) * R < radius;
+const inSprings = () => !me.air && inPlace(places.springs, PLACES.springs.radius);
 
 export const banner = (title, subtitle, kind) => {
   if (me.playing) hud.banner(title, subtitle, kind);
@@ -3100,7 +3101,7 @@ function ability(now) {
     return;
   }
   if (!(me.stats.dash || me.stats.turrets || me.stats.reflect || me.stats.grapple || me.stats.stasis)) return;
-  if (inPlace(places.springs, PLACES.springs.radius) || (me.swimming && !me.stats.grapple) || me.pilot) return;
+  if (inSprings() || (me.swimming && !me.stats.grapple) || me.pilot) return;
   if (me.stats.grapple) {
     if (!grappleTarget(grappleAim)) return play('uiDeny', 0.6);
     send({ t: 'act', p: [grappleAim.x, grappleAim.y, grappleAim.z].map((v) => Math.round(v * 10000) / 10000) });
@@ -3284,7 +3285,7 @@ function updateMe(dt, now) {
       me.toldHole = true;
       hud.toast('A wormhole. Step in and you drop through the planet to the far side.');
     }
-    if (now > me.warpAt && !me.pilot && places.holes.some((h) => inPlace(h, PLACES.hole.radius))) {
+    if (now > me.warpAt && !me.pilot && !me.air && places.holes.some((h) => inPlace(h, PLACES.hole.radius))) {
       me.warpAt = now + PLACES.hole.cooldown * 1000;
       me.zip = null;
       me.warp = 1;
@@ -3293,7 +3294,7 @@ function updateMe(dt, now) {
       send({ t: 'warp' });
       play('warpIn');
     }
-    const soaking = inPlace(places.springs, PLACES.springs.radius);
+    const soaking = inSprings();
     if (!me.toldSprings && inPlace(places.springs, PLACES.springs.radius + 6)) {
       me.toldSprings = true;
       hud.toast('Hot springs. Stand in the gold ring to heal. No shooting while you soak.');
@@ -3716,7 +3717,7 @@ function updateHud(now) {
   sound.setMusic(!me.playing && !tour.on ? 'menu' : boss.state === 1 || boss.state === 2 ? 'boss' : eventOn('ship') ? 'ship' : eventOn('eclipse') ? 'eclipse'
     : meteors.size > 0 || eventOn('swarm') || eventOn('erupt') || eventOn('flood') || eventOn('blackhole') || eventOn('giant') || reign.mine ? 'danger' : sky.material.uniforms.uDay.value > 0.5 ? 'day' : 'night');
   const wait = me.stats.regenDelay - (now - me.hurtAt) / 1000;
-  const soaking = me.playing && inPlace(places.springs, PLACES.springs.radius);
+  const soaking = me.playing && inSprings();
   hud.setRegen(!me.playing || me.dead || me.hp >= me.maxHp ? null : me.healing || soaking ? 'heal' : 'wait', Math.max(0, wait));
   hud.setSlowed(me.playing && !me.dead && slowShare(me.slows, now) > 0);
   hud.setBurning(Boolean(avatars.get(me.id)?.burning));

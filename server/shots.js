@@ -68,7 +68,7 @@ export function fire(pl, aim, e, now, c, spin) {
   if (pl.piloting === 'moon') return moonRocks(pl, aim, now);
   if (pl.piloting) return shipLaser(pl, aim, e, now);
   const flat = Math.cos(e), held = stats.charge > 0 ? c : 0;
-  if (inSprings(pl.p) || swimming(pl) || now < pl.fireAt - FIRE_SLACK_MS + held * ABILITY.charge.time * 1000) return;
+  if (inSprings(pl) || swimming(pl) || now < pl.fireAt - FIRE_SLACK_MS + held * ABILITY.charge.time * 1000) return;
   if (pl.air && Math.min(pl.y, arcY(pl.air, now + FIRE_CEILING_S * 1000)) >= FIRE_CEILING) return;
   if (stats.ramp > 0) {
     const idle = now - pl.firedAt;

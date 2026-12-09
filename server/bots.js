@@ -306,7 +306,7 @@ export function botSense(bot, now) {
   flag(isProtected(bot, now));
   put(1 - slowed(bot, now));
   flag(bot.burn);
-  flag(inSprings(bot.p));
+  flag(inSprings(bot));
   put(Math.min(1, (now - bot.lastHurt) / 1000 / stats.regenDelay));
   put(Math.min(1, hurt / bot.maxHp));
   flag(now < bot.stasisUntil);
@@ -433,13 +433,13 @@ export function botSense(bot, now) {
   flag(state.boss);
   if (k !== N_IN) throw new Error(`bot senses fill ${k} inputs, the brain expects ${N_IN}`);
 
-  const armed = slots.some(Boolean) && (bot.piloting || (!inSprings(bot.p) && !swimming(bot)));
+  const armed = slots.some(Boolean) && (bot.piloting || (!inSprings(bot) && !swimming(bot)));
   mask.fill(1);
   for (let i = 1; i < SLOTS; i++) mask[HEAD_OFFSET[HEAD.target] + i] = slots[i] ? 1 : 0;
   mask[HEAD_OFFSET[HEAD.fire] + 1] = armed ? 1 : 0;
   mask[HEAD_OFFSET[HEAD.fire] + 2] = mask[HEAD_OFFSET[HEAD.fire] + 3] = armed && stats.charge > 0 ? 1 : 0;
   mask[HEAD_OFFSET[HEAD.jump] + 1] = botCanJump(bot, now) ? 1 : 0;
-  mask[HEAD_OFFSET[HEAD.act] + 1] = able && now >= bot.actAt && !inSprings(bot.p) && (!swimming(bot) || stats.grapple > 0) && !s.diving && !bot.piloting ? 1 : 0;
+  mask[HEAD_OFFSET[HEAD.act] + 1] = able && now >= bot.actAt && !inSprings(bot) && (!swimming(bot) || stats.grapple > 0) && !s.diving && !bot.piloting ? 1 : 0;
   mask[HEAD_OFFSET[HEAD.dive] + 1] = botCanDive(bot, now) ? 1 : 0;
 }
 

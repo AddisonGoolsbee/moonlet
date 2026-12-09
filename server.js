@@ -290,7 +290,7 @@ export const isDiving = (pl) => pl.under && !pl.dead;
 export const isProtected = (pl, now) => !pl.dead && now < pl.protectedUntil;
 export const shielded = (pl, now) => !pl.dead && now < pl.shieldUntil;
 export const untouchable = (pl, now) => pl.piloting || isDiving(pl, now) || isProtected(pl, now);
-export const inSprings = (p) => dist(p, lm.springs) <= PLACES.springs.radius;
+export const inSprings = (pl) => !pl.air && dist(pl.p, lm.springs) <= PLACES.springs.radius;
 export const eclipsed = () => state.timed !== null && state.timed.k === 'eclipse';
 export const dark = (p) => eclipsed() || isNight(p, sun);
 export const moonFoe = (id) => state.boss !== null && state.boss.state === 2 && state.boss.pilot !== id;
@@ -402,7 +402,7 @@ function regenerate(pl, now, dt) {
       pl.meDirty = true;
     }
   }
-  if (pl.hp < pl.maxHp && inSprings(pl.p)) heal(pl, PLACES.springs.heal * dt);
+  if (pl.hp < pl.maxHp && inSprings(pl)) heal(pl, PLACES.springs.heal * dt);
 }
 
 const causeOf = (source) => (players.has(source.id) ? 'a player' : source.name);
@@ -558,7 +558,7 @@ function nearestNode(p, range) {
 }
 
 function droneTick(pl, now, dt) {
-  if (pl.piloting || inSprings(pl.p) || swimming(pl)) return;
+  if (pl.piloting || inSprings(pl) || swimming(pl)) return;
   const cfg = ABILITY.drone;
   for (let i = 0; i < pl.drones.length; i++) {
     pl.drones[i] -= dt;
@@ -584,7 +584,7 @@ export function act(pl, now, at) {
   const { stats } = pl;
   if (pl.piloting === 'moon') return moonStorm(pl, now);
   if (pl.piloting === 'ship') return shipRay(pl, now);
-  if (pl.dead || pl.piloting || inSprings(pl.p) || (swimming(pl) && !stats.grapple) || now < pl.actAt) return;
+  if (pl.dead || pl.piloting || inSprings(pl) || (swimming(pl) && !stats.grapple) || now < pl.actAt) return;
   let cd = 0;
   if (stats.dash > 0) {
     pl.dashUntil = now + ABILITY.dash.time * 1000;
@@ -618,7 +618,8 @@ export function act(pl, now, at) {
 }
 
 export function warp(pl, now) {
-  if (pl.dead || pl.piloting || now < pl.warpAt) return;
+  fall(pl, now);
+  if (pl.dead || pl.piloting || now < pl.warpAt || (pl.air && arcLeft(pl.air, now) > LAND_SLACK_S)) return;
   const i = lm.holes.findIndex((hole) => dist(pl.p, hole) <= HOLE_REACH);
   if (i < 0) return;
   const exit = lm.holes[1 - i], dir = tangent(exit, pl.f);
