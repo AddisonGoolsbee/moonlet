@@ -1,6 +1,6 @@
 import path from 'node:path';
 import {
-  PLACES, PLACE_SCALE, POPULATION, CLASS_KEYS, JUMP_COOLDOWN, SWIM, JUMP_GRAVITY, EVENTS, R, shotPosition, shotRange, LEVEL_CAP, CLASSES, REIGN, STOMP_HOP, ASCEND, ABILITY, MAX_ELEVATION, diveScale, JUMP_DODGE, xpNeed,
+  PLACES, PLACE_SCALE, POPULATION, CLASS_KEYS, SHOT_KIND, JUMP_COOLDOWN, SWIM, JUMP_GRAVITY, EVENTS, R, shotPosition, shotRange, LEVEL_CAP, CLASSES, REIGN, STOMP_HOP, ASCEND, ABILITY, MAX_ELEVATION, diveScale, JUMP_DODGE, xpNeed,
 } from '../shared/world.js';
 import { altitudeOf } from '../shared/shots.js';
 import { BOT_DIFFICULTY, ROOM_SETTINGS } from '../shared/rooms.js';
@@ -33,9 +33,9 @@ const BOT_MOON_GAP = 12;
 export const BOT_THINK_S = 0.2;
 export const BOT_SKILL = { aim: 3, dodge: 0.3, react: BOT_THINK_S };
 const BOT_TIERS = {
-  rookie: { brain: 'basic', aim: 11, dodge: 0.1, react: 0.4, sharp: 1 },
-  regular: { brain: 'basic', aim: 8, dodge: 0.3, react: 0.2, sharp: 2 },
-  veteran: { brain: 'veteran', aim: 6, dodge: 0.45, react: 0.25, sharp: 1 },
+  rookie: { brain: 'basic', aim: 11, dodge: 0.1, react: 0.4, sharp: 1, lead: 0.8, lob: 0.3 },
+  regular: { brain: 'basic', aim: 8, dodge: 0.3, react: 0.2, sharp: 2, lead: 0.5, lob: 0.2 },
+  veteran: { brain: 'veteran', aim: 6, dodge: 0.45, react: 0.25, sharp: 1, lead: 0.25, lob: 0.1 },
   ace: { brain: 'ace', aim: 3.5, dodge: 0.7, react: 0.2, sharp: 1 },
 };
 const BOT_MIX_NAMES = (SETTINGS ? BOT_DIFFICULTY[SETTINGS.difficulty].mix : process.env.BOT_MIX || BOT_DIFFICULTY[ROOM_SETTINGS.difficulty.value].mix).split(',');
@@ -44,6 +44,7 @@ const BOT_MIX = Array.from({ length: SETTINGS ? SETTINGS.bots : MAX_BOTS }, (_, 
 const BOT_RANGE = 40;
 const BOT_WATER_RANGE = 28;
 const BOT_DODGE_S = 0.6;
+const BOT_DASH_S = 0.25;
 const BOT_DODGE_MARGIN = 0.4;
 const BOT_CLEARANCE = 0.15;
 const BOT_SHELL_S = 1.2;
@@ -200,7 +201,7 @@ function botIncoming(bot, now) {
     if ((wx * wx + wy * wy + wz * wz) * R * R - along * along - up * up > reach * reach) continue;
     const tau = along / shot.sp, k = along / R;
     if (worst && worst.tau <= tau) continue;
-    worst = { tau, shell: false, alt: altitudeOf(shot, shot.dist + along), r: shot.r, away: [wx - dx * k, wy - dy * k, wz - dz * k] };
+    worst = { tau, shell: false, rock: shot.kind === SHOT_KIND.boulder, alt: altitudeOf(shot, shot.dist + along), r: shot.r, away: [wx - dx * k, wy - dy * k, wz - dz * k] };
   }
   return worst;
 }
@@ -655,6 +656,11 @@ function botBrace(bot, now) {
   }
 }
 
+function botEvade(bot, now) {
+  const shot = bot.bot.incoming;
+  if (bot.stats.dash > 0 && !bot.piloting && shot && !shot.shell && !shot.rock && shot.tau <= BOT_DASH_S && now >= bot.actAt) order.act = true;
+}
+
 export function botTick(bot, now, dt) {
   const s = bot.bot;
   if (timedIs('blackhole') && !bot.piloting) bot.p = pushOutOfNodes(holePull(bot.p, botStride(bot, now), dt), BOT_BODY);
@@ -669,5 +675,6 @@ export function botTick(bot, now, dt) {
   }
   mindOrder(bot, now);
   botBrace(bot, now);
+  botEvade(bot, now);
   botBody(bot, now, dt);
 }

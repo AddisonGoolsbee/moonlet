@@ -114,21 +114,20 @@ export function endShot(shot, travelled, hit, by) {
   broadcast({ t: 'sx', id: shot.id, dist: r2(travelled), hit, by: by?.id, left: by && r2(by.damage) });
 }
 
-function burst(shot, target, origin, travelled, toward) {
-  const { count, damage, range, angle } = ABILITY.split;
-  const heading = (toward && tangent(origin, toward.p)) || tangent(origin, carry(shot.p0, shot.d, travelled / R));
-  const made = [], rock = shot.kind === SHOT_KIND.boulder;
-  for (let i = 0; i < count; i++) {
+const refOf = (target) => (players.get(target.id) === target ? ['p', target.id] : critters.get(target.id) === target ? ['c', target.id] : nodes[target.id] === target ? ['n', target.id] : null);
+
+// Splitter children skip whatever the parent already hit. A boulder, a shell and a fireball throw small pieces instead of copies of themselves; a fireball's pieces still pass through everything.
+function burst(shot, seen, origin, heading, turns, at, sp) {
+  const { damage, range, shard } = ABILITY.split, whole = shot.kind === SHOT_KIND.normal, ember = shot.kind === SHOT_KIND.ember;
+  const made = turns.map((turn) => {
     const child = addShot({
-      owner: shot.owner, p0: origin, d: rotate(origin, heading, count > 1 ? angle * ((2 * i) / (count - 1) - 1) : 0),
-      sp: shot.sp, slow: shot.slow, rg: range, r: rock ? ABILITY.split.shard : shot.r, t0: timeAt(shot, travelled),
-      kind: SHOT_KIND.normal, flags: 0, damage: shot.damage * damage, pierce: rock ? 0 : shot.pierce, splash: 0, blast: shot.blast,
+      owner: shot.owner, p0: origin, d: rotate(origin, heading, turn), sp, slow: shot.slow, rg: range, r: whole ? shot.r : shard, t0: at,
+      kind: ember ? SHOT_KIND.ember : SHOT_KIND.normal, flags: 0, damage: shot.damage * damage, pierce: whole || ember ? shot.pierce : 0, splash: 0, blast: shot.blast,
     });
-    child.seen = [target];
-    made.push(child);
-  }
-  const skip = players.get(target.id) === target ? ['p', target.id] : critters.get(target.id) === target ? ['c', target.id] : nodes[target.id] === target ? ['n', target.id] : undefined;
-  broadcast({ t: 'sh', s: made.map(shotView), from: shot.id, skip });
+    child.seen = [...seen];
+    return child;
+  });
+  broadcast({ t: 'sh', s: made.map(shotView), from: shot.id, skip: seen.map(refOf).filter(Boolean) });
 }
 
 export function shove(target, push, n) {
@@ -145,10 +144,11 @@ export function shove(target, push, n) {
   if (target.was) target.was = to;
 }
 
-function scorch(owner, target, dealt) {
-  if (target.hp <= 0 || dealt <= 0) return;
+export function ignite(owner, target, total) {
+  if (target.hp <= 0 || total <= 0) return;
   const { ticks, seconds } = ABILITY.burn, alight = target.burn ? target.burn.each * target.burn.left : 0;
-  target.burn = { by: owner.id, each: (alight + dealt * ABILITY.drone.burn) / ticks, left: ticks, in: target.burn ? target.burn.in : seconds / ticks };
+  target.burn = { by: owner.id, each: (alight + total) / ticks, left: ticks, in: target.burn ? target.burn.in : seconds / ticks };
+  if (target.def) broadcast({ t: 'afflict', id: target.id, burn: 1 });
 }
 
 function afflict(owner, target, dealt, push, now) {
@@ -207,7 +207,9 @@ function strike(shot, target, pos, travelled, owner, now) {
   const impact = shot.split || shot.blast > 0 || chains ? unit(pos) : null;
   if (shot.split) {
     shot.split = false;
-    burst(shot, target, impact, travelled, chains ? sparkTarget(impact, owner, [target, ...(shot.seen ?? [])], now) : null);
+    const toward = chains ? sparkTarget(impact, owner, [target, ...(shot.seen ?? [])], now) : null, { count, angle } = ABILITY.split;
+    const heading = (toward && tangent(impact, toward.p)) || tangent(impact, carry(shot.p0, shot.d, travelled / R));
+    burst(shot, [target], impact, heading, Array.from({ length: count }, (_, i) => (count > 1 ? angle * ((2 * i) / (count - 1) - 1) : 0)), timeAt(shot, travelled), shot.sp);
   }
   if (shot.blast > 0) {
     broadcast({ t: 'popcorn', p: impact.map(r4), r: shot.blast });
@@ -237,7 +239,7 @@ function sparkTarget(from, owner, skip, now) {
     }
   };
   for (const critter of critters.values()) if (critter.owner !== owner.id) consider(critter, critter.def.radius);
-  for (const pl of players.values()) if (pl !== owner && !pl.dead && pl.y <= AIR_DODGE && !untouchable(pl, now) && !shielded(pl, now)) consider(pl, pl.radius);
+  for (const pl of players.values()) if (pl !== owner && !pl.dead && pl.y <= AIR_DODGE && !pl.dashing && !untouchable(pl, now) && !shielded(pl, now)) consider(pl, pl.radius);
   if (moonFoe(owner.id)) consider(state.boss, EVENTS.moon.radius);
   if (best) return best;
   for (const node of nodes) if (node.hp > 0 && !node.def.blast) consider(node, node.def.radius);
@@ -324,7 +326,8 @@ function firstHit(shot, owner, from, to, now) {
     }
   }
   for (const pl of players.values()) {
-    if (pl === owner || pl.dead || untouchable(pl, now) || pl.y > AIR_DODGE || !unseen(shot, pl)) continue;
+    const rock = shot.kind === SHOT_KIND.boulder;
+    if (pl === owner || pl.dead || untouchable(pl, now) || (!rock && (pl.dashing || pl.y > AIR_DODGE)) || !unseen(shot, pl)) continue;
     consider(firstTouch(shot, from, to, pl.p, shot.r + pl.radius, pl.y, pl.y + pl.tall), pl, 'player');
   }
   return hit;
@@ -340,7 +343,7 @@ function impact(shot, owner, { d, target, kind }, now) {
     return true;
   } else {
     const dealt = kind === 'critter' ? hurtCritter(target, shot.damage, owner) : hurtPlayer(target, shot.damage, owner, now, shot.flags);
-    if (shot.kind === SHOT_KIND.ember) scorch(owner, target, dealt);
+    if (shot.kind === SHOT_KIND.ember) ignite(owner, target, dealt * ABILITY.drone.burn);
     else if (shot.owner > 0 && shot.kind !== SHOT_KIND.moon) {
       leech(owner, dealt);
       afflict(owner, target, dealt, carry(shot.p0, shot.d, d / R), now);
@@ -495,6 +498,10 @@ export function sweepShots(now) {
       }
       const struck = blast(landing, shot.splash, shot.damage, owner, now, shot.flags, null, SHELL_CEILING, shot.gun && carry(shot.p0, shot.d, shot.rg / R));
       if (struck.length && shot.gun && owner.stats.chain > 0) spark(shot.damage, struck, landing, owner, now);
+      if (shot.gun && owner.stats.split > 0) {
+        const { count } = ABILITY.split, heading = tangent(landing, carry(shot.p0, shot.d, shot.rg / R));
+        burst(shot, struck, landing, heading, Array.from({ length: count }, (_, i) => (i * 2 * Math.PI) / count), now, owner.stats.shotSpeed * shot.slow);
+      }
       if (shot.gun && owner.stats.goo > 0) addZone(landing, ABILITY.goo.radius, now, ABILITY.goo.seconds, { kind: 'goo', owner: owner.id });
       continue;
     }

@@ -1,5 +1,5 @@
 import {
-  xpTotal, PLAYER_RADIUS, PLAYER_HEIGHT, EVOLVE_LEVELS, CLASSES, evolutionsOf, maxHpAt, ASCEND, EVENTS, deriveStats, ABILITY, RARITY_WEIGHTS, xpNeed, REIGN, LEVEL_CAP, CARDS, CARD_BY_ID, CLASS_KEYS,
+  xpTotal, lineage, PLAYER_RADIUS, PLAYER_HEIGHT, EVOLVE_LEVELS, CLASSES, evolutionsOf, maxHpAt, ASCEND, EVENTS, deriveStats, ABILITY, RARITY_WEIGHTS, xpNeed, REIGN, LEVEL_CAP, CARDS, CARD_BY_ID, CLASS_KEYS,
 } from '../shared/world.js';
 import { SETTINGS } from './config.js';
 import { state, bump, tally, reign, clock } from './state.js';
@@ -25,12 +25,6 @@ export function refreshEvo(pl) {
     pl.evo = evolutionsOf(pl.cls).map((id) => [Math.random(), id]).sort((a, b) => a[0] - b[0]).slice(0, 3).map(([, id]) => id);
   }
   pl.meDirty = true;
-}
-
-export function lineage(cls) {
-  const line = [cls];
-  while (CLASSES[line[0]].from) line.unshift(CLASSES[line[0]].from);
-  return line;
 }
 
 function refreshMaxHp(pl) {

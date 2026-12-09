@@ -23,7 +23,7 @@ Cost on the server: a full game of ten bots plus the whole world simulates 79 ti
 
 ## Difficulty tiers
 
-A tier is a brain file plus handicaps (`BOT_TIERS` in `server.js`): aim error in degrees, the share of incoming shots it notices, how often it thinks, and sharpness (above 1 it sticks to its favourite choice, below 1 it wanders). Handicaps alone cannot make the strong brain weak, so the weaker tiers use earlier brains.
+A tier is a brain file plus handicaps (`BOT_TIERS` in `server.js`): aim error in degrees, the share of incoming shots it notices, how often it thinks, sharpness (above 1 it sticks to its favourite choice, below 1 it wanders), and how far it misjudges the lead on a moving target and the length of a lob (rookie 80% and 30%, regular 50% and 20%, veteran 25% and 10%, ace exact). Handicaps alone cannot make the strong brain weak, so the weaker tiers use earlier brains.
 
 | Tier | Brain | Aim error | Notices | Thinks every | Sharpness | Duels won against the old script | Score | Knockouts per 10 min | Deaths per 10 min |
 |---|---|---|---|---|---|---|---|---|---|
@@ -51,7 +51,9 @@ The public lobby is filled from `BOT_MIX`, a comma separated list of tier names 
 
 Balance runs also take a handicap: `--skill` on `--duel` and `--matrix`, `--skills` on `tools/arena.js` and `tools/optimize.js` (`SKILLS` in `sim/cli.js`). `sharp` is the bots' own aim (3° error, exact lead on a moving target). `human` has 8° error, a lead that is off by up to half and a lob that lands up to 20% long or short. `rookie` is worse again. The arena and the optimizer default to `human`, because slow shots only looked balanced with exact lead: on 2026-12-08, before that day's rebalance, Lobber won 42% of its duels at `sharp`, 38% at `human` and 34% at `rookie`. The `human` numbers are a guess at a person's aim, not a measurement.
 
-`tools/combos.js` plays mirror duels where one side holds a given card for certain, for every card on every class. A duel cannot show what a card does against a crowd (Splitter's shots skip the target that set them off), so check those in `--arena` free-for-alls with a `deck` on one fighter.
+`tools/combos.js` measures every card on every class against the same class without it. `duel` plays mirror duels where one side holds the card for certain. A duel cannot show what a card does against a crowd (Splitter's shots skip the target that set them off), so `ffa` puts four of the class among wild critters for two minutes, two of them holding the card.
+
+In the `ideal` setups a Shepherd starts with 6 raised critters, not the 20 it can hold. On top of what the brain chooses, a Comet bot dashes when a shot it noticed is a quarter of a second away, because the brains were trained before the dash let shots pass through.
 
 ## Training
 

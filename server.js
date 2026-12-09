@@ -2,7 +2,7 @@ import {
   R, TICK_MS, JUMP_DODGE, PLAYER_RADIUS, EVOLVE_LEVELS, PROTECT_MS, RESPAWN_MS,
   DEATH_LEVEL_KEEP, UNDERDOG, REIGN, ASCEND, STOMP_RADIUS, STOMP_FALLOFF, STOMP_HOP, SWIM, SPAWN_CLEARANCE, LUCKY, maxHpAt, bounty, sizeOf, paceAt, overgrowth,
   ABILITY, PLACES, PLACE_SCALE, EVENTS, SHOT_KIND, CLASSES, evolutionsOf,
-  classForLevel, deriveStats, MEND, MAX_ELEVATION, PLAYER_HEIGHT, JUMP_GRAVITY, GRAVITY, JUMP_COOLDOWN,
+  classForLevel, deriveStats, lineage, MEND, MAX_ELEVATION, PLAYER_HEIGHT, JUMP_GRAVITY, GRAVITY, JUMP_COOLDOWN,
   WARP, arc, arcY, arcV, arcLeft, diveY, noSlows, diveScale,
 } from './shared/world.js';
 import { CLI, ROOM } from './server/config.js';
@@ -12,8 +12,8 @@ import {
   world,
 } from './server/planet.js';
 import { broadcast, send, broadcastRoster, shotView, zoneView, snapshot, flushMe, upkeep, startRoom, startServer } from './server/net.js';
-import { refreshStats, scoreOf, gainXp, lineage, setProgress, refreshEvo, openOffer } from './server/progression.js';
-import { slowed, shipPace, nodeGrid, fire, MAX_SHOTS, launch, SHOT_LEAD, shipRay, SHELL_CEILING, smoulder, sweepShots } from './server/shots.js';
+import { refreshStats, scoreOf, gainXp, setProgress, refreshEvo, openOffer } from './server/progression.js';
+import { slowed, shipPace, nodeGrid, fire, MAX_SHOTS, launch, SHOT_LEAD, shipRay, SHELL_CEILING, smoulder, ignite, sweepShots } from './server/shots.js';
 import {
   removeCritter, hurtCritter, spawnCritter, refillCritters, tickCritters, populateCritters,
 } from './server/critters.js';
@@ -414,7 +414,7 @@ export function hurtPlayer(pl, damage, source, now, powered) {
   if (pl.dead || untouchable(pl, now)) return 0;
   if (source.stats?.execute && pl.hp < ABILITY.execute.below * pl.maxHp) damage *= 1 + source.stats.execute;
   if (source.stats) passPotato(source, pl, now);
-  let dealt = Math.min(pl.hp, damage * pl.stats.fragile * underdog(source, pl) * (1 - Math.min(pl.stats.resist, 0.5)));
+  let dealt = Math.min(pl.hp, damage * pl.stats.fragile * underdog(source, pl) * (1 - Math.min(pl.stats.resist, 0.5)) * (adrenal(pl) ? 1 - ABILITY.adrenaline.guard : 1));
   if (dealt >= pl.hp && pl.stats.lastStand > 0 && !pl.standSpent) {
     dealt = Math.max(0, pl.hp - 1);
     pl.standSpent = true;
@@ -503,10 +503,10 @@ export function respawn(pl, now) {
   broadcast({ t: 'spawn', id: pl.id, p: pl.p.map(r4) });
 }
 
-function stomp(pl, now) {
+function stomp(pl, now, force = pl.stats.stomp) {
   if (pl.piloting) return;
   if (isGiant(pl)) broadcast({ t: 'thud', p: pl.p.map(r4) });
-  const power = pl.stats.stomp * pl.stats.stompBoost;
+  const power = force * pl.stats.stompBoost;
   if (power <= 0 || now - pl.lastStomp < STOMP_GAP_MS) return;
   pl.lastStomp = now;
   broadcast({ t: 'stomp', id: pl.id, p: pl.p.map(r4), r: STOMP_RADIUS });
@@ -523,6 +523,17 @@ function stomp(pl, now) {
   for (const node of nodes) {
     if (node.hp > 0 && dist(pl.p, node.p) <= STOMP_RADIUS + node.def.radius) hurtNode(node, power, pl, now);
   }
+}
+
+function sear(pl, now) {
+  const { sear: power, reach, burn } = ABILITY.dash, hit = power * pl.stats.stompBoost;
+  const touched = (target, radius) => !pl.seared.has(target) && dist(pl.p, target.p) <= pl.radius + reach + radius && pl.seared.add(target);
+  for (const critter of critters.values()) if (critter.owner !== pl.id && touched(critter, critter.def.radius)) ignite(pl, critter, hurtCritter(critter, hit, pl) * burn);
+  for (const other of players.values()) {
+    if (other === pl || other.dead || untouchable(other, now) || other.y > STOMP_HOP || !touched(other, other.radius)) continue;
+    ignite(pl, other, hurtPlayer(other, hit * (shielded(other, now) ? STOMP_GUARD : 1), pl, now) * burn);
+  }
+  for (const node of nodes) if (node.hp > 0 && touched(node, node.def.radius)) hurtNode(node, hit, pl, now);
 }
 
 export function nearestFoe(owner, p, range, now) {
@@ -572,7 +583,7 @@ function droneTick(pl, now, dt) {
     if (!aim || shots.size >= MAX_SHOTS) continue;
     const shot = launch(pl.p, aim, SHOT_LEAD, {
       owner: pl.id, sp: cfg.speed, rg: cfg.range + 4, r: cfg.radius, t0: now,
-      kind: SHOT_KIND.ember, flags: 0, damage: cfg.damage * (1 + cfg.perLevel * (pl.level - 1)), pierce: cfg.pierce, splash: 0,
+      kind: SHOT_KIND.ember, flags: 0, damage: cfg.damage * (1 + cfg.perLevel * (pl.level - 1)), pierce: cfg.pierce, splash: 0, split: pl.stats.split > 0,
     });
     broadcast({ t: 'sh', s: [shotView(shot)] });
   }
@@ -592,6 +603,7 @@ export function act(pl, now, at) {
   if (stats.dash > 0) {
     pl.dashUntil = now + ABILITY.dash.time * 1000;
     pl.dashing = true;
+    pl.seared = new Set();
     cd = ABILITY.dash.cooldown;
   } else if (stats.stasis > 0) {
     pl.stasisUntil = now + ABILITY.stasis.seconds * 1000;
@@ -791,8 +803,8 @@ export function simulate(now, dt) {
     if (pl.bot && (CLI || conns.size)) botTick(pl, now, dt);
     if (pl.dashing && now >= pl.dashUntil) {
       pl.dashing = false;
-      if (!pl.air) stomp(pl, now);
-    }
+      if (!pl.air) stomp(pl, now, ABILITY.dash.slam);
+    } else if (pl.dashing && !pl.piloting) sear(pl, now);
     if (pl.drones.length) droneTick(pl, now, dt);
   }
   if (arena.world && (CLI || conns.size)) {

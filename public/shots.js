@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  R, EVENTS, SHOT_KIND, CRITTERS, critterBase, AIR_DODGE, PLAYER_HEIGHT, PLAYER_RADIUS, shotRange, ABILITY, spreadOf, shotAltitude, SHOT_ALT, LAUNCH_FADE, CLASSES, MAX_ELEVATION, ASCEND,
+  R, EVENTS, SHOT_KIND, CRITTERS, critterBase, AIR_DODGE, PLAYER_HEIGHT, PLAYER_RADIUS, shotRange, ABILITY, spreadOf, shotAltitude, SHOT_ALT, LAUNCH_FADE, MAX_ELEVATION, ASCEND,
 } from '../shared/world.js';
 import { overlaps, altitudeOf, SHOT_STEP, clashIndex, clashKey, CLASH_CELLS, settleClash } from '../shared/shots.js';
 import { hud } from './hud.js';
@@ -89,7 +89,7 @@ export function addShot(r, confirmed) {
     lift: r[14] || 0,
     h0: r[15] || 0,
     reach: r[10], checked: 0, stop: Infinity, held: Infinity, stopAt: 0, shown: false, target: null, skip: new Set(), passed: [], blocks: null, bi: 0,
-    damage: r[16], damage0: r[16], ct: -Infinity, cut: 0, shift: 0, fix: null, fixAt: 0, fixMs: 0, lag: 0, lagAt: 0, dodged: false,
+    damage: r[16], damage0: r[16], splash: r[17] || 0, ct: -Infinity, cut: 0, shift: 0, fix: null, fixAt: 0, fixMs: 0, lag: 0, lagAt: 0, dodged: false,
   };
   s.blocks = s.kind !== SHOT_KIND.shell && (s.owner > 0 || s.kind === SHOT_KIND.critter || s.kind === SHOT_KIND.ray) ? nodeBlocks(s) : [];
   if (s.kind === SHOT_KIND.shell && !s.strike && !confirmed) shellWarning(s);
@@ -165,7 +165,7 @@ function predictHit(s, to) {
     }
     for (const p of avatars.values()) {
       if (p.id === s.owner || p.dead || p.prot || p.pilot || p.under || s.skip.has(p)) continue;
-      if (p.y > AIR_DODGE) {
+      if (s.kind !== SHOT_KIND.boulder && ((p.id === me.id ? performance.now() < me.dashUntil : p.dashing) || p.y > AIR_DODGE)) {
         if (p.id === me.id && !s.dodged && overlaps(alt, s.reach, 0, PLAYER_HEIGHT * p.size) && shotPos.distanceTo(p.p) * R < (s.reach + PLAYER_RADIUS * p.size) * SURE) dodge(s, p);
         continue;
       }
@@ -225,7 +225,7 @@ export function predictVolley(now, c, n) {
     const p0 = muzzle.copy(origin).multiplyScalar(Math.cos(SHOT_LEAD)).addScaledVector(dir, Math.sin(SHOT_LEAD)).normalize();
     const d = dir.multiplyScalar(Math.cos(SHOT_LEAD)).addScaledVector(origin, -Math.sin(SHOT_LEAD));
     ids.push(--ghostId);
-    const row = [ghostId, me.id, p0.x, p0.y, p0.z, d.x, d.y, d.z, sp, rg, st.shotRadius * (1 + ABILITY.charge.size * c), t0, kind, charged || c >= 0.5 ? 1 : 0, 0, h0, damage];
+    const row = [ghostId, me.id, p0.x, p0.y, p0.z, d.x, d.y, d.z, sp, rg, st.shotRadius * (1 + ABILITY.charge.size * c), t0, kind, charged || c >= 0.5 ? 1 : 0, 0, h0, damage, st.lob ? st.splash : 0];
     addShot(row).shift = -state.rtt;
   };
   for (let i = 0; i < count; i++) {
@@ -444,11 +444,9 @@ export function updateShots() {
 }
 
 function shellWarning(s) {
-  const info = roster.get(s.owner);
-  const splash = info ? CLASSES[info.cls].mods.splash || 3 : 3;
   const a = s.rg / R;
   tmpB.copy(s.p0).multiplyScalar(Math.cos(a)).addScaledVector(s.d, Math.sin(a));
-  warnGround(tmpB, splash, s.rg / s.sp, ringFor(s.owner));
+  warnGround(tmpB, s.splash, s.rg / s.sp, ringFor(s.owner));
 }
 
 const AIM_SEGMENTS = 22;

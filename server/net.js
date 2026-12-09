@@ -208,7 +208,7 @@ function onLeave(conn, pl) {
   broadcastRoster();
 }
 
-export const shotView = (s) => [s.id, s.owner, ...s.p0, ...s.d, s.sp, s.rg, s.r, s.t0, s.kind, s.flags, s.lift, s.h0, r2(s.damage)];
+export const shotView = (s) => [s.id, s.owner, ...s.p0, ...s.d, s.sp, s.rg, s.r, s.t0, s.kind, s.flags, s.lift, s.h0, r2(s.damage), s.splash || 0];
 const critterView = (c) => [c.id, c.ti, r4(c.p[0]), r4(c.p[1]), r4(c.p[2]), r4(c.f[0]), r4(c.f[1]), r4(c.f[2]), Math.ceil(c.hp), c.owner];
 const bossView = () => state.boss && [state.boss.state, r4(state.boss.p[0]), r4(state.boss.p[1]), r4(state.boss.p[2]), Math.ceil(state.boss.hp), state.boss.maxHp, state.boss.pilot];
 const shipView = () => state.ship && [state.ship.state, r4(state.ship.p[0]), r4(state.ship.p[1]), r4(state.ship.p[2]), state.ship.pilot, Math.ceil(state.ship.fuel)];
@@ -268,7 +268,7 @@ export function snapshot(now) {
   for (const pl of players.values()) {
     const flags = encodeFlags(PLAYER_FLAG, {
       dead: pl.dead, protected: isProtected(pl, now), diving: isDiving(pl, now), pilot: pl.piloting, healing: regenerating(pl, now),
-      shield: shielded(pl, now), chilled: slowPace(pl.slows, now) < 1, stasis: now < pl.stasisUntil, surging: pl.flow >= 1, gliding: pl.air?.k === 0, burning: pl.burn,
+      shield: shielded(pl, now), chilled: slowPace(pl.slows, now) < 1, stasis: now < pl.stasisUntil, surging: pl.flow >= 1, gliding: pl.air?.k === 0, burning: pl.burn, dashing: pl.dashing,
     });
     p.push([pl.id, r4(pl.p[0]), r4(pl.p[1]), r4(pl.p[2]), r4(pl.f[0]), r4(pl.f[1]), r4(pl.f[2]), r4(pl.y), pl.mv, Math.ceil(pl.hp), flags]);
   }

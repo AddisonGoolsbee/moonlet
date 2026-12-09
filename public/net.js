@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  sizeOf, CLASSES, R, PROTECT_MS, CARD_BY_ID, cardText, configureWorld, makeWorld, RESPAWN_MS, DEATH_LEVEL_KEEP, GRAVITY, CRITTERS, REIGN, PLAYER_RADIUS, SWIM, EVENTS, LUCKY, ASCEND, ABILITY,
+  sizeOf, CLASSES, classStats, R, PROTECT_MS, CARD_BY_ID, cardText, configureWorld, makeWorld, RESPAWN_MS, DEATH_LEVEL_KEEP, GRAVITY, CRITTERS, REIGN, PLAYER_RADIUS, SWIM, EVENTS, LUCKY, ASCEND, ABILITY,
 } from '../shared/world.js';
 import { PLAYER_ROW, decodeFlags, PLAYER_FLAG } from '../shared/protocol.js';
 import { ROOM_CODE } from '../shared/rooms.js';
@@ -85,13 +85,14 @@ function applySnapshot(m) {
     const surging = flags.surging && !dead;
     a.gliding = flags.gliding && !dead;
     a.burning = flags.burning && !dead;
+    a.dashing = flags.dashing && !dead;
     if (surging && !a.surging && id !== me.id) surgeBurst(a);
     a.surging = surging;
     if (shield !== a.shield) {
       a.shield = shield;
       a.av.setShield(shield);
     }
-    const stasis = flags.stasis && info ? CLASSES[info.cls].mods.stasis : 0;
+    const stasis = flags.stasis && info ? classStats(info.cls).stasis : 0;
     if (stasis !== a.stasis) {
       a.stasis = stasis;
       a.av.setStasis(stasis);
@@ -238,12 +239,12 @@ const handlers = {
     if (volley) state.rtt += (performance.now() - volley.at - state.rtt) * 0.2;
     for (const v of volleys.splice(0, at + 1)) for (const id of v.ids) shots.delete(id);
     const now = serverNow();
-    const skipped = m.skip && (m.skip[0] === 'p' ? avatars.get(m.skip[1]) : m.skip[0] === 'c' ? critters.get(m.skip[1]) : nodeViews[m.skip[1]]);
+    const skipped = (m.skip ?? []).map(([kind, id]) => (kind === 'p' ? avatars.get(id) : kind === 'c' ? critters.get(id) : nodeViews[id])).filter(Boolean);
     m.s.forEach((r, k) => {
       const shift = volley ? volley.t0 - r[11] : bounced ? shifts.get(m.from) || 0 : 0, g = ghosts[k];
       r[11] += shift;
       const s = addShot(r, Boolean(volley));
-      if (skipped) s.skip.add(skipped);
+      for (const target of skipped) s.skip.add(target);
       s.shift = shift;
       if (shift) shifts.set(s.id, shift);
       if (shifts.size > 512) shifts.delete(shifts.keys().next().value);

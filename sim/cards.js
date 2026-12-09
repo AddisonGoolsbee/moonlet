@@ -49,7 +49,7 @@ class Seat {
   flags() { return decodeFlags(PLAYER_FLAG, this.snap.p.find((row) => row[PLAYER_ROW.id] === this.id)[PLAYER_ROW.flags]); }
 }
 
-const SHOT_FIELDS = ['id', 'owner', 'x', 'y', 'z', 'dx', 'dy', 'dz', 'sp', 'rg', 'r', 't0', 'kind', 'flags', 'lift', 'h0', 'damage'];
+const SHOT_FIELDS = ['id', 'owner', 'x', 'y', 'z', 'dx', 'dy', 'dz', 'sp', 'rg', 'r', 't0', 'kind', 'flags', 'lift', 'h0', 'damage', 'splash'];
 const shotRow = (row) => Object.fromEntries(SHOT_FIELDS.map((key, i) => [key, row[i]]));
 
 const awayFromPlaces = (p) => gap(p, lm.crown) > 45 && gap(p, lm.volcano) > 40 && gap(p, lm.springs) > 20 && lm.holes.every((h) => gap(p, h) > 12) && lm.geysers.every((g) => gap(p, g) > 8);
@@ -280,6 +280,7 @@ const TESTS = {
     const [was] = volley([]), [one] = volley(['big']), [two] = volley(copies('big', 2));
     ratio('shot radius, 1 copy', one.r, was.r, 1.3);
     ratio('shot radius, 2 copies', two.r, was.r, stacked('big', 2));
+    ratio('shot damage, 1 copy', one.damage, was.damage, 1 + 0.3 * ABILITY.big.damage);
   },
   twin() {
     const was = volley([]), one = volley(['twin']);
@@ -445,6 +446,24 @@ const TESTS = {
     const made = one.kids.flatMap((m) => m.s.map(shotRow));
     check('one shot bursts into 3 on its first hit', one.kids.length === 1 && made.length === 3 && was.kids.length === 0 && one.kids[0].from === one.shot.id, `${made.length} new shots from ${one.kids.length} burst, each ${r2(made[0]?.damage)} damage (${pct(made[0]?.damage / D)} of the shot), ${was.kids.length} without the card`);
     check('the 3 pieces hit what is behind', one.loss.slice(1).every((n) => near(n, 0.3 * D)) && near(one.loss[0], D) && was.loss.slice(1).every((n) => n === 0), `first target ${one.loss[0]}, the three behind it ${one.loss.slice(1).join(', ')}; without the card ${was.loss.join(', ')}`);
+      const lobber = deriveStats('lobber', []), ring = [0, 2, 4].map((k) => still(at(8 + 5 * Math.cos((k * Math.PI) / 3), 5 * Math.sin((k * Math.PI) / 3))));
+    const lobbed = (cards) => {
+      const ids = scene(cards, [loose(at(8)), ...ring], { cls: 'lobber' });
+      const mark = A.log.length;
+      fire(A, { e: Math.acos(8 / lobber.range) });
+      wait(2.5);
+      return { loss: lossOf(ids).slice(1), kids: A.since(mark, 'sh').filter((m) => m.from !== undefined).flatMap((m) => m.s.map(shotRow)) };
+    };
+    const shell = lobbed(['splitter']), shellPlain = lobbed([]);
+    check('a Lobber shell throws 3 pieces where it lands', shell.kids.length === 3 && shell.loss.every((n) => near(n, 0.3 * lobber.damage)) && shellPlain.kids.length === 0 && shellPlain.loss.every((n) => n === 0), `${shell.kids.length} new shots, the three critters 5 away around the landing lost ${shell.loss.join(', ')} (30% of ${r2(lobber.damage)}); without the card ${shellPlain.loss.join(', ')}`);
+    const embers = (cards) => {
+      scene(cards, [still(at(8)), ...fan], { cls: 'keeper' });
+      const mark = A.log.length;
+      wait(5);
+      return A.since(mark, 'sh').filter((m) => m.from !== undefined).map((m) => m.s.map(shotRow));
+    };
+    const fiery = embers(['splitter']), fieryPlain = embers([]);
+    check('a firefly fireball bursts into 3 small fireballs', fiery.length > 0 && fiery.every((kids) => kids.length === 3 && kids.every((kid) => kid.kind === SHOT_KIND.ember && near(kid.damage, 0.3 * ABILITY.drone.damage))) && fieryPlain.length === 0, `${fiery.length} fireballs burst, each into ${fiery[0]?.length} of ${r2(fiery[0]?.[0].damage)} damage (30% of ${ABILITY.drone.damage}); without the card ${fieryPlain.length}`);
   },
   blast() {
     const pop = (cards) => {
@@ -495,7 +514,7 @@ const TESTS = {
   },
   glass() {
     const [was] = volley([]), [one] = volley(['glass']);
-    ratio('shot damage dealt', one.damage, was.damage, 1.3);
+    ratio('shot damage dealt', one.damage, was.damage, 1 + ABILITY.glass.damage);
     const taken = (cards) => {
       clear();
       dress(A, []);
@@ -504,7 +523,7 @@ const TESTS = {
       wait(0.6);
       return 200 - hpOf(B);
     };
-    ratio('damage taken from one shot', taken(['glass']), taken([]), 1.3);
+    ratio('damage taken from one shot', taken(['glass']), taken([]), 1 + ABILITY.glass.taken);
   },
   chain() {
     const range = ABILITY.chain.range, far = Math.min(4.4, range - 1);
@@ -565,17 +584,17 @@ const TESTS = {
       wait(0.3);
     };
     clear();
-    dress(A, []);
+    dress(A, copies('quick', 5));
     dress(B, ['stand', ...copies('wind', 4)], { where: at(8), hp: 10 });
-    const mark = A.log.length;
+    const mark = A.log.length, guard = ABILITY.lastStand.protect * 1000;
     fire(A);
     wait(0.35);
     const saved = { hp: B.pl.hp, dead: B.pl.dead, safe: Math.max(0, B.pl.protectedUntil - now()) }, stands = A.since(mark, 'stand').filter((m) => m.id === B.id).length;
     check('a killing blow leaves 1 health', saved.hp === 1 && !saved.dead && stands === 1 && B.me.stand === 0, `health ${saved.hp} after a ${r2(D)} hit at 10 health, ${stands} Last Stand announced, protected for another ${r2(saved.safe / 1000)} s, charge shown as ${B.me.stand === 0 ? 'spent' : 'ready'}`);
+    wait(0.05);
+    const again = fire(A).length;
     wait(0.3);
-    fire(A);
-    wait(0.3);
-    check('protected for 1 s', B.pl.hp === 1 && !B.pl.dead && saved.safe > 700 && saved.safe <= 1000, `a second hit 0.6 s after the first dealt ${1 - B.pl.hp}`);
+    check(`protected for ${ABILITY.lastStand.protect} s`, again === 1 && B.pl.hp === 1 && !B.pl.dead && saved.safe > guard - 300 && saved.safe <= guard, `a second hit 0.4 s after the first dealt ${1 - B.pl.hp}`);
     for (let i = 0; i < 240 && B.me.stand !== 1; i++) wait(0.05);
     check('healing recharges it', B.me.stand === 1 && B.pl.hp > 1, `charge shown as ${B.me.stand === 1 ? 'ready' : 'spent'} once health regrew to ${r1(B.pl.hp)}`);
     Object.assign(B.pl, { hp: 10, lastHurt: now(), hpDirty: true });
@@ -635,6 +654,15 @@ const TESTS = {
     const above = pace(A);
     scene([], [], { where: at(9), hp: 59 });
     const plain = pace(A);
+    const taken = (cards) => {
+      clear();
+      dress(A, []);
+      dress(B, cards, { where: at(8), hp: 59 });
+      fire(A);
+      wait(0.6);
+      return 59 - hpOf(B);
+    };
+    ratio('damage taken from one shot under 30% health', taken(['adrenaline']), taken([]), 1 - ABILITY.adrenaline.guard);
     check('fastest run the server allows under 30% health', near(low / calm, 1.2, 0.03) && near(above / calm, 1, 0.03) && near(plain / calm, 1, 0.03), `${r2(low)} units per s at 59 of 200 health, ${r2(calm)} at full, x${r2(low / calm)} (text says 20% faster); ${r2(above)} at 61 health; ${r2(plain)} at 59 health without the card`);
   },
 };
