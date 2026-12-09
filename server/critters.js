@@ -45,6 +45,7 @@ export const critterQueue = [];
 export const slams = new Set();
 const CRITTER_SHARE = SETTINGS ? SETTINGS.critters * SETTINGS.size ** 2 : 1;
 const critterCount = (def) => Math.round(def.count * CRITTER_SHARE);
+export const WORLD_CRITTERS = Object.values(CRITTERS).reduce((n, def) => n + critterCount(def), 0);
 let nextCritterId = 1;
 
 const CRITTER_HOME = { blob: spawnPoints, hopper: spawnPoints, spitter: spawnPoints, golem: highPoints, popper: spawnPoints, charger: spawnPoints };
@@ -219,7 +220,7 @@ export function spawnCritter(type, p, extra) {
   const def = CRITTERS[type];
   const critter = {
     id: nextCritterId++, type, ti: CRITTER_KEYS.indexOf(type), def, p, f: randomTangent(p), hp: def.hp,
-    owner: 0, minion: false, temp: false, frenzy: false, prey: 0, post: null, anchor: null, leash: WARDEN_LEASH, sense: def.sense, life: Infinity,
+    owner: 0, minion: false, temp: false, frenzy: false, prey: 0, post: null, anchor: null, leash: WARDEN_LEASH, sense: def.sense, life: Infinity, rage: 0, harm: 1,
     walker: newWalker(), trail: null, moving: false, phaseLeft: 0, fuseAt: 0, rush: null, rushAt: 0, smash: null, slamAt: 0, leapAt: 0, jink: 0, touchIn: 0, burn: null, slows: noSlows(), hunt: false,
     vel: [0, 0, 0], was: p,
     shootIn: def.shoot ? Math.random() * def.shoot.every : 0, burstLeft: 0, burstIn: 0,
@@ -326,7 +327,7 @@ function critterShot(critter, prey, now) {
   const shot = launch(critter.p, aim, critter.def.radius + 0.3, {
     owner: owner ? owner.id : -1, source: owner ? null : { id: -1, name: `a ${critter.type}` },
     sp: spec.speed, rg: spec.range, r: spec.radius, t0: now, kind: owner ? SHOT_KIND.normal : critter.type === 'warden' ? SHOT_KIND.ray : SHOT_KIND.critter, flags: 0,
-    damage: critter.type === 'turret' ? owner.stats.damage * spec.damage : spec.damage, pierce: 0, splash: 0,
+    damage: critter.type === 'turret' ? owner.stats.damage * spec.damage : spec.damage * critter.harm, pierce: 0, splash: 0,
   });
   broadcast({ t: 'sh', s: [shotView(shot)] });
 }
@@ -355,6 +356,7 @@ function critterTick(critter, now, dt) {
   if (critter.life <= 0 || (critter.owner > 0 && !players.has(critter.owner))) return removeCritter(critter, 0);
   if (critter.burn) smoulder(critter, dt, (owner, n) => hurtCritter(critter, n, owner));
   if (critter.hp <= 0) return;
+  if (critter.rage > 0 && (critter.rage -= dt) <= 0) Object.assign(critter, { frenzy: false, prey: 0, harm: 1 });
   if (timedIs('blackhole') && drawIn(critter, now, dt)) return;
   const { def } = critter;
   if (def.sense === 0) return;
@@ -366,7 +368,7 @@ function critterTick(critter, now, dt) {
   if (def.speed === 0) return;
   const habits = CRITTER_HABITS[critter.type];
   const line = prey && tangent(critter.p, prey.p);
-  let dir = critter.f, speed = def.speed * (mad ? ENRAGE.speed : 1) * slowed(critter, now);
+  let dir = critter.f, speed = def.speed * (mad ? ENRAGE.speed : 1) * (critter.rage > 0 ? EVENTS.swarm.haste : 1) * slowed(critter, now);
   if (def.fuse && fuse(critter, prey, now)) return;
   if (def.charge && rush(critter, prey, now, dt)) return;
   if (def.slam && smash(critter, prey, now)) return;
@@ -378,7 +380,7 @@ function critterTick(critter, now, dt) {
     const gap = dist(critter.p, prey.p) - def.radius - radiusOf(prey);
     if (def.touch > 0 && gap < 0) {
       critter.f = line;
-      return bite(critter, prey, def.touch * (mad ? ENRAGE.touch : 1), now);
+      return bite(critter, prey, def.touch * (mad ? ENRAGE.touch : 1) * critter.harm, now);
     }
     if (def.charge && gap < CHARGER_GAP) {
       critter.f = line;
@@ -450,7 +452,7 @@ function explode(critter, now) {
   if (owner) return blast(critter.p, cfg.radius, cfg.damage, owner, now, 0, null, JUMP_DODGE);
   const source = { id: -1, name: 'a popper' };
   for (const pl of players.values()) {
-    if (!pl.dead && pl.y < JUMP_DODGE && dist(pl.p, critter.p) <= cfg.radius + pl.radius) hurtPlayer(pl, cfg.damage, source, now);
+    if (!pl.dead && pl.y < JUMP_DODGE && dist(pl.p, critter.p) <= cfg.radius + pl.radius) hurtPlayer(pl, cfg.damage * critter.harm, source, now);
   }
 }
 
@@ -479,7 +481,7 @@ function rush(critter, prey, now, dt) {
   for (const pl of players.values()) {
     if (pl === owner || pl.dead || run.hit.has(pl) || pl.y >= JUMP_DODGE || dist(pl.p, critter.p) > critter.def.radius + pl.radius) continue;
     run.hit.add(pl);
-    hurtPlayer(pl, cfg.damage, source, now);
+    hurtPlayer(pl, cfg.damage * critter.harm, source, now);
     shove(pl, advance(pl.p, run.dir, 1 / R), cfg.knock);
   }
   if (!owner) return true;
@@ -541,7 +543,7 @@ function quake(critter, now) {
   const source = { id: -1, name: `a ${critter.type}` };
   for (const pl of players.values()) {
     if (pl.dead || pl.y >= JUMP_DODGE || dist(pl.p, critter.p) > cfg.radius + pl.radius) continue;
-    if (!hurtPlayer(pl, cfg.damage, source, now)) continue;
+    if (!hurtPlayer(pl, cfg.damage * critter.harm, source, now)) continue;
     const away = tangent(critter.p, pl.p);
     if (away) shove(pl, advance(pl.p, away, 1 / R), cfg.knock);
   }

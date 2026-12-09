@@ -18,16 +18,17 @@ function board(bot) {
   Object.assign(bot, { piloting: 'ship', air: null, y: 0, fireAt: 0, actAt: 0 });
 }
 
+const queue = (name) => () => Object.assign(events, { order: [name], index: 0, wait: 0 });
+
 const SCENARIOS = {
   none: { start() {}, running: (t) => t < BASELINE_S },
+  swarm: { start: queue('swarm'), running: (t) => t < BASELINE_S },
   ufo: { start: (bot) => board(bot), running: () => state.ship !== null },
   ascend: { start: (bot) => becomeMoon(bot, clock.ms), running: () => state.boss !== null },
 };
 for (const name of EVENTS.cycle) {
   SCENARIOS[name] ??= {
-    start() {
-      Object.assign(events, { order: [name], index: 0, wait: 0 });
-    },
+    start: queue(name),
     running: (t) => t < TICK_MS / 1000 * 2 || events.active === name || (name === 'ship' && state.ship !== null) || (name === 'moon' && state.boss !== null),
   };
 }

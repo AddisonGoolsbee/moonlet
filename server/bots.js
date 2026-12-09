@@ -446,7 +446,7 @@ export function botSense(bot, now) {
   flag(eclipsed());
   skip(1);
   flag(timedIs('fog'));
-  flag(events.active === 'meteor' || timedIs('quake') || timedIs('swarm'));
+  flag(events.active === 'meteor' || timedIs('quake') || clock.now() < events.swarmUntil);
   flag(state.boss);
   if (k !== N_IN) throw new Error(`bot senses fill ${k} inputs, the brain expects ${N_IN}`);
 

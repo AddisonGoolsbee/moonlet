@@ -177,7 +177,7 @@ export function updateHud(now) {
   hud.setBurning(Boolean(avatars.get(me.id)?.burning));
   hud.setHealth(me.hp, me.maxHp);
   const names = {
-    swarm: () => 'Swarm', gravity: () => 'Low gravity', eclipse: () => 'Eclipse', bounty: (n) => `Bounty on ${n}`, ship: (n) => `${n} is flying the UFO`,
+    gravity: () => 'Low gravity', eclipse: () => 'Eclipse', bounty: (n) => `Bounty on ${n}`, ship: (n) => `${n} is flying the UFO`,
     hill: () => 'King of the hill', flood: () => 'Flood', rush: () => 'Gold rush', quake: () => 'Earthquake', ascend: (n) => `${n} is the Moon`,
     shuffle: () => 'Shuffle', fog: () => 'Fog', potato: (n) => `Hot potato: ${n}`, blackhole: () => 'Black hole', giant: (n) => `Giant: ${n}`,
   };
@@ -185,7 +185,7 @@ export function updateHud(now) {
   for (const [k, e] of timed) {
     const left = (e.until - serverNow()) / 1000;
     if (left <= 0) timed.delete(k);
-    else list.push({ label: names[k](e.name), seconds: Math.ceil(left) });
+    else if (Object.hasOwn(names, k)) list.push({ label: names[k](e.name), seconds: Math.ceil(left) });
   }
   hud.setEvents(list.slice(0, 3));
   hud.setCharge(me.charge > 0 ? me.charge : me.heat > 0 && !me.dead ? me.heat : null);

@@ -641,7 +641,7 @@ const handlers = {
     const until = serverNow() + (m.dur || 0) * 1000;
     if (m.k === 'swarm') {
       setTimed('swarm', '', until);
-      banner('Swarm', 'Critters are hunting everyone', 'swarm');
+      banner('Swarm', 'Run or fight', 'swarm');
       play('swarmStart');
     } else if (m.k === 'gravity') {
       setTimed('gravity', '', until);

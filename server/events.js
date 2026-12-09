@@ -1,4 +1,4 @@
-import { EVENTS, R, xpNeed, PLACES, PLACE_SCALE, EVOLVE_LEVELS, LEVEL_CAP, REIGN, SHOT_KIND, ASCEND, JUMP_DODGE } from '../shared/world.js';
+import { EVENTS, R, xpNeed, PLACES, PLACE_SCALE, EVOLVE_LEVELS, LEVEL_CAP, REIGN, SHOT_KIND, ASCEND, JUMP_DODGE, BASE_STATS } from '../shared/world.js';
 import { SETTINGS, CLI } from './config.js';
 import { state, players, falling, critters, reign, shots, clock } from './state.js';
 import { tangent, advance, dist, pickOne, spawnPoints, randomLand, scatter, unit, r4, nodes, between, r2, lm, PLAIN_NODES, randomTangent, rotate, carry, flip, gapTo } from './planet.js';
@@ -9,7 +9,7 @@ import {
 import { broadcast, rockView, shotView, send, broadcastRoster } from './net.js';
 import { scoreOf, gainXp, setProgress, refreshStats } from './progression.js';
 import { blast, launch, FIRE_SLACK_MS, addShot, endShot, reachOf } from './shots.js';
-import { spawnCritter, removeCritter, onLand, hurtCritter, newWalker, walk } from './critters.js';
+import { spawnCritter, removeCritter, onLand, hurtCritter, newWalker, walk, WORLD_CRITTERS } from './critters.js';
 
 const WARDEN_GAP = 3.5;
 const METEOR_NEAR = 9;
@@ -22,7 +22,7 @@ const BOSS_BLOBS = 3;
 const BOSS_BLOB_GAP = 1.5;
 const BOSS_BLOB_LIFE = 30;
 const BOSS_XP_FLOOR = 50;
-const TIMED = new Set(['swarm', 'gravity', 'eclipse', 'bounty', 'hill', 'flood', 'rush', 'quake', 'shuffle', 'fog', 'potato', 'blackhole', 'giant']);
+const TIMED = new Set(['gravity', 'eclipse', 'bounty', 'hill', 'flood', 'rush', 'quake', 'shuffle', 'fog', 'potato', 'blackhole', 'giant']);
 const FIREBALL = { id: 0, name: 'a fireball' };
 const FIREBALL_BURN_S = 3;
 const FISSURE = { id: 0, name: 'a fissure' };
@@ -35,7 +35,7 @@ const WRECK = { id: 0, name: 'the ship' };
 export const EVENT_CYCLE = SETTINGS ? SETTINGS.eventList : EVENTS.cycle;
 const EVENT_GAP = EVENTS.gap / (SETTINGS ? SETTINGS.events : 1);
 export const EVENT_FIRST = EVENTS.firstDelay / (SETTINGS ? SETTINGS.events : 1);
-export const events = { wait: EVENT_FIRST, order: [...EVENT_CYCLE], index: 0, active: null };
+export const events = { wait: EVENT_FIRST, order: [...EVENT_CYCLE], index: 0, active: null, swarmUntil: 0 };
 let nextMeteorId = 1;
 
 export const holeStrength = () => Math.max(0, Math.min(1, (EVENTS.blackhole.duration - state.timed.left) / EVENTS.blackhole.grow, state.timed.left / EVENTS.blackhole.grow));
@@ -237,13 +237,9 @@ function startRush() {
   }
 }
 
-function endSwarm() {
-  for (const critter of critters.values()) if (critter.prey && !critter.hunt) removeCritter(critter, 0);
-}
-
 const TIMED_TICK = { hill: tickHill, flood: tickFlood, quake: tickQuake, shuffle: tickShuffle };
 export const timedIs = (k) => state.timed !== null && state.timed.k === k;
-const TIMED_END = { swarm: endSwarm, flood: () => { state.sea = 0; }, potato: endPotato, giant: endGiant };
+const TIMED_END = { flood: () => { state.sea = 0; }, potato: endPotato, giant: endGiant };
 
 function runTimed(now, dt) {
   state.timed.left -= dt;
@@ -255,24 +251,32 @@ function runTimed(now, dt) {
   return false;
 }
 
-function swarmPack(level) {
-  const { pack: [low, high], mix, golem } = EVENTS.swarm;
-  const big = level >= EVOLVE_LEVELS[0] && Math.random() < golem ? 1 : 0, small = Math.round(low + ((high - low) * (level - 1)) / (LEVEL_CAP - 1)) - big;
-  const shares = mix.map(([type, share]) => [type, share * 2 * Math.random()]);
-  const total = shares.reduce((sum, [, share]) => sum + share, 0);
-  return [...shares.flatMap(([type, share]) => Array(Math.round((small * share) / total)).fill(type)), ...Array(big).fill('golem')];
+function swarmPack(pl) {
+  const { power, mix } = EVENTS.swarm;
+  const kinds = Object.entries(mix).filter(([type]) => type !== 'golem' || pl.level >= EVOLVE_LEVELS[0]);
+  const weight = kinds.reduce((sum, [, [share]]) => sum + share, 0), pack = [];
+  for (let left = power * (pl.level / LEVEL_CAP) * Math.sqrt(pl.maxHp / BASE_STATS.maxHp); left > 0;) {
+    let roll = Math.random() * weight, i = 0;
+    while (roll >= kinds[i][1][0] && i < kinds.length - 1) roll -= kinds[i++][1][0];
+    pack.push(kinds[i][0]);
+    left -= kinds[i][1][1];
+  }
+  return pack;
 }
 
 function startSwarm() {
-  for (const pl of players.values()) {
-    if (pl.dead) continue;
-    const clump = spawnPointNear(pl.p, EVENTS.swarm.near);
-    for (const type of swarmPack(pl.level)) {
-      const p = scatter(clump, SWARM_SPREAD);
-      spawnCritter(type, onLand(p) ? p : clump.slice(), { temp: true, frenzy: true, prey: pl.id });
+  const { near, rage, fury: harm, life } = EVENTS.swarm;
+  const hunted = [...players.values()].filter((pl) => !pl.dead && !pl.piloting), packs = hunted.map(swarmPack);
+  const share = Math.min(1, WORLD_CRITTERS / packs.reduce((n, pack) => n + pack.length, 0));
+  hunted.forEach((pl, i) => {
+    const clump = spawnPointNear(pl.p, near[1]);
+    for (const type of packs[i].slice(0, Math.max(1, Math.round(packs[i].length * share)))) {
+      const p = advance(pl.p, randomTangent(pl.p), between(near) / R);
+      spawnCritter(type, onLand(p) ? p : clump.slice(), { temp: true, frenzy: true, prey: pl.id, rage, harm, life });
     }
-  }
-  startTimed('swarm');
+  });
+  events.swarmUntil = clock.now() + rage * 1000;
+  broadcast({ t: 'ev', k: 'swarm', dur: rage });
 }
 
 export function endReign() {
@@ -714,7 +718,7 @@ function tickShuffle(now, dt) {
   });
   for (const pl of order) broadcast({ t: 'swap', id: pl.id, p: pl.p.map(r4) });
 }
-const EVENT_RUN = { meteor: runMeteor, gold: runGold };
+const EVENT_RUN = { meteor: runMeteor, gold: runGold, swarm: () => false };
 const SIDE_EVENTS = { ship: () => state.ship !== null, moon: () => state.boss !== null };
 
 export function shuffled(list) {

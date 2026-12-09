@@ -185,7 +185,7 @@ export const EVENTS = {
   blackhole: { duration: 30, grow: 2.5, near: 14, pull: 0.5, core: 3, dps: 90, shake: 25 },
   giant: { duration: 40, scale: 2.5, damage: 3, hp: 1.75, xp: 700, survive: 900, camera: 1.6 },
   meteor: { duration: 22, every: 0.2, warn: 1.3, radius: 5.5, damage: 130, burn: 10, burnDps: 45, finaleWarn: 6, finaleRadius: 13, finaleDamage: 700, gentle: { below: 5, share: 0.3 } },
-  swarm: { pack: [4, 10], duration: 45, near: 28, mix: [['blob', 0.36], ['popper', 0.24], ['spitter', 0.21], ['charger', 0.19]], golem: 0.3 },
+  swarm: { power: 34, near: [4, 8], rage: 15, haste: 1.5, fury: 1.6, life: 90, mix: { popper: [0.3, 1], spitter: [0.3, 1.5], charger: [0.3, 2.5], golem: [0.08, 6] } },
   gold: { life: 45 },
   gravity: { duration: 30, scale: 0.35 },
   moon: { duration: 110, descend: 6, radius: 5, baseHp: 4000, hpPerHuman: 800, ringEvery: 3, ringShots: 16, shotSpeed: 15, shotRange: 70, shotDamage: 45, shotRadius: 0.75, spawnEvery: 9, speed: 1.6, xp: 1500 },
