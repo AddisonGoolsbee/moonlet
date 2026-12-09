@@ -788,7 +788,7 @@ export function simulate(now, dt) {
     if (pl.bot && (CLI || conns.size)) botTick(pl, now, dt);
     if (pl.dashing && now >= pl.dashUntil) {
       pl.dashing = false;
-      stomp(pl, now);
+      if (!pl.air) stomp(pl, now);
     }
     if (pl.drones.length) droneTick(pl, now, dt);
   }
