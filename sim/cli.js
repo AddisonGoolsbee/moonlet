@@ -464,7 +464,6 @@ function gymEval({ brains, kind, games, minutes, sides = [0, 1], sharps = [1, 1]
 
 export function runWorker() {
   const kind = option('kind');
-  if (option('golems')) CRITTERS.golem.count = Number(option('golems'));
   process.on('message', (msg) => {
     if (msg.t === 'rollout') process.send(gymRollout(msg, kind));
     else if (msg.t === 'grad') process.send(gymGrad(msg));

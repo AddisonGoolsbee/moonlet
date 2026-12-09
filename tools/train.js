@@ -20,7 +20,7 @@ const num = (name, fallback) => Number(arg(name, fallback));
 const fixed = (x, n = 3) => Number(x.toFixed(n));
 const sum = (list, read = (x) => x) => list.reduce((total, x) => total + read(x), 0);
 const STALL_MINUTES = num('stall-minutes', 10);
-const GYM_FLAGS = ['focus', 'golems'].flatMap((name) => (arg(name) ? [`--${name}`, arg(name)] : []));
+const GYM_FLAGS = ['focus'].flatMap((name) => (arg(name) ? [`--${name}`, arg(name)] : []));
 
 function frames(stream, onFrame) {
   let buf = Buffer.alloc(0);
@@ -332,7 +332,7 @@ else if (MODE === 'tiers') await tiers();
 else if (MODE === 'run') await train();
 else if (MODE === 'eval') await evaluate();
 else {
-  console.log('usage: node tools/train.js run --base brain.json [--from brain.json] [--dir tools/brains] [--pools local:48,host:48] [--iters n] [--samples 3000] [--focus class,class] [--golems n]');
+  console.log('usage: node tools/train.js run --base brain.json [--from brain.json] [--dir tools/brains] [--pools local:48,host:48] [--iters n] [--samples 3000] [--focus class,class]');
   console.log('       node tools/train.js eval --a brain.json --b other.json [--pools ...] [--games 12] [--minutes 8] [--sharp 1] [--aim 3] [--dodge 0.3] [--react 0.2] [--sharp-b 1] [--aim-b 3] [--dodge-b 0.3] [--react-b 0.2] [--focus class,class]');
   console.log('       node tools/train.js tiers --tiers name:aim:dodge:react:sharp:brain.json,... --mix name,name,... [--base name --games 12] [--minutes 8]');
   process.exit(1);
