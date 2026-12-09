@@ -940,6 +940,7 @@ function start([classes, global]) {
 
 // The building blocks of FX, and ways to hear a draft effect or a recording through the same mix (tools/sound-player).
 export const synth = { hz, choose, tone, noise, seq, brass, sparkles, bubbles, rubble, pluck, thump, SHOT_NOTES, SPARKLE_NOTES };
+export const effects = FX;
 
 export const preview = {
   fx(fx, { tuned = false, ...opts } = {}) {
