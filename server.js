@@ -822,7 +822,7 @@ function tick() {
 }
 
 export function startWorld() {
-  rebalanceBots();
+  rebalanceBots(true);
   const firstBot = players.values().next().value;
   if (firstBot) botSense(firstBot, clock.now());
   populateCritters();

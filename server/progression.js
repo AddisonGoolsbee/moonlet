@@ -1,5 +1,5 @@
 import {
-  xpTotal, PLAYER_RADIUS, PLAYER_HEIGHT, EVOLVE_LEVELS, CLASSES, evolutionsOf, maxHpAt, ASCEND, EVENTS, deriveStats, ABILITY, RARITY_WEIGHTS, xpNeed, REIGN, LEVEL_CAP, CARDS,
+  xpTotal, PLAYER_RADIUS, PLAYER_HEIGHT, EVOLVE_LEVELS, CLASSES, evolutionsOf, maxHpAt, ASCEND, EVENTS, deriveStats, ABILITY, RARITY_WEIGHTS, xpNeed, REIGN, LEVEL_CAP, CARDS, CARD_BY_ID, CLASS_KEYS,
 } from '../shared/world.js';
 import { SETTINGS } from './config.js';
 import { state, bump, tally, reign, clock } from './state.js';
@@ -134,6 +134,18 @@ export function takeCard(pl, i) {
   pl.offer = null;
   refreshStats(pl);
   openOffer(pl);
+}
+
+export const classesAt = (level) => CLASS_KEYS.filter((id) => CLASSES[id].tier === EVOLVE_LEVELS.filter((gate) => level >= gate).length);
+
+// `deck` names cards the player holds for certain; the rest of its picks stay random.
+export function outfit(pl, cls, level, cards = true, deck = []) {
+  for (const id of deck) if (!Object.hasOwn(CARD_BY_ID, id) || CLASSES[cls].bans?.includes(id)) throw new Error(`${cls} cannot hold ${id}`);
+  Object.assign(pl, { cls, level, cards: [...deck], pending: Array(cards ? level - 1 - deck.length : 0).fill(false) });
+  refreshStats(pl);
+  for (openOffer(pl); pl.offer;) takeCard(pl, Math.floor(Math.random() * pl.offer.length));
+  setProgress(pl);
+  pl.hp = pl.maxHp;
 }
 
 export function onPick(pl, i) {

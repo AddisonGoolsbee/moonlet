@@ -1,6 +1,6 @@
 import path from 'node:path';
 import {
-  PLACES, PLACE_SCALE, POPULATION, CLASS_KEYS, JUMP_COOLDOWN, SWIM, JUMP_GRAVITY, EVENTS, R, shotPosition, shotRange, LEVEL_CAP, CLASSES, REIGN, STOMP_HOP, ASCEND, ABILITY, MAX_ELEVATION, diveScale, JUMP_DODGE,
+  PLACES, PLACE_SCALE, POPULATION, CLASS_KEYS, JUMP_COOLDOWN, SWIM, JUMP_GRAVITY, EVENTS, R, shotPosition, shotRange, LEVEL_CAP, CLASSES, REIGN, STOMP_HOP, ASCEND, ABILITY, MAX_ELEVATION, diveScale, JUMP_DODGE, xpNeed,
 } from '../shared/world.js';
 import { altitudeOf } from '../shared/shots.js';
 import { BOT_DIFFICULTY, ROOM_SETTINGS } from '../shared/rooms.js';
@@ -16,10 +16,10 @@ import {
   sizeFor, act, zipStep, fly, fall, canAscend,
 } from '../server.js';
 import { uniqueName } from './net.js';
-import { scoreOf, evolve, takeCard } from './progression.js';
+import { scoreOf, evolve, takeCard, outfit, classesAt } from './progression.js';
 import { reachOf, slowed, shipPace, SHOT_LEAD, fire } from './shots.js';
 import { newWalker, walk, pushOutOfNodes, slams } from './critters.js';
-import { timedIs, events, holePull, ascend } from './events.js';
+import { timedIs, events, holePull, ascend, shuffled } from './events.js';
 
 const BRAIN_DIR = option('brains') || process.env.BOT_BRAINS || path.join(import.meta.dirname, '..', 'brains');
 const MAX_BOTS = 9;
@@ -53,6 +53,8 @@ const BOT_SLAM_GAP = 1.5;
 const BOT_SIGHT = 45;
 const BOT_MENACE_SIGHT = 16;
 const BOT_HURT_MS = 2000;
+const HEAD_START_MAX = 20;
+const HEAD_START_SKEW = 1.7;
 const BOT_FAIR_LEVEL = 3;
 const BOT_FAIR_GAP = 2;
 const BOT_GRUDGE_MS = 10000;
@@ -72,8 +74,16 @@ export function addBot(now, brain = HOUSE_BRAIN, skill = BOT_SKILL) {
   return bot;
 }
 
+// Spread over the seats so a new world opens mid game, mostly low.
+const headStarts = (n) => shuffled(Array.from({ length: n }, (_, i) => 1 + Math.floor(HEAD_START_MAX * ((i + Math.random()) / n) ** HEAD_START_SKEW)));
+
+function headStart(bot, level) {
+  outfit(bot, pickOne(classesAt(level)), level);
+  bot.xp = Math.floor(Math.random() * xpNeed(level));
+}
+
 // Bots hold the first seats of BOT_MIX, so any lobby size keeps the tier shares. Within a tier the lowest scorer leaves first.
-export function rebalanceBots() {
+export function rebalanceBots(opening = false) {
   const bots = [...players.values()].filter((pl) => pl.bot).sort((a, b) => scoreOf(b) - scoreOf(a));
   const seats = BOT_MIX.slice(0, SETTINGS ? SETTINGS.bots : Math.min(devBots, Math.max(0, POPULATION - (players.size - bots.length))));
   for (const bot of bots) {
@@ -81,7 +91,12 @@ export function rebalanceBots() {
     if (at < 0) removePlayer(bot);
     else seats.splice(at, 1);
   }
-  for (const tier of seats) addBot(clock.now(), TIER_BRAINS[tier], BOT_TIERS[tier]).bot.tier = tier;
+  const levels = opening && !SETTINGS ? headStarts(seats.length) : null;
+  seats.forEach((tier, i) => {
+    const bot = addBot(clock.now(), TIER_BRAINS[tier], BOT_TIERS[tier]);
+    bot.bot.tier = tier;
+    if (levels) headStart(bot, levels[i]);
+  });
 }
 
 const houseNets = new Map();

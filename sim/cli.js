@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { TICK_MS, CRITTERS, ABILITY, CLASSES, CARD_BY_ID, LEVEL_CAP, EVOLVE_LEVELS, CLASS_KEYS, SWIM, PLACES, PLACE_SCALE, mulberry32, POPULATION } from '../shared/world.js';
+import { TICK_MS, CRITTERS, ABILITY, CLASSES, LEVEL_CAP, CLASS_KEYS, SWIM, PLACES, PLACE_SCALE, mulberry32, POPULATION } from '../shared/world.js';
 import { forward, N_IN, N_LOGITS, N_HEADS, makeNet, setWeights, HEAD_OFFSET, accumulate } from '../brain.js';
 import { option, ARGV, SEED, CLI } from '../server/config.js';
 import { clock, bump, tally, arena, players, shots, critters, zones, state, falling, reign } from '../server/state.js';
@@ -8,7 +8,7 @@ import {
   simulate,
   REWARD, fuses, geyserRest,
 } from '../server.js';
-import { refreshStats, openOffer, takeCard, setProgress, scoreOf } from '../server/progression.js';
+import { scoreOf, outfit, classesAt } from '../server/progression.js';
 import { RAISABLE, onLand, spawnCritter, populateCritters, critterQueue, posts, slams } from '../server/critters.js';
 import { shuffled, events, EVENT_FIRST, EVENT_CYCLE } from '../server/events.js';
 import { HOUSE_BRAIN, BOT_SKILL, addBot, BOT_THINK_S, botSense, botClose, sense, book } from '../server/bots.js';
@@ -59,16 +59,6 @@ export function resetArena() {
 export function step() {
   clock.ms += TICK_MS;
   simulate(clock.ms, TICK_MS / 1000);
-}
-
-// `deck` names cards the bot holds for certain; the rest of its picks stay random.
-function outfit(bot, cls, level, cards = true, deck = []) {
-  for (const id of deck) if (!Object.hasOwn(CARD_BY_ID, id) || CLASSES[cls].bans?.includes(id)) throw new Error(`${cls} cannot hold ${id}`);
-  Object.assign(bot, { cls, level, cards: [...deck], pending: Array(cards ? level - 1 - deck.length : 0).fill(false) });
-  refreshStats(bot);
-  for (openOffer(bot); bot.offer;) takeCard(bot, Math.floor(Math.random() * bot.offer.length));
-  setProgress(bot);
-  bot.hp = bot.maxHp;
 }
 
 function duelist({ cls, level, cards = true, deck = [], ideal = false, brain = HOUSE_BRAIN, skill = BOT_SKILL }, spot) {
@@ -163,8 +153,7 @@ function runDuel() {
 
 function runMatrix() {
   const level = count('matrix'), games = count('games');
-  const tier = EVOLVE_LEVELS.filter((gate) => level >= gate).length;
-  const classes = CLASS_KEYS.filter((id) => CLASSES[id].tier === tier);
+  const classes = classesAt(level);
   const half = classes.map(() => []), decided = classes.map(() => []), drawn = classes.map(() => []), odd = [];
   for (let i = 0; i < classes.length; i++) {
     for (let j = i; j < classes.length; j++) {
@@ -331,7 +320,6 @@ const GYM = {
 };
 const gym = { kind: null, endAt: 0, pair: null, gamma: 0.995, brains: null };
 const randomSkill = () => ({ aim: 2 + Math.random() * 7, dodge: 0.1 + Math.random() * 0.8, react: BOT_THINK_S + Math.random() * 0.2 });
-const classesAt = (level) => CLASS_KEYS.filter((id) => CLASSES[id].tier === EVOLVE_LEVELS.filter((gate) => level >= gate).length);
 const FOCUS = (option('focus') ?? '').split(',').filter(Boolean);
 for (const id of FOCUS) if (!Object.hasOwn(CLASSES, id)) throw new Error(`unknown class ${id}`);
 const FOCUS_LEVELS = GYM.duelLevels.filter((level) => classesAt(level).some((id) => FOCUS.includes(id)));
