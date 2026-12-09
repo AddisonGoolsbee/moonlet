@@ -123,6 +123,7 @@ const grudge = (bot, pl, now) => bot.hits.some((hit) => hit.by === pl.id && now 
 // Hurting a much weaker player who has not hurt the bot first earns nothing and is docked instead.
 export const fairGame = (bot, pl, now) => (pl.level >= Math.max(BOT_FAIR_LEVEL, bot.level - BOT_FAIR_GAP) || grudge(bot, pl, now) ? 1 : -REWARD.bully);
 const targetable = (pl, now) => !pl.dead && !untouchable(pl, now);
+const quarry = (bot) => (timedIs('giant') && state.timed.target !== bot.id ? players.get(state.timed.target) : null);
 const botLive = (thing, now) => (thing.def ? thing.hp > 0 : targetable(thing, now));
 const botCanJump = (bot, now) => bot.y === 0 && !bot.air && !bot.bot.diving && now - bot.landAt >= JUMP_COOLDOWN * 1000;
 const botCanDive = (bot, now) => swimming(bot) && !bot.bot.diving && !hotHands(bot) && now - bot.surfacedAt >= SWIM.diveCooldown * 1000;
@@ -244,13 +245,13 @@ function botAxis(bot, now) {
 
 export function botSense(bot, now) {
   const s = bot.bot, { stats } = bot, { slots } = s, x = sense;
-  const near = [], menaces = [], farms = botFarms(bot);
+  const near = [], menaces = [], farms = botFarms(bot), hunt = quarry(bot);
   for (const pl of players.values()) {
     if (pl === bot || !targetable(pl, now)) continue;
     const gap = dist(bot.p, pl.p);
-    if (gap < BOT_SIGHT) near.push([gap, pl]);
+    if (gap < BOT_SIGHT || pl === hunt) near.push([gap, pl]);
   }
-  near.sort((a, b) => a[0] - b[0]);
+  near.sort((a, b) => (b[1] === hunt) - (a[1] === hunt) || a[0] - b[0]);
   for (const critter of critters.values()) {
     if (critter.owner === bot.id) continue;
     const power = critterPower(critter.def);
@@ -347,7 +348,7 @@ export function botSense(bot, now) {
     const [gap, pl] = near[i], to = tangent(bot.p, pl.p), back = tangent(pl.p, bot.p);
     const rel = [pl.vel[0] - bot.vel[0], pl.vel[1] - bot.vel[1], pl.vel[2] - bot.vel[2]];
     flag(true);
-    put(gap / BOT_SIGHT);
+    put(Math.min(1, gap / BOT_SIGHT));
     aim(pl.p);
     put(pl.hp / pl.maxHp);
     put(Math.tanh(Math.log(pl.maxHp / bot.maxHp)));
@@ -450,7 +451,7 @@ export function botSense(bot, now) {
 
   const armed = slots.some(Boolean) && (bot.piloting || (!inSprings(bot) && !swimming(bot)));
   mask.fill(1);
-  for (let i = 1; i < SLOTS; i++) mask[HEAD_OFFSET[HEAD.target] + i] = slots[i] ? 1 : 0;
+  for (let i = 1; i < SLOTS; i++) mask[HEAD_OFFSET[HEAD.target] + i] = slots[i] && !(timedIs('giant') && i >= SLOT.farm) ? 1 : 0;
   mask[HEAD_OFFSET[HEAD.fire] + 1] = armed ? 1 : 0;
   mask[HEAD_OFFSET[HEAD.fire] + 2] = mask[HEAD_OFFSET[HEAD.fire] + 3] = armed && stats.charge > 0 ? 1 : 0;
   mask[HEAD_OFFSET[HEAD.jump] + 1] = botCanJump(bot, now) ? 1 : 0;
@@ -655,6 +656,14 @@ function botBrace(bot, now) {
   }
 }
 
+// During the giant event the body walks toward the giant until it is in range, as the guide arrow leads people.
+function botHunt(bot, now) {
+  const giant = quarry(bot);
+  if (!giant || !targetable(giant, now) || dist(bot.p, giant.p) < shotRange(bot.stats) * 0.9) return;
+  order.heading = tangent(bot.p, giant.p);
+  order.allowed = hazardAt(bot.p) ? anywhere : safeGround;
+}
+
 export function botTick(bot, now, dt) {
   const s = bot.bot;
   if (timedIs('blackhole') && !bot.piloting) bot.p = pushOutOfNodes(holePull(bot.p, botStride(bot, now), dt), BOT_BODY);
@@ -668,6 +677,7 @@ export function botTick(bot, now, dt) {
     botThink(bot, now);
   }
   mindOrder(bot, now);
+  botHunt(bot, now);
   botBrace(bot, now);
   botBody(bot, now, dt);
 }

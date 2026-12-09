@@ -4,7 +4,7 @@ Every bot is a small neural network (a "brain") driving a body. There is no scri
 
 ## How a bot works
 
-Up to five times a second (each tier has its own pace) the body builds 315 numbers describing what the bot can sense: its own stats, class and cooldowns, the three nearest players (with their class and whether they hurt it recently), two dangerous critters, the four most worthwhile things to harvest, the next shot about to hit it, nearby water, springs, hazards and the running event. The brain (`brain.js`, 315 inputs, two hidden layers of 192 and 128, 90,278 weights) answers with one choice on each of six heads:
+Up to five times a second (each tier has its own pace) the body builds 315 numbers describing what the bot can sense: its own stats, class and cooldowns, the three nearest players (with their class and whether they hurt it recently; during the giant event the giant is always first, however far away), two dangerous critters, the four most worthwhile things to harvest, the next shot about to hit it, nearby water, springs, hazards and the running event. The brain (`brain.js`, 315 inputs, two hidden layers of 192 and 128, 90,278 weights) answers with one choice on each of six heads:
 
 | Head | Choices |
 |---|---|
@@ -17,7 +17,7 @@ Up to five times a second (each tier has its own pace) the body builds 315 numbe
 
 Choices that are impossible right now (no such target, ability on cooldown) are masked out. The body carries the choice out every tick until the next decision.
 
-Hand-written pieces that remain, all in the body: walking around obstacles, never stepping into lava or a hazard zone, jump and dive physics, the gun sight (lead and arc needed to hit the chosen target), holding the Gatling trigger to spin up whenever the target is in range, where a grapple lands (the farthest safe ground along the direction the brain chose to move), boarding the ship or moon when possible, and random card and evolution picks.
+Hand-written pieces that remain, all in the body: walking around obstacles, never stepping into lava or a hazard zone, jump and dive physics, the gun sight (lead and arc needed to hit the chosen target), holding the Gatling trigger to spin up whenever the target is in range, where a grapple lands (the farthest safe ground along the direction the brain chose to move), boarding the ship or moon when possible, walking toward the giant until it is in range (and never harvesting) during the giant event, and random card and evolution picks.
 
 Cost on the server: a full game of ten bots plus the whole world simulates 79 times faster than real time on one core, so it needs about 1.3% of a core, and the process holds 80 MB. With nobody connected the server sits at 0.1% of a core.
 
