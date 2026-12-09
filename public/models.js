@@ -211,14 +211,19 @@ const GEAR = {
   }),
   sprayer: gear({
     muzzle: [0, 0, 0.44],
-    held: [-0.72, 0.36, 0.36],
+    held: [-0.7, 0.36, 0.34],
     gripR: GRIP,
     parts: [
-      ['held', 'tube', 'shell', [0, 0, 0.06], [0.09, 0.09, 0.24]],
-      ['held', 'flare', 'metal', [0, 0, 0.27], [0.15, 0.15, 0.2]],
-      ['held', 'ring', 'accent', [0, 0, 0.37], [0.14, 0.14, 0.1]],
-      ['held', 'ball', 'accent', [0, 0.19, 0.04], [0.13, 0.15, 0.13]],
-      ['held', 'rod', 'metal', [0, 0.04, 0.04], [0.04, 0.08, 0.04]],
+      ['held', 'tube', 'shell', [0, 0, 0.08], [0.075, 0.075, 0.26]],
+      ['held', 'tube', 'metal', [0, 0, 0.25], [0.04, 0.04, 0.1]],
+      ['held', 'flare', 'accent', [0, 0, 0.34], [0.17, 0.055, 0.12]],
+      ['held', 'ball', 'accent', [0, 0.09, 0.04], [0.07, 0.07, 0.07]],
+      ['pack', 'tube', 'shell', [0, 0.1, -0.16], [0.16, 0.16, 0.3], [HALF, 0, 0]],
+      ['pack', 'ball', 'accent', [0, 0.23, -0.16], [0.15, 0.09, 0.15]],
+      ['pack', 'ball', 'accent', [0, -0.03, -0.16], [0.15, 0.09, 0.15]],
+      ['pack', 'tube', 'metal', [0, 0.1, -0.16], [0.17, 0.17, 0.05], [HALF, 0, 0]],
+      ['pack', 'rod', 'metal', [0, 0.3, -0.16], [0.03, 0.07, 0.03]],
+      ['pack', 'ball', 'metal', [0, 0.38, -0.16], [0.05, 0.03, 0.05]],
     ],
   }),
   hedgehog: gear({
@@ -702,6 +707,7 @@ export class Avatar {
       armL: this.armL,
       spring: this.spring,
       guard: this.guard,
+      pack: this.pack,
     };
     this.spec = spec;
     for (const [flame] of this.flames) {
