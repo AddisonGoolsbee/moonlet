@@ -59,7 +59,7 @@ export const maxHpAt = (stats, level) => Math.round(stats.maxHp * (1 + 0.025 * (
 export const sizeOf = (level) => 1 + 0.03 * (level - 1);
 export const paceOf = (size) => 1.45 / Math.sqrt(size);
 export const paceAt = (level) => paceOf(sizeOf(level)) * (1 - 0.1 * (Math.max(0, level - 20) / 10) ** 2);
-export const OVERGROW = { max: 0.3, xp: 20000 };
+export const OVERGROW = { max: 1.8, xp: 50000 };
 export const overgrowth = (level, xp) => (level < LEVEL_CAP ? 0 : OVERGROW.max * (1 - Math.exp(-xp / OVERGROW.xp)));
 
 // A vertical flight that started at ms `t` from height `y` with speed `v`, falling at `k` (scaled down in low gravity).

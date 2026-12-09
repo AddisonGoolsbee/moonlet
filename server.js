@@ -251,8 +251,9 @@ export function onDev(sender, msg, now) {
   const pl = msg.id ? players.get(msg.id) : sender;
   if (!pl) return;
   if (msg.k === 'level') {
-    Object.assign(pl, { level: msg.n, cls: msg.cls ?? pl.cls, cards: msg.cards ?? pl.cards });
+    Object.assign(pl, { level: msg.n, xp: msg.xp ?? pl.xp, cls: msg.cls ?? pl.cls, cards: msg.cards ?? pl.cards });
     refreshStats(pl);
+    setProgress(pl);
     pl.hp = pl.maxHp;
     pl.meDirty = true;
     broadcastRoster();

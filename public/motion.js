@@ -31,6 +31,7 @@ export const me = {
   camDist: 20,
   moving: false,
   level: 1,
+  xp: 0,
   hp: 100,
   maxHp: 100,
   stats: { ...BASE_STATS },

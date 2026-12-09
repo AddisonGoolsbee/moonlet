@@ -148,7 +148,7 @@ const perksOf = (counts) => [...counts].map(([id, count]) => ({ id, name: CARD_B
 function applyMe(m) {
   if (m.evo && !me.evo) play('evolveOffer');
   else if (m.offer && !me.offer) play('cardOffer', 0.7);
-  Object.assign(me, { level: m.level, hp: m.hp, maxHp: m.maxHp, stats: m.stats, offer: m.offer, evo: m.evo, cls: m.cls, ascend: Boolean(m.ascend), score: m.score });
+  Object.assign(me, { level: m.level, xp: m.xp, hp: m.hp, maxHp: m.maxHp, stats: m.stats, offer: m.offer, evo: m.evo, cls: m.cls, ascend: Boolean(m.ascend), score: m.score });
   life.score = Math.max(life.score, m.score);
   hud.setHealth(m.hp, m.maxHp);
   hud.setStand(m.stand);

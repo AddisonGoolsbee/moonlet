@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { R, LEVEL_CAP, EVENTS } from '../shared/world.js';
+import { R, LEVEL_CAP, EVENTS, overgrowth, sizeOf } from '../shared/world.js';
 import { hud } from './hud.js';
 import { audio as sound } from './audio.js';
 import { state } from './state.js';
@@ -140,10 +140,10 @@ function tourCamera(dt) {
   camera.lookAt(tmpA.copy(tour.look).multiplyScalar(ease));
 }
 
-const zoomOf = (level) => 2 / 3 + ((level - 1) / (LEVEL_CAP - 1)) ** 0.7 / 3;
+const zoomOf = (level, xp) => (2 / 3 + ((level - 1) / (LEVEL_CAP - 1)) ** 0.7 / 3) * Math.sqrt(1 + overgrowth(level, xp) / sizeOf(LEVEL_CAP));
 
 function viewDistance() {
-  return me.dist * zoomOf(me.level) * (moonPilot() ? 2.2 : me.pilot ? 2.4 : me.stats.view) * (eventOn('giant') && giantMark.id === me.id ? EVENTS.giant.camera : 1);
+  return me.dist * zoomOf(me.level, me.xp) * (moonPilot() ? 2.2 : me.pilot ? 2.4 : me.stats.view) * (eventOn('giant') && giantMark.id === me.id ? EVENTS.giant.camera : 1);
 }
 
 function watch(id, critter, name) {
