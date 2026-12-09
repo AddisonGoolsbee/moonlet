@@ -198,7 +198,7 @@ const FX = {
     tone(v, 'sine', [120, 44], 0.36, 0.4);
     noise(v, 'lowpass', [600, 120], 0.38, 0.45, { atk: 0.02 });
   },
-  splat(v) {
+  pop(v) {
     noise(v, 'lowpass', [2400, 300], 0.14, 0.38);
     noise(v, 'bandpass', [1000, 450], 0.11, 0.4, { at: 0.03, q: 2.5 });
     tone(v, 'sine', [340, 90], 0.1, 0.28);

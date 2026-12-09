@@ -500,7 +500,7 @@ const handlers = {
     burst(at, dir, '#ff6a2b', 26, 9, 1.3);
     burst(at, dir, '#ffd34a', 14, 6, 1);
     burst(at, dir, '#3b3446', 10, 5, 1.1);
-    play('splat', nearness(dir));
+    play('pop', nearness(dir));
   },
   slow(m) {
     me.slows[m.k] = performance.now() + m.ms;
@@ -603,7 +603,7 @@ const handlers = {
     burst(at, dir, '#fff6d5', 12, 6, 0.9);
     burst(at, dir, '#ffd34a', 8, 5, 0.8);
     ringEffect(dir, R + ground(dir) + 0.3, 0.3, m.r, 0.3, '#ffe08a', false);
-    play('splat', nearness(dir) * 0.5);
+    play('pop', nearness(dir) * 0.5);
   },
   swap(m) {
     const a = avatars.get(m.id);

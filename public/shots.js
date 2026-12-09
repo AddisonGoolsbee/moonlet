@@ -277,7 +277,7 @@ function shotSplat(s) {
   tmpA.copy(tmpB).multiplyScalar(R + ground(tmpB) + 0.2);
   burst(tmpA, tmpB, wet ? '#dff4ff' : s.color, wet ? 7 : 5, wet ? 5 : 3.5, 0.9);
   if (eye.distanceTo(tmpB) * R < 24) ringEffect(tmpB, R + ground(tmpB) + 0.18, s.r * 0.6, s.r * 2.4 + 0.5, 0.3, wet ? '#ffffff' : s.color, false);
-  play(wet ? 'splash' : 'splat', nearness(tmpB) * 0.5);
+  play(wet ? 'splash' : 'pop', nearness(tmpB) * 0.5);
 }
 
 function clashCell(s, dist) {
