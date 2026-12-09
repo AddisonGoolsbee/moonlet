@@ -318,37 +318,26 @@ if (own) {
   await humansIn(made[0].body.code, 1, tight);
   while (made.length <= MAX_ROOMS) made.push(await createRoom({ bots: 0 }, tight));
   check(`room cap of ${MAX_ROOMS} refuses another room`, made.map((r) => r.status).join(' ') === '201 201 201 503', made.map((r) => r.status).join(' '));
+  const watcher = connect(made[2].body.code, tight);
+  await watcher.next((m) => m.t === 'hello');
   await sleep(IDLE_MS + 2500);
   check('an empty room shuts down after the idle timeout', (await api(`/api/rooms/${made[1].body.code}`, {}, tight)).status === 404);
   check('a room with a player stays open', (await api(`/api/rooms/${made[0].body.code}`, {}, tight)).status === 200);
+  check('a room with only a watcher stays open', (await api(`/api/rooms/${made[2].body.code}`, {}, tight)).status === 200);
   const { status: again } = await createRoom({ bots: 0 }, tight);
   check('closed rooms free their slot', again === 201, `status ${again}`);
   kept.close();
+  watcher.close();
   await sleep(IDLE_MS + 2500);
-  check('a room closes once its last player leaves', (await api(`/api/rooms/${made[0].body.code}`, {}, tight)).status === 404);
+  check('a room closes once its last visitor leaves', (await api(`/api/rooms/${made[0].body.code}`, {}, tight)).status === 404);
 
-  const brief = await startServer({ ROOM_LIFE_MS: '6000', ROOM_WARN_MS: '3000', ROOMS_PER_IP: '2' });
+  const brief = await startServer({ ROOMS_PER_IP: '2' });
   const first = await createRoom({ bots: 0 }, brief);
   const second = await createRoom({ bots: 0 }, brief);
   const res = await api('/api/rooms', { method: 'POST', body: '{}' }, brief);
   const refused = await res.json();
   check('one address can make only so many rooms', first.status === 201 && second.status === 201 && res.status === 429 && Number(res.headers.get('retry-after')) > 0 && /Try again in \d+ min/.test(refused.error),
     `${first.status} ${second.status} ${res.status} ${res.headers.get('retry-after')} ${refused.error}`);
-  const player = connect(first.body.code, brief);
-  await player.next((m) => m.t === 'hello');
-  player.send({ t: 'join', name: 'Lingerer' });
-  await player.next((m) => m.t === 'you');
-  check('players hear before a room reaches its age limit', (await player.next((m) => m.t === 'closing', 6000).catch(() => null))?.s === 3);
-  const closed = await new Promise((r) => {
-    player.ws.addEventListener('close', () => r(true));
-    setTimeout(() => r(false), 6000);
-  });
-  let listed = closed;
-  for (let i = 0; listed && i < 40; i++) {
-    listed = (await api(`/api/rooms/${first.body.code}`, {}, brief)).status !== 404;
-    if (listed) await sleep(100);
-  }
-  check('a room closes at its age limit even with a player in it', closed && !listed);
 }
 
 // Browser

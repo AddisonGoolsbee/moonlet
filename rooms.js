@@ -5,9 +5,7 @@ import { cleanSettings, ROOM_CODE } from './shared/rooms.js';
 
 const SERVER = path.join(import.meta.dirname, 'server.js');
 const MAX_ROOMS = Number(process.env.MAX_ROOMS || 12);
-const IDLE_MS = Number(process.env.ROOM_IDLE_MS || 10 * 60 * 1000);
-const LIFE_MS = Number(process.env.ROOM_LIFE_MS || 2 * 60 * 60 * 1000);
-const WARN_MS = Number(process.env.ROOM_WARN_MS || 5 * 60 * 1000);
+const IDLE_MS = Number(process.env.ROOM_IDLE_MS || 15 * 60 * 1000);
 const PER_IP = Number(process.env.ROOMS_PER_IP || 3);
 const PER_IP_MS = 10 * 60 * 1000;
 const START_TRIES = 5;
@@ -28,7 +26,7 @@ function newCode() {
 
 function idle(room) {
   clearTimeout(room.idle);
-  room.idle = room.humans ? null : setTimeout(() => room.child.kill(), IDLE_MS);
+  room.idle = room.here ? null : setTimeout(() => room.child.kill(), IDLE_MS);
 }
 
 function openRoom(settings) {
@@ -36,7 +34,7 @@ function openRoom(settings) {
   const env = { ...process.env, MOONLET_ROOM: JSON.stringify({ code, settings }) };
   delete env.SEED;
   const child = fork(SERVER, [], { env, execArgv: [`--max-old-space-size=${ROOM_HEAP_MB}`, '--max-semi-space-size=2'], stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
-  const room = { code, settings, child, humans: 0, live: false, idle: null, ends: [] };
+  const room = { code, settings, child, humans: 0, here: 0, live: false, idle: null };
   rooms.set(code, room);
   return new Promise((resolve, reject) => {
     const late = setTimeout(() => child.kill(), START_MS);
@@ -45,18 +43,17 @@ function openRoom(settings) {
         clearTimeout(late);
         room.live = true;
         idle(room);
-        room.ends = [setTimeout(() => child.connected && child.send({ t: 'closing', ms: WARN_MS }), LIFE_MS - WARN_MS), setTimeout(() => child.kill(), LIFE_MS)];
         console.log(`room ${code} open (seed ${m.seed}, ${rooms.size} rooms)`);
         resolve(room);
       } else if (m.t === 'humans') {
         room.humans = m.n;
+        room.here = m.here;
         idle(room);
       }
     });
     child.on('exit', (status, signal) => {
       clearTimeout(late);
       clearTimeout(room.idle);
-      room.ends.forEach(clearTimeout);
       rooms.delete(code);
       console.log(`room ${code} closed (${signal || `exit ${status}`}, ${rooms.size} rooms)`);
       reject(new Error(`room ${code} stopped before it opened`));

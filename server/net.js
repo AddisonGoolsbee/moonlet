@@ -356,16 +356,17 @@ export async function startServer() {
 }
 
 export function startRoom() {
-  let reported = 0;
+  let reported = '';
   process.on('message', (m, socket) => {
     if (m.t === 'upgrade' && socket) onUpgrade({ method: 'GET', url: m.url, headers: m.headers }, socket, Buffer.from(m.head, 'base64'));
-    if (m.t === 'closing') broadcast({ t: 'closing', s: Math.round(m.ms / 1000) });
   });
   process.on('disconnect', () => process.exit(0));
   startWorld();
   setInterval(() => {
-    const n = humanCount();
-    if (n !== reported) process.send({ t: 'humans', n: (reported = n) });
+    const n = humanCount(), here = conns.size, key = `${n} ${here}`;
+    if (key === reported) return;
+    reported = key;
+    process.send({ t: 'humans', n, here });
   }, 1000);
   process.send({ t: 'ready', seed: SEED });
 }
