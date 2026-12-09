@@ -653,6 +653,7 @@ function endPotato() {
     if (pl === holder || pl.dead || dist(pl.p, holder.p) > cfg.near) continue;
     hurtPlayer(pl, cfg.blast, potato, now);
   }
+  state.timed.target = 0;
   holder.protectedUntil = 0;
   holder.standSpent = true;
   unDive(holder, now);

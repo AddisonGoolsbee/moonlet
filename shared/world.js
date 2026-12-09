@@ -195,7 +195,7 @@ export const EVENTS = {
   flood: { duration: 35, rise: 1.4, swell: 5 },
   rush: { duration: 25 },
   erupt: { duration: 22, every: 0.14, warn: 1.2, radius: 4, damage: 90, aimed: 0.75 },
-  ship: { wait: 360, board: 3, fuel: 50, crashRadius: 9, crashDamage: 220, altitude: 16, speed: 1.8, laser: { rate: 7, range: 24, near: 1.5, delay: 0.25, splash: 1.2, damage: 36 }, ray: { warm: 0.4, seconds: 3, radius: 4.5, dps: 150, every: 0.25, cooldown: 9, slow: 0.5 } },
+  ship: { wait: 360, board: 3, fuel: 60, crashRadius: 9, crashDamage: 220, altitude: 16, speed: 1.8, laser: { rate: 5, range: 24, near: 1.5, delay: 0.25, splash: 1, damage: 18 }, ray: { warm: 0.4, seconds: 3, radius: 4.5, dps: 100, every: 0.25, cooldown: 9, slow: 0.5 } },
 };
 
 export const SHOT_KIND = { normal: 0, shell: 1, boss: 2, critter: 3, boulder: 4, ember: 5, moon: 6, ray: 7 };

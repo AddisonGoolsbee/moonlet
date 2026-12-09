@@ -464,7 +464,7 @@ function kill(victim, source, now) {
     if (hitter) gainXp(hitter, (pot * n) / total, id === source.id ? 'kill' : 'assist', victim.name);
   }
   if (marked) Object.assign(state.timed, { target: 0, left: 0 });
-  if (hotHands(victim)) Object.assign(state.timed, { target: 0, left: 0 });
+  if (hotHands(victim)) passOn(victim);
   if (victim.id === reign.id) endReign();
   if (isGiant(victim)) fellGiant(victim, source);
   victim.respawnAt = now + RESPAWN_MS;
@@ -749,8 +749,11 @@ export function trackMotion(pl, dt) {
 
 export function removePlayer(pl) {
   players.delete(pl.id);
-  if (!state.timed || state.timed.target !== pl.id) return;
-  const heir = state.timed.k === 'potato' && pickOne([...players.values()].filter((other) => !other.dead && !other.piloting));
+  if (state.timed && state.timed.target === pl.id) passOn(pl);
+}
+
+function passOn(pl) {
+  const heir = state.timed.k === 'potato' && pickOne([...players.values()].filter((other) => other !== pl && !other.dead && !other.piloting));
   if (!heir) {
     state.timed.left = 0;
     return;
