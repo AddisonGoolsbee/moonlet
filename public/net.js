@@ -8,14 +8,15 @@ import { coach } from './coach.js';
 import { lobby } from './lobby.js';
 import { state } from './state.js';
 import {
-  dropAvatar, levelUp, burst, me, rank, addAvatar, surgeBurst, play, nearness, ringEffect, ocean, applyCritters, applyBoss, applyShip, applyVisitors, tour,
-  buildPlanet, buildNodes, buildCritters, hurtNodes, setLucky, writeNode, addShot, addZone, places, addMeteor, startBlackhole, startHill, giantMark, send,
-  capturePointer, volleys, shifts, shotAt, FIX_MS, LATE_FADE, LATE_MAX, passTarget, shotImpact, setNodeHp, eye, markAttacker, sfx, xpMotes,
+  dropAvatar, levelUp, burst, me, rank, addAvatar, surgeBurst, play, nearness, ringEffect, applyCritters, applyBoss, applyShip, applyVisitors, tour,
+  buildCritters, addShot, addZone, places, addMeteor, startBlackhole, startHill, giantMark, send,
+  capturePointer, volleys, shifts, shotAt, FIX_MS, LATE_FADE, LATE_MAX, passTarget, shotImpact, eye, markAttacker, sfx, xpMotes,
   KNOCKOUT_MOTE_XP, resetMotion, touch, startKillcam, stopKillcam, takeOff, reign, banner, eruptGeyser, telegraph, ringMark, ringFor, laneMark, BOLT_KINKS, boltMesh, bolts,
   flashEffect, potatoBlast, SLOWED_SHOT, setZip, potato, boss, ship, endHill, endBlackhole,
 } from './main.js';
 import { roster, avatars, tmpA, ground, timed, nodeViews, params, anyTangent, roomCode, shots, serverNow, critters, screenPoint, tmpB, tangentize, tmpC, scene } from './scene.js';
 import { moon } from './sky.js';
+import { ocean, buildPlanet, buildNodes, hurtNodes, setLucky, writeNode, setNodeHp } from './planet.js';
 
 const CRITTER_COLOR = { blob: '#35c7b0', hopper: '#ff8ad1', spitter: '#6fc04f', golem: '#8d939c', sentinel: '#bff6ff', golden: '#ffd23f', shard: '#fff3a6', turret: '#7ad155' };
 const life = { at: 0, kills: 0, score: 0 };
