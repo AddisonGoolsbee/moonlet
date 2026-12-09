@@ -49,6 +49,10 @@ The public lobby is filled from `BOT_MIX`, a comma separated list of tier names 
 
 `--duel`, `--matrix`, `--gap`, `--ffa` and `--arena` (the `tools/arena.js` balance suite) play every bot with one brain: `basic` by default, or `--brain ace`, `--brain veteran`, or a path to a file. Use `basic` for class balance. It finishes fights the way the old script did (2% to 20% of duels time out). The ace often does not: between two aces, 78% of Comet against Gatling duels at level 20 and 93% of Gatling mirror duels at level 24 run out the clock.
 
+Balance runs also take a handicap: `--skill` on `--duel` and `--matrix`, `--skills` on `tools/arena.js` and `tools/optimize.js` (`SKILLS` in `sim/cli.js`). `sharp` is the bots' own aim (3° error, exact lead on a moving target). `human` has 8° error, a lead that is off by up to half and a lob that lands up to 20% long or short. `rookie` is worse again. The arena and the optimizer default to `human`, because slow shots only looked balanced with exact lead: on 2026-12-08, before that day's rebalance, Lobber won 42% of its duels at `sharp`, 38% at `human` and 34% at `rookie`. The `human` numbers are a guess at a person's aim, not a measurement.
+
+`tools/combos.js` plays mirror duels where one side holds a given card for certain, for every card on every class. A duel cannot show what a card does against a crowd (Splitter's shots skip the target that set them off), so check those in `--arena` free-for-alls with a `deck` on one fighter.
+
 ## Training
 
 `tools/train.js` runs PPO self-play over pools of simulator workers (`server.js --worker`), on this machine and on others over ssh.

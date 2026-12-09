@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { TICK_MS, CRITTERS, ABILITY, CLASSES, LEVEL_CAP, EVOLVE_LEVELS, CLASS_KEYS, SWIM, PLACES, PLACE_SCALE, mulberry32, POPULATION } from '../shared/world.js';
+import { TICK_MS, CRITTERS, ABILITY, CLASSES, CARD_BY_ID, LEVEL_CAP, EVOLVE_LEVELS, CLASS_KEYS, SWIM, PLACES, PLACE_SCALE, mulberry32, POPULATION } from '../shared/world.js';
 import { forward, N_IN, N_LOGITS, N_HEADS, makeNet, setWeights, HEAD_OFFSET, accumulate } from '../brain.js';
 import { option, ARGV, SEED, CLI } from '../server/config.js';
 import { clock, bump, tally, arena, players, shots, critters, zones, state, falling, reign } from '../server/state.js';
@@ -17,6 +17,17 @@ import { runCards } from './cards.js';
 const DUEL_SPREAD = [20, 30];
 const DUEL_LIMIT_S = 90;
 const FFA_BOTS = 10;
+// Handicaps for balance runs: aim error in degrees, the share of incoming shots noticed, seconds between decisions,
+// and how far off the lead on a moving target and the landing distance of a lob can be. `sharp` is the bots' own aim.
+const SKILLS = {
+  sharp: BOT_SKILL,
+  human: { aim: 8, dodge: 0.3, react: 0.2, lead: 0.5, lob: 0.2 },
+  rookie: { aim: 11, dodge: 0.1, react: 0.4, lead: 0.8, lob: 0.3 },
+};
+const skillNamed = (name) => {
+  if (!Object.hasOwn(SKILLS, name)) throw new Error(`unknown skill ${name}, expected ${Object.keys(SKILLS).join(', ')}`);
+  return SKILLS[name];
+};
 const GAP_PAIRS = [[1, 5], [5, 10], [10, 15], [10, 20], [20, 30], [1, 10], [1, 20]];
 
 function resetArena() {
@@ -49,19 +60,21 @@ function step() {
   simulate(clock.ms, TICK_MS / 1000);
 }
 
-function outfit(bot, cls, level, cards = true) {
-  Object.assign(bot, { cls, level, pending: Array(cards ? level - 1 : 0).fill(false) });
+// `deck` names cards the bot holds for certain; the rest of its picks stay random.
+function outfit(bot, cls, level, cards = true, deck = []) {
+  for (const id of deck) if (!Object.hasOwn(CARD_BY_ID, id) || CLASSES[cls].bans?.includes(id)) throw new Error(`${cls} cannot hold ${id}`);
+  Object.assign(bot, { cls, level, cards: [...deck], pending: Array(cards ? level - 1 - deck.length : 0).fill(false) });
   refreshStats(bot);
   for (openOffer(bot); bot.offer;) takeCard(bot, Math.floor(Math.random() * bot.offer.length));
   setProgress(bot);
   bot.hp = bot.maxHp;
 }
 
-function duelist({ cls, level, cards = true, ideal = false, brain = HOUSE_BRAIN, skill = BOT_SKILL }, spot) {
+function duelist({ cls, level, cards = true, deck = [], ideal = false, brain = HOUSE_BRAIN, skill = BOT_SKILL }, spot) {
   const bot = addBot(clock.ms, brain, skill);
   Object.assign(bot, { p: spot.slice(), frozen: true });
   Object.assign(bot, { was: bot.p, f: tangent(bot.p, Math.abs(bot.p[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]) });
-  outfit(bot, cls, level, cards);
+  outfit(bot, cls, level, cards, deck);
   if (ideal) prepare(bot);
   return bot;
 }
@@ -126,7 +139,7 @@ function fighter(text) {
   if (!Object.hasOwn(CLASSES, cls) || !Number.isInteger(Number(level)) || level < 1 || level > LEVEL_CAP) {
     throw new Error(`expected CLASS:LEVEL with a level from 1 to ${LEVEL_CAP}, got ${text}`);
   }
-  return { cls, level: Number(level) };
+  return { cls, level: Number(level), skill: skillNamed(option('skill') ?? 'sharp') };
 }
 
 function count(name) {
@@ -154,7 +167,8 @@ function runMatrix() {
   const half = classes.map(() => []), decided = classes.map(() => []), drawn = classes.map(() => []), odd = [];
   for (let i = 0; i < classes.length; i++) {
     for (let j = i; j < classes.length; j++) {
-      const { wins, draws, rate, mean } = series({ cls: classes[i], level }, { cls: classes[j], level }, games);
+      const skill = skillNamed(option('skill') ?? 'sharp');
+      const { wins, draws, rate, mean } = series({ cls: classes[i], level, skill }, { cls: classes[j], level, skill }, games);
       const fights = wins[0] + wins[1];
       half[i][j] = rate;
       half[j][i] = i === j ? rate : 1 - rate;
@@ -273,7 +287,7 @@ function arenaGame({ fighters, spot, wild = false, limit = DUEL_LIMIT_S }) {
   resetArena();
   arena.wild = wild;
   if (wild) populateCritters();
-  const bots = arenaSpots(spot, fighters.length).map((p, i) => duelist(fighters[i], p));
+  const bots = arenaSpots(spot, fighters.length).map((p, i) => duelist({ ...fighters[i], skill: skillNamed(fighters[i].skill) }, p));
   const order = [], start = clock.ms;
   while (clock.ms - start < limit * 1000) {
     step();

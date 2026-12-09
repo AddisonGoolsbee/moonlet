@@ -26,7 +26,7 @@ function profile(cls, level) {
   const s = deriveStats(cls, build(level));
   const ramp = s.ramp ? (1 + s.ramp) / 2 : 1;
   const direct = s.damage * s.barrels * s.fireRate * ramp * (1 + s.crit) * (s.overcharge ? 1 + (ABILITY.overcharge.scale - 1) / s.overcharge : 1);
-  const drones = s.drones * ((s.damage * ABILITY.drone.damage) / ABILITY.drone.every);
+  const drones = s.drones * ((ABILITY.drone.damage * (1 + ABILITY.drone.perLevel * (level - 1)) * (1 + ABILITY.drone.burn)) / ABILITY.drone.every);
   const melee = s.stomp ? (s.stomp / Math.max(1, (2 * s.jump) / JUMP_GRAVITY)) * 0.5 : 0;
   return { cls, level, hp: maxHpAt(s, level), dps: direct + drones + melee, burst: s.damage * s.barrels, range: shotRange(s), speed: s.moveSpeed, stomp: s.stomp, resist: Math.min(s.resist, 0.5) };
 }

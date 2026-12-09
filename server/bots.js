@@ -65,7 +65,7 @@ export function addBot(now, brain = HOUSE_BRAIN, skill = BOT_SKILL) {
   const free = BOT_NAMES.filter((name) => !used.has(name));
   const bot = addPlayer(uniqueName(pickOne(free.length ? free : BOT_NAMES)), null, now);
   bot.bot = {
-    walker: newWalker(), diving: 0, brain, skill,
+    walker: newWalker(), diving: 0, brain, skill: { lead: 0, lob: 0, ...skill },
     mind: new Uint8Array(N_HEADS), thinkIn: Math.random() * skill.react, slots: Array(SLOTS).fill(null), focus: null, incoming: null,
     rew: 0, step: -1, kos: 0, deaths: 0,
   };
@@ -483,11 +483,14 @@ function botMove(bot, heading, dt, now, allowed) {
   bot.p = pushOutOfNodes(step.pos, BOT_BODY);
 }
 
+const misjudge = (share) => (share > 0 ? 1 + (Math.random() * 2 - 1) * share : 1);
+
 function leadPoint(bot, target, speed) {
   if (!target.vel) return target.p;
+  const slip = misjudge(bot.bot.skill.lead);
   let at = target.p;
   for (let i = 0; i < 2; i++) {
-    const t = dist(bot.p, at) / speed;
+    const t = (dist(bot.p, at) / speed) * slip;
     at = unit([target.p[0] + target.vel[0] * t, target.p[1] + target.vel[1] * t, target.p[2] + target.vel[2] * t]) ?? target.p;
   }
   return at;
@@ -526,7 +529,7 @@ function botAim(bot, target) {
   const { stats } = bot, reach = shotRange(stats);
   if (stats.lob > 0) {
     const at = leadPoint(bot, target, stats.shotSpeed * ABILITY.lob.speed), line = tangent(bot.p, at);
-    const wanted = (dist(bot.p, at) - SHOT_LEAD) / reach, flat = Math.min(1, Math.max(Math.cos(MAX_ELEVATION), wanted));
+    const wanted = ((dist(bot.p, at) - SHOT_LEAD) * misjudge(bot.bot.skill.lob)) / reach, flat = Math.min(1, Math.max(Math.cos(MAX_ELEVATION), wanted));
     return line && { line, e: Math.acos(flat) };
   }
   let at = leadPoint(bot, target, stats.shotSpeed), e = botArc(bot, at);

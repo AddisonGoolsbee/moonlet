@@ -5,6 +5,7 @@
 // node tools/arena.js suite --out all.json                          duels and free-for-alls at levels 10 and 20
 // node tools/arena.js report all.json [--vs before.json] [--matrix]
 // --only a,b keeps duel pairs that include a listed class; --worlds, --spots, --cards none,random and --setups cold,ideal narrow the grid
+// --skills sharp,human,rookie plays every game once per listed handicap (SKILLS in sim/cli.js); --jobs sets how many simulators run at once
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -22,7 +23,8 @@ const WORLDS = list('worlds', '11,23,37,41,53,67').map(Number);
 const SPOTS = list('spots', 'open,water,volcano,trees');
 const CARDS = list('cards', 'none,random');
 const SETUPS = list('setups', 'cold,ideal');
-const JOBS = Math.min(6, Number(flag('jobs', 6)));
+const SKILLS = list('skills', 'human');
+const JOBS = Number(flag('jobs', 6));
 const ONLY = list('only', '');
 const CHUNK = 120;
 const FFA_SIZE = 4;
@@ -31,16 +33,18 @@ const ROOT = new URL('..', import.meta.url).pathname;
 
 export const tierOf = (level) => (level >= 20 ? 2 : level >= 10 ? 1 : 0);
 export const classesAt = (level) => CLASS_KEYS.filter((id) => CLASSES[id].tier === tierOf(level));
-const fighter = (cls, level, cards, setup) => ({ cls, level, cards: cards === 'random', ideal: setup === 'ideal' });
+const fighter = (cls, level, cards, setup, skill) => ({ cls, level, cards: cards === 'random', ideal: setup === 'ideal', skill });
 
 export function pairGames(level, a, b, perVariant) {
   const games = [];
-  for (const cards of CARDS) {
-    for (const setup of SETUPS) {
-      for (let k = 0; k < perVariant; k++) {
-        const pair = k % 2 ? [b, a] : [a, b];
-        const world = WORLDS[Math.floor(k / 2) % WORLDS.length], spot = SPOTS[Math.floor(k / (2 * WORLDS.length)) % SPOTS.length];
-        games.push({ world, game: { mode: 'duel', level, cards, setup, spot, fighters: pair.map((cls) => fighter(cls, level, cards, setup)) } });
+  for (const skill of SKILLS) {
+    for (const cards of CARDS) {
+      for (const setup of SETUPS) {
+        for (let k = 0; k < perVariant; k++) {
+          const pair = k % 2 ? [b, a] : [a, b];
+          const world = WORLDS[Math.floor(k / 2) % WORLDS.length], spot = SPOTS[Math.floor(k / (2 * WORLDS.length)) % SPOTS.length];
+          games.push({ world, game: { mode: 'duel', level, cards, setup, spot, skill, fighters: pair.map((cls) => fighter(cls, level, cards, setup, skill)) } });
+        }
       }
     }
   }
@@ -66,7 +70,7 @@ export function ffaGames(level, runs, member) {
     const cards = CARDS[k % CARDS.length], setup = SETUPS[Math.floor(k / CARDS.length) % SETUPS.length];
     const world = WORLDS[Math.floor(k / (CARDS.length * SETUPS.length)) % WORLDS.length];
     const spot = SPOTS[Math.floor(k / (CARDS.length * SETUPS.length * WORLDS.length)) % SPOTS.length];
-    games.push({ world, game: { mode: 'ffa', level, cards, setup, spot, wild: true, limit: FFA_LIMIT, fighters: mix.map((cls) => fighter(cls, level, cards, setup)) } });
+    for (const skill of SKILLS) games.push({ world, game: { mode: 'ffa', level, cards, setup, spot, skill, wild: true, limit: FFA_LIMIT, fighters: mix.map((cls) => fighter(cls, level, cards, setup, skill)) } });
   }
   return games;
 }
@@ -124,7 +128,7 @@ function records(results) {
     const n = r.fighters.length;
     r.fighters.forEach((f, i) => {
       out.push({
-        cls: f.cls, level: r.level, mode: r.mode, cards: r.cards, setup: r.setup, spot: r.spot, world: r.world,
+        cls: f.cls, level: r.level, mode: r.mode, cards: r.cards, setup: r.setup, spot: r.spot, skill: r.skill, world: r.world,
         score: (n - r.places[i]) / (n - 1), first: r.places[i] === 1 ? 1 : 0, won: r.places[i] === 1 && r.mode === 'duel' && r.hp[1 - i] === 0,
         seconds: r.seconds, kos: r.kos[i], dealt: r.dealt[i], foes: r.fighters.filter((_, j) => j !== i).map((g) => g.cls),
       });
@@ -172,6 +176,11 @@ function report(results, before) {
     if (duels.length) {
       console.log(`  duels by spot (all builds and setups pooled): ${SPOTS.map((s) => s.padStart(8)).join('')}   draws ${pct(results.filter((r) => r.level === level && r.mode === 'duel' && r.places[0] === 1.5).length / (duels.length / 2))}%`);
       for (const cls of classes) console.log(`  ${pad(cls, 10)}${' '.repeat(36)}${SPOTS.map((s) => pad(pct(stat(duels.filter((r) => r.cls === cls && r.spot === s)).p), 8)).join('')}`);
+    }
+    const skills = [...new Set(duels.map((r) => r.skill))];
+    if (skills.length > 1) {
+      console.log(`  duels by skill (all builds, setups and spots pooled): ${skills.map((s) => s.padStart(8)).join('')}`);
+      for (const cls of classes) console.log(`  ${pad(cls, 10)}${' '.repeat(37)}${skills.map((s) => pad(pct(stat(duels.filter((r) => r.cls === cls && r.skill === s)).p), 8)).join('')}`);
     }
     if (has('matrix') && duels.length) {
       console.log(`  duel matrix, row vs column, all builds pooled (games per pair ${Math.round(duels.length / ((classes.length * (classes.length - 1)) / 2) / 2)}):`);
