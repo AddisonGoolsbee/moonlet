@@ -38,6 +38,8 @@ Addison playtests on that server while other sessions work on this Mac, and a st
 
 Judge world or model art from player height on several sides before landing it, not from one overhead capture.
 
+Sound effects are very short and start immediately: the first sound lands within a few milliseconds of the trigger, with no lead-in or slow attack, and most are over in well under half a second. Judge them in `tools/sound-player`, never by reading the code.
+
 In-game text (banners, tips, prompts) is a few words that say what to do. No jokes in place of an explanation and no long, specific sentences.
 
 ## Production

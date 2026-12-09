@@ -895,15 +895,19 @@ function admit(level, t) {
   return true;
 }
 
-function play(name, { volume = 1, pitch = 1 }) {
-  const t = ctx.currentTime, level = volume * (BIG.has(name) ? 4 : 1);
+function play(name, opts) {
+  run(FX[name], BIG.has(name), TUNED.has(name), opts);
+}
+
+function run(fx, big, tuned, { volume = 1, pitch = 1 }) {
+  const t = ctx.currentTime, level = volume * (big ? 4 : 1);
   if (volume < 0.002 || !admit(level, t)) return;
-  const bus = ctx.createGain(), spread = TUNED.has(name) ? 0.006 : 0.05;
+  const bus = ctx.createGain(), spread = tuned ? 0.006 : 0.05;
   bus.gain.value = volume;
   bus.connect(sfx);
   const v = voice(kit, bus, t, pitch * (1 + (kit.rand() * 2 - 1) * spread));
   v.level = level;
-  FX[name](v);
+  fx(v);
   voices.push(v);
 }
 
@@ -933,6 +937,23 @@ function start([classes, global]) {
   getContext().transport.scheduleRepeat((time) => current.play(time), '16n');
   getContext().transport.start();
 }
+
+// The building blocks of FX, and ways to hear a draft effect or a recording through the same mix (tools/sound-player).
+export const synth = { hz, choose, tone, noise, seq, brass, sparkles, bubbles, rubble, pluck, thump, SHOT_NOTES, SPARKLE_NOTES };
+
+export const preview = {
+  fx(fx, { tuned = false, ...opts } = {}) {
+    if (kit && !paused) run(fx, false, tuned, opts);
+  },
+  sample(buffer, { volume = 1 } = {}) {
+    if (!kit || paused) return;
+    const src = ctx.createBufferSource(), bus = ctx.createGain();
+    src.buffer = buffer;
+    bus.gain.value = volume;
+    src.connect(bus).connect(sfx);
+    src.start();
+  },
+};
 
 export const audio = {
   unlock() {
