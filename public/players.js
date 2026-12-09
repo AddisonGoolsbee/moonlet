@@ -3,7 +3,7 @@ import { SWIM, diveScale, R } from '../shared/world.js';
 import { Avatar } from './models.js';
 import { state } from './state.js';
 import { tmpColor, scene, avatars, tangentize, tmpA, tmpB, tmpC, clamp, camera, ground, roster, orient, Y_AXIS, critters } from './scene.js';
-import { burst, drift, ringEffect } from './effects.js';
+import { burst, drift, ringEffect, healStreamer } from './effects.js';
 import { play } from './sound.js';
 import { hopOf, JUMP_SHOW } from './shots.js';
 import { boss, hill } from './events.js';
@@ -64,7 +64,7 @@ export function updateAvatars(dt) {
       tmpB.copy(a.av.group.position).addScaledVector(a.f, -0.5 * a.size).addScaledVector(a.p, (0.2 + Math.random() * 0.9) * a.size);
       drift(tmpB, tmpC.copy(a.f).multiplyScalar(-5 - Math.random() * 3).addScaledVector(a.p, 0.8), surge >= 1 ? '#ffe9a0' : '#e6f4ff', 0.55 + surge * 0.35);
     }
-    if (a.healing && !a.dead && Math.random() < dt * 7) burst(tmpA.copy(a.av.group.position).addScaledVector(a.p, 1.4 * a.size), a.p, '#6dff9a', 1, 2.4, 0.9);
+    if (a.healing && !a.dead && a.y > -0.5 && Math.random() < dt * 16) healStreamer(a);
     a.av.setTagZoom(clamp(camera.position.distanceTo(a.av.group.position) / 16, 0.7, 3.2));
     const high = state.world.height(a.p.x, a.p.y, a.p.z), wet = high < SWIM.depth + state.sea, floor = wet ? SWIM_DEPTH + state.sea : high;
     a.base = a.base === undefined ? floor : a.base + (floor - a.base) * Math.min(1, dt * 9);

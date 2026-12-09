@@ -17,10 +17,15 @@ export const MOTE_MAX = 160, MOTE_VIEW = 70, MOTE_LIFE = 4, KNOCKOUT_MOTE_XP = 3
 const motes = [];
 let moteNext = 0, moteAt = 0, moteRun = 0;
 
+const STREAM_MAX = 140;
+const streamers = [];
+let streamNext = 0;
+const streamSide = new THREE.Vector3(), streamFront = new THREE.Vector3();
+
 const LEVEL_FX = { seconds: 0.8, steps: 24, turns: 11, rise: 3.4, reach: 1.15, view: 80 };
 const levelFx = [];
 
-let particleMesh, moteMesh;
+let particleMesh, moteMesh, streamMesh;
 
 export function initParticles() {
   particleMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.17, 0.17, 0.17), toonMaterial({}), P_MAX);
@@ -41,6 +46,42 @@ export function initParticles() {
     moteMesh.setMatrixAt(i, tmpM.makeScale(0, 0, 0));
   }
   scene.add(moteMesh);
+  streamMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.07, 1, 0.07), new THREE.MeshBasicMaterial({ color: '#7dffa8' }), STREAM_MAX);
+  streamMesh.frustumCulled = false;
+  streamMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  for (let i = 0; i < STREAM_MAX; i++) {
+    streamers.push({ a: null, turn: 0, age: 0, life: 0, reach: 0, rise: 0 });
+    streamMesh.setMatrixAt(i, tmpM.makeScale(0, 0, 0));
+  }
+  scene.add(streamMesh);
+}
+
+export function healStreamer(a) {
+  Object.assign(streamers[streamNext], { a, turn: Math.random() * Math.PI * 2, age: 0, life: 0.7 + Math.random() * 0.35, reach: 0.65 + Math.random() * 0.3, rise: 2 + Math.random() * 1.2 });
+  streamNext = (streamNext + 1) % STREAM_MAX;
+}
+
+function updateStreamers(dt) {
+  for (let i = 0; i < STREAM_MAX; i++) {
+    const s = streamers[i];
+    if (!s.a) continue;
+    s.age += dt;
+    if (s.age >= s.life || s.a.dead) {
+      s.a = null;
+      streamMesh.setMatrixAt(i, tmpM.makeScale(0, 0, 0));
+      continue;
+    }
+    const { a } = s, size = a.size, turn = s.turn + s.age * 1.6;
+    anyTangent(a.p, streamSide);
+    streamFront.crossVectors(a.p, streamSide);
+    tmpA.copy(a.av.group.position)
+      .addScaledVector(a.p, (0.15 + s.age * s.rise) * size)
+      .addScaledVector(streamSide, Math.cos(turn) * s.reach * size)
+      .addScaledVector(streamFront, Math.sin(turn) * s.reach * size);
+    tmpQ.setFromUnitVectors(Y_AXIS, a.p);
+    streamMesh.setMatrixAt(i, tmpM.compose(tmpA, tmpQ, tmpS.set(1, 0.7 * size * Math.sin((Math.PI * s.age) / s.life), 1)));
+  }
+  streamMesh.instanceMatrix.needsUpdate = true;
 }
 
 export function burst(pos, up, color, count, speed, size = 1) {
@@ -77,6 +118,7 @@ export function surgeBurst(a) {
 }
 
 export function updateParticles(dt) {
+  updateStreamers(dt);
   for (let i = 0; i < P_MAX; i++) {
     const p = particles[i];
     if (p.life <= 0) continue;

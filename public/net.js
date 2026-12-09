@@ -60,8 +60,6 @@ function applyRoster(list) {
 }
 
 function healStart(a) {
-  ringEffect(a.p, R + ground(a.p) + 0.3, 0.8, 3.4, 0.55, '#6dff9a', false);
-  burst(tmpA.copy(a.av.group.position).addScaledVector(a.p, a.size), a.p, '#6dff9a', 14, 4, 1.1);
   const [x, y] = screenPoint(tmpB.copy(a.av.group.position).addScaledVector(a.p, 2.6 * a.size));
   if (tmpB.z < 1) hud.floater('Healing', x, y, 'heal');
 }

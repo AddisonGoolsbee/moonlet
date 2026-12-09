@@ -1279,7 +1279,7 @@ body:not(.is-playing) .pointer {
   align-items: center;
   gap: 5px;
   width: 100%;
-  height: 16px;
+  min-height: 16px;
 }
 
 .hp {
@@ -1375,49 +1375,36 @@ body:not(.is-playing) .pointer {
   opacity: .8;
 }
 
-.vitals__regen {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  color: var(--white);
-  font: 700 12px/1 var(--display);
-  -webkit-text-stroke: 3px var(--ink);
-  paint-order: stroke fill;
+.vitals__bars {
+  display: grid;
+  gap: 2px;
 }
 
-.regen__heart {
-  --left: 1;
-  position: relative;
-  flex: none;
-  width: 17px;
-  height: 17px;
+.regen {
+  height: 7px;
+  overflow: hidden;
+  background: rgba(26, 33, 56, .82);
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  opacity: 0;
+  transition: opacity .3s;
 }
 
-.regen__heart svg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
+.regen.is-on {
+  opacity: 1;
+}
+
+.regen i {
+  display: block;
   height: 100%;
-  fill: var(--white);
-  stroke: var(--ink);
-  stroke-width: 3.2;
-  stroke-linejoin: round;
-  paint-order: stroke;
+  background: #cfe9d8;
+  border-radius: 999px;
+  transition: width .1s linear;
 }
 
-.regen__heart svg + svg {
-  fill: var(--go);
-  clip-path: inset(calc(var(--left) * 100%) 0 0 0);
-  transition: clip-path .1s linear;
-}
-
-.vitals.is-healing .regen__heart {
-  animation: beat .6s ease-in-out infinite;
-}
-
-.vitals.is-healing .vitals__regen b {
-  color: var(--go);
-  font-size: 17px;
+.vitals.is-healing .regen i {
+  background: var(--go);
+  animation: regen-glow .9s ease-in-out infinite;
 }
 
 .pip {
@@ -2888,6 +2875,10 @@ body:not(.is-playing) .pointer {
   50% { scale: 1.22; }
 }
 
+@keyframes regen-glow {
+  50% { opacity: .55; }
+}
+
 @keyframes blink {
   50% { opacity: .35; scale: .8; }
 }
@@ -3003,7 +2994,7 @@ body:not(.is-playing) .pointer {
   .charge.is-full,
   .b-ascend::before,
   .b-erupt .banner__text,
-  .vitals.is-healing .regen__heart,
+  .vitals.is-healing .regen i,
   .is-playing .coach.is-open,
   .coach .mouse--left::before,
   .event.is-ending b,

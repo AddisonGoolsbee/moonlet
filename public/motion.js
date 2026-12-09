@@ -15,7 +15,6 @@ import { lobTilt, predictVolley } from './shots.js';
 import { boss, potato, ship, hole, holeStrength } from './events.js';
 import { keys, touch } from './input.js';
 
-export const AUTO_KEY = 'moonlet.auto';
 export const me = {
   id: 0,
   playing: false,
@@ -45,7 +44,7 @@ export const me = {
   abilityAt: 0,
   dashUntil: 0,
   warpAt: 0,
-  auto: localStorage.getItem(AUTO_KEY) === 'on',
+  auto: false,
   healing: false,
   ascend: false,
   charge: 0,
@@ -448,7 +447,7 @@ export function updateMe(dt, now) {
       if (!me.pilot) predictVolley(now, c, fireSeq);
       if (moonPilot()) play('moonRock');
       else if (me.pilot) play('laser', 0.6);
-      else sfx.fire(1, me.cls);
+      else sfx.fire(0.7, me.cls);
       me.shake = Math.max(me.shake, moonPilot() ? 0.5 : 0.18);
       if (held) coach.did('shoot');
     }

@@ -10,7 +10,7 @@ const HINTS = [
   { id: 'move', need: 2, groups: [{ keys: ['W', 'A', 'S', 'D'], text: 'Move' }], touch: [{ keys: [], text: 'Left stick moves' }] },
   { id: 'shoot', groups: [{ keys: ['click'], text: 'Shoot' }], touch: [{ keys: [], text: 'Right stick shoots' }] },
   { id: 'jump', groups: [{ keys: ['Space'], text: 'Jump' }], touch: [{ keys: [], text: 'Tap Jump' }] },
-  { id: 'auto', groups: [{ keys: ['E'], text: 'Turn on auto fire' }], when: (s) => !s.touch && !s.auto },
+  { id: 'auto', session: true, groups: [{ keys: ['E'], text: 'Turn on auto fire' }], when: (s) => !s.touch && !s.auto },
 ];
 
 const FIRST_TIPS = [
@@ -35,6 +35,7 @@ const read = (key) => new Set(JSON.parse(localStorage.getItem(key) || '[]'));
 const write = (key, set) => localStorage.setItem(key, JSON.stringify([...set]));
 
 const learned = read(KEY);
+for (const hint of HINTS) if (hint.session) learned.delete(hint.id);
 const told = read(TIPS_KEY);
 const progress = {};
 let shown = null, idle = 0, cheerUntil = 0, last = 0;

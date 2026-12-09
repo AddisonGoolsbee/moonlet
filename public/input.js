@@ -8,7 +8,7 @@ import { coarse, canvas, clamp } from './scene.js';
 import { play } from './sound.js';
 import { startTour, leaveTour, stopKillcam, tour } from './camera.js';
 import { pick, abilityState } from './ui.js';
-import { me, ability, takeOff, AUTO_KEY } from './motion.js';
+import { me, ability, takeOff } from './motion.js';
 
 export const keys = new Set();
 const PICK_KEYS = { Digit1: 0, Digit2: 1, Digit3: 2 };
@@ -155,7 +155,6 @@ function press(code, repeat) {
   if (!e.repeat && e.code === 'KeyG' && me.ascend) send({ t: 'ascend' });
   if (!e.repeat && e.code === 'KeyE') {
     me.auto = !me.auto;
-    localStorage.setItem(AUTO_KEY, me.auto ? 'on' : 'off');
     hud.toast(me.auto ? 'Auto fire on' : 'Auto fire off');
     coach.did('shoot');
     coach.did('auto');

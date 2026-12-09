@@ -90,7 +90,7 @@ for (const kind of ['crown', 'boss', 'swarm', 'ship']) {
 }
 
 const listeners = { play() {}, tour() {}, leaveTour() {}, pick() {}, respawn() {}, home() {} };
-const health = { hp: 0, maxHp: 1, regen: null, waitMax: 0, left: '1', seconds: 0, slowed: false, burning: false, stand: undefined };
+const health = { hp: 0, maxHp: 1, regen: null, charged: 0, slowed: false, burning: false, stand: undefined };
 const level = { n: Infinity, into: 0, need: 1, cls: '' };
 const score = { mine: 0, top: 0 };
 let owned = new Map();
@@ -155,7 +155,6 @@ window.addEventListener('keydown', (e) => {
   respawn();
 });
 
-const HEART = html`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21C6 16.5 2.5 13 2.5 8.8 2.5 6 4.7 4 7.2 4c1.9 0 3.6 1 4.8 2.8C13.2 5 14.9 4 16.8 4c2.5 0 4.7 2 4.7 4.8 0 4.2-3.5 7.7-9.5 12.2z"/></svg>`;
 const markView = (id, cls) => html`<i class="mark mark--${cls}"><svg viewBox="0 0 24 24" aria-hidden="true">${unsafeSVG(CARD_ICONS[id])}</svg></i>`;
 
 function drawHealth() {
@@ -172,11 +171,13 @@ function drawHealth() {
       ${health.burning ? markView('ember', 'fire') : nothing}
       ${health.slowed ? markView('frost', 'frost') : nothing}
     </span>
-    <div class="hp">
-      <i class="hp__ghost" style="width: ${width}"></i>
-      <i class="hp__fill" style="width: ${width}"></i>
-    </div>
-    <span class="vitals__regen">${regen ? html`<i class="regen__heart" style="--left: ${regen === 'heal' ? 0 : health.left}">${HEART}${HEART}</i><b>${regen === 'heal' ? '+' : `${Math.ceil(health.seconds)}s`}</b>` : nothing}</span>`, vitals);
+    <div class="vitals__bars">
+      <div class="hp">
+        <i class="hp__ghost" style="width: ${width}"></i>
+        <i class="hp__fill" style="width: ${width}"></i>
+      </div>
+      <div class="regen ${regen ? 'is-on' : ''}"><i style="width: ${(health.charged * 100).toFixed(1)}%"></i></div>
+    </div>`, vitals);
 }
 
 function drawBars() {
@@ -318,14 +319,9 @@ export const hud = {
     if (hit) shake(vitals.querySelector('.hp'));
   },
 
-  setRegen(state, seconds) {
-    if (state !== health.regen) health.waitMax = 0;
+  setRegen(state, charged) {
     health.regen = state;
-    if (state === 'wait') {
-      health.waitMax = Math.max(health.waitMax, seconds);
-      health.left = health.waitMax > 0 ? (seconds / health.waitMax).toFixed(3) : '0';
-      health.seconds = seconds;
-    }
+    health.charged = state === 'heal' ? 1 : charged;
     drawHealth();
   },
 
