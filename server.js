@@ -87,6 +87,7 @@ export function onMove(pl, d, now) {
     pl.mv = d[7] === 0 ? 0 : 1;
   }
   pl.glideHeld = (d[6] & 8) === 8;
+  fall(pl, now);
   if (d[6] & 1) hop(pl, was, now);
   if (d[6] & 4) slam(pl, now);
   if (d[6] & 2) dive(pl, was, now);
@@ -178,7 +179,7 @@ function slam(pl, now) {
 
 function dive(pl, was, now) {
   const wet = swimming(pl) || wetAt(was);
-  if (!pl.dead && !pl.piloting && !pl.zip && !pl.diveUntil && !hotHands(pl) && wet && now - pl.surfacedAt >= SWIM.diveCooldown * 1000 - INTENT_SLACK_MS) {
+  if (!pl.dead && !pl.piloting && !pl.zip && !pl.diveUntil && !pl.air && !hotHands(pl) && wet && now - pl.surfacedAt >= SWIM.diveCooldown * 1000 - INTENT_SLACK_MS) {
     Object.assign(pl, { air: null, diveAt: now, diveUntil: now + SWIM.diveTime * 1000 });
     return;
   }
@@ -276,7 +277,7 @@ export function onRespawn(pl, now) {
   if (pl.dead && now >= pl.respawnAt) respawn(pl, now);
 }
 
-export const swimming = (pl) => wetAt(pl.p);
+export const swimming = (pl) => !pl.air && wetAt(pl.p);
 export const isGiant = (pl) => state.timed !== null && state.timed.k === 'giant' && state.timed.target === pl.id;
 const paceSize = (pl) => sizeOf(pl.level);
 export const sizeFor = (pl) => sizeOf(pl.level) * (pl.id === reign.id ? 1 + REIGN.giant * reign.stage : 1) * (isGiant(pl) ? EVENTS.giant.scale : 1);

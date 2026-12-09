@@ -372,6 +372,8 @@ function boardShip(now) {
     state.ship.pilot = pl.id;
     state.ship.fuel = EVENTS.ship.fuel;
     pl.piloting = 'ship';
+    pl.air = null;
+    pl.y = 0;
     pl.fireAt = 0;
     pl.actAt = 0;
     broadcast({ t: 'ev', k: 'shipfly', name: pl.name, dur: EVENTS.ship.fuel });
@@ -517,7 +519,7 @@ export function becomeMoon(pl, now) {
     state: 2, p: pl.p, dir: pl.f, hp: maxHp, maxHp, left: ASCEND.duration, pilot: pl.id, name: pl.name, hunt: 0,
     ringIn: 0, spawnIn: 0, ringAt: now + ASCEND.ringEvery * 1000, hits: new Map(), walker: newWalker(),
   };
-  Object.assign(pl, { piloting: 'moon', fireAt: 0, actAt: 0, meDirty: true });
+  Object.assign(pl, { piloting: 'moon', air: null, y: 0, fireAt: 0, actAt: 0, meDirty: true });
   broadcast({ t: 'ev', k: 'ascend', name: pl.name, dur: ASCEND.duration });
 }
 

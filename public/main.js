@@ -3195,7 +3195,7 @@ function updateMe(dt, now) {
   me.moving = false;
   if (!me.dead) {
     const dashing = now < me.dashUntil, held = mouseFire || keys.has('Enter') || keys.has('KeyF'), firing = held || me.auto;
-    me.swimming = !me.pilot && !me.zip && state.world.height(me.p.x, me.p.y, me.p.z) < SWIM.depth + state.sea;
+    me.swimming = !me.pilot && !me.zip && !me.air && state.world.height(me.p.x, me.p.y, me.p.z) < SWIM.depth + state.sea;
     const wasDiving = me.diving;
     const wasSwimming = me.wet;
     me.wet = me.swimming;
