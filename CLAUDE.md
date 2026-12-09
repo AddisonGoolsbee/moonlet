@@ -2,14 +2,11 @@
 
 ## Always work in a worktree
 
-Several Claude sessions work on this repo at once, all landing on `main`. Never edit files or commit in the main checkout (`~/Documents/coding/moonlet`). It stays on a clean `main`, and is only used to land finished work.
+The default branch is `candidate`. `main` is the production branch. Only the Game checks workflow advances it. Direct pushes to `main` bypass the checks and immediately reach production.
 
-1. Start every change in its own worktree: `git worktree add -b <branch> .worktrees/<branch> main`, then `ln -s ../../node_modules .worktrees/<branch>/node_modules`. Subagents get `isolation: "worktree"`. Run `tools/port` in the new worktree before starting any server (see Ports).
-2. Commit on the branch. When it is done and verified, `git rebase main` in the worktree and verify again.
-3. Land from the main checkout with `git merge --ff-only <branch>`, then `git push origin main`. If the fast-forward fails because `main` moved, rebase and retry. Never force push.
-4. Remove the worktree and branch after landing (`git worktree remove .worktrees/<branch>`, `git branch -d <branch>`).
-
-A subagent in an isolated worktree cannot run git in the main checkout, so the session that spawned it does step 3.
+1. Fetch `origin` and make a dedicated worktree from `origin/candidate`. Link its dependencies and run `tools/port` before starting a server.
+2. Commit on the worktree branch. When authorized to publish, fetch and rebase onto `origin/candidate`, then push `HEAD:refs/heads/candidate` without force. If another session landed first, fetch and rebase again.
+3. Check the Game checks run for that exact SHA. A passing candidate fast-forwards `main`. A failed test or diverged production branch leaves `main` alone. Verify the SHA on `main` before reporting a release. Remove the worktree only after landing.
 
 Before moving code between files (splitting `server.js`, `public/main.js` or `public/models.js` into modules), check with other busy moonlet sessions (`ListAgents`), because git cannot carry their in-flight hunks across a move.
 
@@ -61,4 +58,4 @@ journalctl --utc -u moonlet -u moonlet-pull --since '2026-12-09 20:45 UTC' --unt
 
 Use the process ID and world seed to group records. An occupied world writes `world-health` once a minute with its player count, longest tick gap, longest simulation tick and memory use. A gap or tick of at least 500 ms writes `tick-stall` when the server can run again. `world-crash` precedes Node's fatal stack trace. A browser with a working socket can report a frame or message exception, graphics loss, or a long gap between frames or snapshots. `client-fault` records have a visitor number and, for exceptions in the bundle, the filename, line and column. Match these to the same build in `build/maps`. Client reports are rate limited and omit player names, room codes, URLs and error text. A killed or disconnected browser cannot guarantee a final report.
 
-For a shell impact regression, run a local worktree with `TEST_CLASS=lobber npm run dev`. Join from two tabs and fire until a shell lands. Both tabs must keep drawing. Repeat with `TEST_CLASS=gloop` to exercise the other impact sound. `npm test` checks for undefined identifiers across the game and exercises frame recovery and the journal field limits.
+For a shell impact regression, run a local worktree with `TEST_CLASS=lobber npm run dev`. Join from two tabs and fire until a shell lands. Both tabs must keep drawing. Repeat with `TEST_CLASS=gloop` to exercise the other impact sound. `npm test` checks for undefined identifiers across the game and exercises frame recovery and the journal field limits. Set `CHROME` to a local Chrome executable and run `npm run test:multiplayer` to check both shell impacts, subsequent draws and keyboard input with four WebSocket clients and one browser. CI runs this on the minified production bundle, skipping only HTTP precompression. The smoke test has a 30 second deadline and uses at most two CPUs on Linux.

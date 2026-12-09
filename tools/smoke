@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+if [ "$(uname -s)" = Linux ]; then
+  cores=$(python3 -c 'import os;print(",".join(map(str, sorted(os.sched_getaffinity(0))[:2])))')
+  export GOMAXPROCS=2 LP_NUM_THREADS=2
+  exec nice -n 19 taskset -c "$cores" node tools/smoke-multiplayer.js
+fi
+exec nice -n 19 node tools/smoke-multiplayer.js

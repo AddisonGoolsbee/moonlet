@@ -329,6 +329,7 @@ function countByType(things) {
 
 function pack(file, data) {
   fs.writeFileSync(file, data);
+  if (process.env.MOONLET_PRECOMPRESS === '0') return;
   fs.writeFileSync(`${file}.br`, zlib.brotliCompressSync(data, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: data.length } }));
   fs.writeFileSync(`${file}.gz`, zlib.gzipSync(data, { level: 9 }));
 }

@@ -1,0 +1,1 @@
+Read CLAUDE.md for worktrees, local ports, and release instructions. Base work on `origin/candidate`. When authorized to push, push the worktree commit to `candidate`. Never push to `main`: Game checks promotes the exact tested commit there after the multiplayer replay passes.

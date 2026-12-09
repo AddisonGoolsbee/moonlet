@@ -1,15 +1,45 @@
 name: Game checks
-on: [push, pull_request]
+on:
+  push:
+    branches: [candidate]
+  pull_request:
+    branches: [candidate]
 permissions:
   contents: read
+concurrency:
+  group: game-checks-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 4
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: npm ci --no-audit --no-fund
       - run: npm test
+      - name: Five-player replay
+        run: CHROME="$(command -v google-chrome)" npm run test:multiplayer
+  promote:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/candidate'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: write
+    steps:
+      - name: Fast-forward main to the tested commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          candidate=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/candidate" --jq .object.sha)
+          if [ "$candidate" != "$GITHUB_SHA" ]; then
+            echo 'A newer candidate is waiting for its checks.'
+            exit 0
+          fi
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/main" -f sha="$GITHUB_SHA" -F force=false --jq .object.sha
