@@ -36,6 +36,8 @@ Addison playtests on that server while other sessions work on this Mac, and a st
 
 `node server.js --threat --runs 100` measures how dangerous each event, the piloted UFO (`ufo`) and the piloted moon (`ascend`) are: 10 bots play 6 minutes, then the scenario starts, and it prints deaths and health bars lost by cause. `--only ufo,meteor` picks scenarios and `none` is plain fighting for comparison. It runs about 250 simulated seconds per real second, so split a full sweep across a few processes.
 
+`node server.js --critters` measures how dangerous each critter type is: first one bot at human skill fights one critter 12 units away on open ground at levels 1, 5, 10 and 20 (`--runs` fights each, `--levels`, `--near`), then 10 bots play `--worlds` runs of `--minutes` in the full world, and it prints health bars and deaths each type causes, how fast it dies, the XP it pays and a summary ranked by threat. `--part fights` or `--part world` runs one half, `--only blob,golem` some types.
+
 `node tools/sound-player/build.js` bundles a page that plays every effect in `public/audio.js` through the game's audio engine and prints its path to open. It opens from disk, so the recordings in `public/sounds` (CC0, sources in `sources.txt`) stay silent there; they load when the page is served over http, as the game is.
 
 Judge world or model art from player height on several sides before landing it, not from one overhead capture.

@@ -7,7 +7,7 @@ if (SETTINGS) configureWorld(SETTINGS);
 
 export const ARGV = process.argv.slice(2);
 export const option = (name) => (ARGV.includes(`--${name}`) ? ARGV[ARGV.indexOf(`--${name}`) + 1] : undefined);
-export const CLI = ['duel', 'matrix', 'gap', 'ffa', 'arena', 'worker', 'cards', 'threat'].find((mode) => ARGV.includes(`--${mode}`));
+export const CLI = ['duel', 'matrix', 'gap', 'ffa', 'arena', 'worker', 'cards', 'threat', 'critters'].find((mode) => ARGV.includes(`--${mode}`));
 const CARDS_SEED = 4242;
 export const SEED = Number(option('seed') || process.env.SEED || (CLI === 'cards' ? CARDS_SEED : Math.floor(Math.random() * 1e6)));
 if (CLI) Math.random = mulberry32(SEED);

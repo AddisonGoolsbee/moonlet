@@ -16,7 +16,7 @@ import { hurtBoss, timedIs, holePull } from './events.js';
 const CRITTER_RESPAWN_S = [20, 40];
 const PACK = [3, 4];
 const PACK_SPREAD = 2.5;
-const TOUCH_GAP_S = 0.8;
+export const TOUCH_GAP_S = 0.8;
 const JINK_S = 0.3;
 const BURST_GAP_S = 0.15;
 const SPIT_BAND = [10, 16];
@@ -251,6 +251,7 @@ export function populateCritters() {
 
 export function removeCritter(critter, by) {
   critter.hp = 0;
+  critter.by = by;
   critters.delete(critter.id);
   slams.delete(critter);
   broadcast({ t: 'cx', id: critter.id, by });

@@ -14,6 +14,7 @@ import { shuffled, events, EVENT_FIRST, EVENT_CYCLE } from '../server/events.js'
 import { HOUSE_BRAIN, BOT_SKILL, addBot, BOT_THINK_S, botSense, botClose, sense, book } from '../server/bots.js';
 import { runCards } from './cards.js';
 import { runThreat } from './threat.js';
+import { runCritters } from './critters.js';
 
 const DUEL_SPREAD = [20, 30];
 const DUEL_LIMIT_S = 90;
@@ -61,7 +62,7 @@ export function step() {
   simulate(clock.ms, TICK_MS / 1000);
 }
 
-function duelist({ cls, level, cards = true, deck = [], ideal = false, brain = HOUSE_BRAIN, skill = BOT_SKILL }, spot) {
+export function duelist({ cls, level, cards = true, deck = [], ideal = false, brain = HOUSE_BRAIN, skill = BOT_SKILL }, spot) {
   const bot = addBot(clock.ms, brain, skill);
   Object.assign(bot, { p: spot.slice(), frozen: true });
   Object.assign(bot, { was: bot.p, f: tangent(bot.p, Math.abs(bot.p[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]) });
@@ -303,7 +304,7 @@ function runArena() {
 export function runCli() {
   arena.world = CLI === 'ffa' || CLI === 'threat';
   const began = performance.now(), start = clock.ms;
-  ({ duel: runDuel, matrix: runMatrix, gap: runGap, ffa: runFfa, arena: runArena, cards: runCards, threat: runThreat })[CLI]();
+  ({ duel: runDuel, matrix: runMatrix, gap: runGap, ffa: runFfa, arena: runArena, cards: runCards, threat: runThreat, critters: runCritters })[CLI]();
   const real = (performance.now() - began) / 1000, simulated = (clock.ms - start) / 1000;
   console.log(`seed ${SEED}: ${Math.round(simulated)} simulated seconds in ${real.toFixed(1)} real seconds, ${Math.round(simulated / real)} simulated seconds per real second`);
 }
