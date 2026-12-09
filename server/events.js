@@ -1,9 +1,9 @@
-import { EVENTS, R, sunDirection, isNight, xpNeed, PLACES, PLACE_SCALE, EVOLVE_LEVELS, LEVEL_CAP, REIGN, SHOT_KIND, ASCEND } from '../shared/world.js';
+import { EVENTS, R, xpNeed, PLACES, PLACE_SCALE, EVOLVE_LEVELS, LEVEL_CAP, REIGN, SHOT_KIND, ASCEND } from '../shared/world.js';
 import { SETTINGS, CLI } from './config.js';
 import { state, players, falling, critters, reign, shots, clock } from './state.js';
 import { tangent, advance, dist, pickOne, spawnPoints, randomLand, scatter, unit, r4, nodes, between, r2, lm, PLAIN_NODES, randomTangent, rotate, carry, flip } from './planet.js';
 import {
-  eclipsed, dark, hurtPlayer, regrowAt, addZone, runSpeed, marked, isDiving, humanCount, canAscend,
+  hurtPlayer, regrowAt, addZone, runSpeed, marked, isDiving, humanCount, canAscend,
   respawn, unDive, relocate,
 } from '../server.js';
 import { broadcast, rockView, shotView, send, broadcastRoster } from './net.js';
@@ -15,7 +15,6 @@ const WARDEN_GAP = 3.5;
 const METEOR_NEAR = 9;
 const METEOR_NEAR_SHARE = 0.8;
 const FINALE_CROWD = 20;
-const DARK_TRIES = 40;
 const FINALE_BURN_RADIUS = 8;
 const GOLD_RING = [16.5, 23.5];
 const SWARM_SPREAD = 5;
@@ -70,27 +69,13 @@ function spawnPointNear(p, want) {
   return best.slice();
 }
 
-function shadeAt(r, at) {
-  const then = sunDirection(at, [0, 0, 0]);
-  return (p) => eclipsed() || isNight(p, then, r / R);
+function meteorTarget() {
+  const alive = [...players.values()].filter((pl) => !pl.dead);
+  return alive.length && Math.random() < METEOR_NEAR_SHARE ? scatter(pickOne(alive).p, METEOR_NEAR) : randomLand();
 }
 
-function darkLand(shaded) {
-  for (let i = 0; i < DARK_TRIES; i++) {
-    const p = randomLand();
-    if (shaded(p)) return p;
-  }
-  return null;
-}
-
-function meteorTarget(shaded) {
-  const prey = [...players.values()].filter((pl) => !pl.dead && dark(pl.p));
-  const p = prey.length && Math.random() < METEOR_NEAR_SHARE ? scatter(pickOne(prey).p, METEOR_NEAR) : null;
-  return p && shaded(p) ? p : darkLand(shaded);
-}
-
-function crowdSpot(fits = () => true) {
-  const alive = [...players.values()].filter((pl) => !pl.dead && fits(pl.p));
+function crowdSpot() {
+  const alive = [...players.values()].filter((pl) => !pl.dead);
   let best = null, bestCount = 0;
   for (const pl of alive) {
     const count = alive.filter((other) => dist(pl.p, other.p) <= FINALE_CROWD).length;
@@ -99,7 +84,7 @@ function crowdSpot(fits = () => true) {
       bestCount = count;
     }
   }
-  return best;
+  return best ?? randomLand();
 }
 
 function rockSpec(kind) {
@@ -148,13 +133,11 @@ function runMeteor(now, dt) {
   state.meteor.nextIn -= dt;
   if (state.meteor.left > 0 && state.meteor.nextIn <= 0) {
     state.meteor.nextIn += cfg.every;
-    const p = meteorTarget(shadeAt(cfg.radius, now + cfg.warn * 1000));
-    if (p) dropRock(p, cfg.warn, 'shower', now);
+    dropRock(meteorTarget(), cfg.warn, 'shower', now);
   }
   if (state.meteor.left <= 0 && !state.meteor.finale) {
     state.meteor.finale = true;
-    const shaded = shadeAt(cfg.finaleRadius, now + cfg.finaleWarn * 1000), p = crowdSpot(shaded) ?? darkLand(shaded);
-    if (p) dropRock(p, cfg.finaleWarn, 'big', now);
+    dropRock(crowdSpot(), cfg.finaleWarn, 'big', now);
   }
   if (!state.meteor.finale || falling.some((rock) => rock.kind === 'shower' || rock.kind === 'big')) return true;
   state.meteor = null;
@@ -605,7 +588,7 @@ const EVENT_START = {
   shuffle: () => startTimed('shuffle', null, { tickIn: EVENTS.shuffle.delay }),
   fog: () => startTimed('fog', null),
   potato: startPotato,
-  blackhole: () => startTimed('blackhole', null, { p: spawnPointNear(crowdSpot() ?? randomLand(), EVENTS.blackhole.near).map(r4) }),
+  blackhole: () => startTimed('blackhole', null, { p: spawnPointNear(crowdSpot(), EVENTS.blackhole.near).map(r4) }),
   giant: startGiant,
 };
 

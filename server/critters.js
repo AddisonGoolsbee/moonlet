@@ -1,11 +1,11 @@
-import { CRITTERS, PLACES, R, PLACE_SCALE, CRITTER_KEYS, noSlows, ABILITY, EVENTS, JUMP_DODGE, SHOT_KIND, ENRAGE, sunDirection } from '../shared/world.js';
+import { CRITTERS, PLACES, R, PLACE_SCALE, CRITTER_KEYS, noSlows, ABILITY, EVENTS, JUMP_DODGE, SHOT_KIND, ENRAGE } from '../shared/world.js';
 import { SETTINGS } from './config.js';
-import { critters, state, players, shots, sun } from './state.js';
+import { critters, state, players, shots } from './state.js';
 import {
   spawnPoints, highPoints, lm, NO_NODES, bucket, heightAt, world, LAND_MIN, unit, advance, dist, tangent, rotate, cellOf, randomTangent, scatter, between, flip, CRITTER_BODY, r4, SENTINEL_SENSE,
 } from './planet.js';
 import {
-  farFromPlayers, trimOwned, untouchable, nearestFoe, hurtPlayer, dark,
+  farFromPlayers, trimOwned, untouchable, nearestFoe, hurtPlayer, eclipsed,
   trackMotion,
 } from '../server.js';
 import { broadcast, shotView } from './net.js';
@@ -356,7 +356,7 @@ function critterTick(critter, now, dt) {
   if (timedIs('blackhole') && drawIn(critter, now, dt)) return;
   const { def } = critter;
   if (def.sense === 0) return;
-  const mad = critter.owner === 0 && (critter.frenzy || dark(critter.p));
+  const mad = critter.owner === 0 && (critter.frenzy || eclipsed());
   critter.touchIn -= dt;
   critter.phaseLeft -= dt;
   const prey = preyOf(critter, critter.prey ? Infinity : critter.sense * (mad ? ENRAGE.sense : 1), now);
@@ -528,7 +528,7 @@ function smash(critter, prey, now) {
   critter.leapAt = now + leap.every * 1000;
   critter.smash = { from: critter.p, to, dir, angle: dist(critter.p, to) / R, at, until: at + leap.seconds * 1000, up: false };
   slams.add(critter);
-  broadcast({ t: 'warn', id: critter.id, ms: leap.wind * 1000 });
+  broadcast({ t: 'warn', id: critter.id, ms: leap.wind * 1000, to: to.map(r4), air: leap.seconds * 1000 });
   return true;
 }
 
@@ -567,7 +567,6 @@ export function refillCritters(dt) {
 }
 
 export function tickCritters(now, dt) {
-  sunDirection(now, sun);
   for (const critter of critters.values()) {
     trackMotion(critter, dt);
     critterTick(critter, now, dt);

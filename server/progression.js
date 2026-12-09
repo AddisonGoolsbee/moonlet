@@ -1,10 +1,10 @@
 import {
-  xpTotal, PLAYER_RADIUS, PLAYER_HEIGHT, EVOLVE_LEVELS, CLASSES, evolutionsOf, maxHpAt, ASCEND, EVENTS, deriveStats, ABILITY, RARITY_WEIGHTS, DARK_XP, xpNeed, REIGN, LEVEL_CAP, CARDS,
+  xpTotal, PLAYER_RADIUS, PLAYER_HEIGHT, EVOLVE_LEVELS, CLASSES, evolutionsOf, maxHpAt, ASCEND, EVENTS, deriveStats, ABILITY, RARITY_WEIGHTS, xpNeed, REIGN, LEVEL_CAP, CARDS,
 } from '../shared/world.js';
 import { SETTINGS } from './config.js';
 import { state, bump, tally, reign, clock } from './state.js';
 import { pickOne } from './planet.js';
-import { sizeFor, isGiant, dark, REWARD } from '../server.js';
+import { sizeFor, isGiant, eclipsed, REWARD } from '../server.js';
 import { broadcastRoster, send } from './net.js';
 
 const XP_SCALE = Number(process.env.XP_SCALE || 1) * (SETTINGS ? SETTINGS.xp : 1);
@@ -68,7 +68,7 @@ export function evolve(pl, cls) {
 
 export function gainXp(pl, base, kind, name) {
   if (pl.dead || pl.frozen) return;
-  const n = Math.round(kind === 'kill' || kind === 'assist' ? base : base * XP_SCALE * pl.stats.xpGain * (dark(pl.p) ? DARK_XP : 1));
+  const n = Math.round(kind === 'kill' || kind === 'assist' ? base : base * XP_SCALE * pl.stats.xpGain * (eclipsed() ? EVENTS.eclipse.xp : 1));
   if (n <= 0) return;
   if (pl.bot) pl.bot.rew += REWARD.xp * Math.min(REWARD.xpCap, n / xpNeed(pl.level));
   if (pl.id === reign.id && reign.stage < REIGN.stages) reign.into = Math.min(REIGN.steps[reign.stage], reign.into + n);

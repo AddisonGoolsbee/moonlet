@@ -1,4 +1,4 @@
-import { BASE_STATS, DARK_XP, LUCKY, REIGN } from '../shared/world.js';
+import { BASE_STATS, LUCKY, REIGN } from '../shared/world.js';
 
 const KEY = 'moonlet.coach';
 const TIPS_KEY = 'moonlet.tips';
@@ -26,8 +26,6 @@ const TIPS = [
   ['springs', 'Hot springs heal you fast, but you cannot shoot while you soak.'],
   ['pod', 'Shoot a red pod next to an enemy. The blast hurts them, never you.'],
   ['big', 'Big trees and big rocks pay several times what small ones do.'],
-  ['night', `The dark side pays ${Math.round((DARK_XP - 1) * 100)}% more. Critters there are faster and meaner.`],
-  ['meteor', 'Meteors only fall on the dark side. You always start in the sun.'],
   ['bounty', 'The crown holder is worth a bigger bounty. Gang up on them.'],
   ['regen', `You heal after ${BASE_STATS.regenDelay} seconds without taking a hit. Break off and come back.`],
 ];

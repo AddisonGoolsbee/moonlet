@@ -53,8 +53,7 @@ export const xpTotal = (level) => {
   for (let i = 1; i < level; i++) sum += xpNeed(i);
   return sum;
 };
-export const BOUNTY_SHARE = 0.4;
-export const bounty = (score, multiplier) => Math.round(20 + score * Math.min(1, BOUNTY_SHARE * multiplier));
+export const bounty = (score, multiplier) => Math.round(20 + Math.min(score, xpTotal(LEVEL_CAP)) * multiplier);
 export const maxHpAt = (stats, level) => Math.round(stats.maxHp * (1 + 0.025 * (level - 1)));
 export const sizeOf = (level) => 1 + 0.03 * (level - 1);
 export const paceOf = (size) => 1.45 / Math.sqrt(size);
@@ -77,7 +76,6 @@ export function sunDirection(ms, out) {
   out[2] = Math.sin(a) / len;
   return out;
 }
-export const isNight = (p, sun, margin = 0) => p[0] * sun[0] + p[1] * sun[1] + p[2] * sun[2] < -0.1 - margin;
 
 export const MEND = { delay: 8, rate: 0.08 };
 
@@ -114,7 +112,6 @@ export const LEAP_RISE = 5;
 export const leapHeight = (share) => (share > 0 && share < 1 ? Math.sin(share * Math.PI) * LEAP_RISE : 0);
 export const critterBase = (def, leapShare) => (def.lift ?? 0) + leapHeight(leapShare);
 export const ENRAGE = { speed: 1.35, touch: 1.5, sense: 1.4 };
-export const DARK_XP = 1.5;
 
 export const ABILITY = {
   goo: { seconds: 3, radius: 3.2, dps: 7.48, slow: 0.28 },
@@ -188,7 +185,7 @@ export const EVENTS = {
   gold: { life: 45 },
   gravity: { duration: 30, scale: 0.35 },
   moon: { duration: 110, descend: 6, radius: 5, baseHp: 4000, hpPerHuman: 800, ringEvery: 3, ringShots: 16, shotSpeed: 15, shotRange: 70, shotDamage: 45, shotRadius: 0.75, spawnEvery: 9, speed: 1.6, xp: 1500 },
-  eclipse: { duration: 40 },
+  eclipse: { duration: 40, xp: 2 },
   bounty: { duration: 45, multiplier: 2 },
   hill: { duration: 45, radius: 14, every: 2, xp: 50, share: 0.08 },
   flood: { duration: 35, rise: 1.4, swell: 5 },

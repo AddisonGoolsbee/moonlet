@@ -415,6 +415,7 @@ export const handlers = {
     c.warnAt = performance.now();
     c.warnMs = m.ms;
     if (c.key === 'popper') telegraph(c, ringMark(c.p, CRITTERS.popper.fuse.radius + PLAYER_RADIUS, ringFor(c.owner)), 0);
+    if (c.key === 'golem') telegraph(c, ringMark(m.to ? new THREE.Vector3(m.to[0], m.to[1], m.to[2]).normalize() : c.p, CRITTERS.golem.slam.radius + PLAYER_RADIUS, ringFor(c.owner)), m.air || 0, Boolean(m.to));
     if (c.key === 'charger') telegraph(c, laneMark(CRITTERS.charger.radius + PLAYER_RADIUS, CRITTERS.charger.charge.speed * CRITTERS.charger.charge.seconds, ringFor(c.owner)), CRITTERS.charger.charge.seconds * 1000);
     play(c.key === 'popper' ? 'sentinelZap' : 'stomp', nearness(c.p) * 0.6);
   },
@@ -658,7 +659,7 @@ export const handlers = {
       banner(`${m.name} survived`, 'The giant shrinks back down, a lot richer', 'reign');
     } else if (m.k === 'eclipse') {
       setTimed('eclipse', '', until);
-      banner('Eclipse', 'The whole planet is dark', 'eclipse');
+      banner('Eclipse', 'Critters enraged, points doubled', 'eclipse');
       play('eclipseStart');
     } else if (m.k === 'bounty' && m.id) {
       setTimed('bounty', m.name, until);

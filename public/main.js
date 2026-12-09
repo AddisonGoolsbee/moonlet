@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   R, PLACE_SCALE, LEVEL_CAP, NODE_TYPES, CRITTER_KEYS, EVENTS, SHOT_KIND, BASE_STATS, CLASSES, PLACES, ABILITY, GRAVITY, SHOT_ALT,
-  AIR_DODGE, PLAYER_HEIGHT, PLAYER_RADIUS, SWIM, CRITTERS, LAUNCH_FADE, MAX_ELEVATION, JUMP_COOLDOWN, ASCEND, sizeOf, paceOf, shotRange, shotAltitude, spreadOf, sunDirection, isNight,
+  AIR_DODGE, PLAYER_HEIGHT, PLAYER_RADIUS, SWIM, CRITTERS, LAUNCH_FADE, MAX_ELEVATION, JUMP_COOLDOWN, ASCEND, sizeOf, paceOf, shotRange, shotAltitude, spreadOf, sunDirection,
   JUMP_GRAVITY, FIRE_CEILING, NODE_PAD, WARP, MEND, LUCKY, arc, arcY, arcV, diveY, noSlows, slowShare, slowPace, leapHeight, critterBase, diveScale,
 } from '../shared/world.js';
 import { ROOM_CODE } from '../shared/rooms.js';
@@ -862,7 +862,6 @@ function buildPlaces() {
   });
   scene.add(rocks);
   capMesh(places.springs, 8.6 * PLACE_SCALE, R + 0.09, new THREE.MeshBasicMaterial({ color: '#5ff2d6', transparent: true, opacity: 0.86, depthWrite: false }));
-  ringMark(places.springs, PLACES.springs.radius * PLACE_SCALE, RING_GOLD, 0.09);
   buildLava(L);
   for (const p of L.holes) {
     const dir = vec(p);
@@ -2021,7 +2020,7 @@ function updateCritters(dt) {
     mesh.setMatrixAt(i, tmpM.compose(tmpC, tmpQ, tmpS));
     const owner = c.owner ? roster.get(c.owner) : null;
     if (owner) tmpColor.setHSL(owner.hue / 360, 0.8, 0.62).multiplyScalar(1.6);
-    else if (c.key !== 'shard' && c.key !== 'golden' && (eclipse || c.p.x * sunNow[0] + c.p.y * sunNow[1] + c.p.z * sunNow[2] < -0.1)) tmpColor.setRGB(1.7, 0.7, 0.7);
+    else if (c.key !== 'shard' && c.key !== 'golden' && eclipse) tmpColor.setRGB(1.7, 0.7, 0.7);
     else tmpColor.setScalar(1);
     mesh.setColorAt(i, tmpColor.addScalar(c.flash * 2.5));
     counts[c.key] = i + 1;
@@ -2036,22 +2035,22 @@ function updateCritters(dt) {
 
 const telegraphs = new Map();
 
-export function telegraph(c, mark, dashMs) {
+export function telegraph(c, mark, dashMs, landing = false) {
   if (telegraphs.has(c.id)) dropMark(telegraphs.get(c.id).mark);
-  telegraphs.set(c.id, { mark, dashMs });
+  telegraphs.set(c.id, { mark, dashMs, landing });
 }
 
 function updateTelegraphs() {
   const now = performance.now();
   for (const [id, t] of telegraphs) {
-    const c = critters.get(id), since = now - c?.warnAt;
+    const c = critters.get(id), since = now - c?.warnAt, fillMs = c?.warnMs + (t.landing ? t.dashMs : 0);
     if (!c || c.dying || since >= c.warnMs + t.dashMs) {
       dropMark(t.mark);
       telegraphs.delete(id);
       continue;
     }
-    if (since < c.warnMs) placeMark(t.mark, c.p, c.f);
-    setMark(t.mark, Math.min(1, since / c.warnMs), since < c.warnMs ? ringPulse() : 1);
+    if (!t.landing && since < c.warnMs) placeMark(t.mark, c.p, c.f);
+    setMark(t.mark, Math.min(1, since / fillMs), since < fillMs ? ringPulse() : 1);
   }
 }
 
@@ -3345,7 +3344,7 @@ function updateMe(dt, now) {
     const soaking = inSprings();
     if (!me.toldSprings && inPlace(places.springs, (PLACES.springs.radius + 6) * PLACE_SCALE)) {
       me.toldSprings = true;
-      hud.toast('Hot springs. Stand in the gold ring to heal. No shooting while you soak.');
+      hud.toast('Hot springs. Stand in the water to heal. No shooting while you soak.');
     }
     if (soaking && me.hp < me.maxHp && now >= me.soakAt) {
       me.soakAt = now + 450;
@@ -3356,7 +3355,7 @@ function updateMe(dt, now) {
         burst(tmpA.copy(mine.av.group.position).addScaledVector(me.p, 0.6), me.p, '#6dff9a', 5, 2.4, 0.8);
       }
     }
-    hud.setTag(moonPilot() ? 'Click throws moon rocks' : me.pilot ? 'Look down to aim closer' : avatars.get(me.id)?.prot ? 'Spawn shield' : soaking ? 'Hot springs: healing, no shooting' : me.diving ? 'Diving: nothing can hit you' : me.swimming ? 'Swimming: no shooting' : eventOn('eclipse') || isNight(me.p.toArray(), sunNow) ? 'Dark: more points, more danger' : eventOn('gravity') ? 'Low gravity' : me.heat >= 1 ? 'Spun up: top fire rate, slow walk' : me.heat > 0 ? 'Spinning up' : me.auto ? 'Auto fire on' : null);
+    hud.setTag(moonPilot() ? 'Click throws moon rocks' : me.pilot ? 'Look down to aim closer' : avatars.get(me.id)?.prot ? 'Spawn shield' : soaking ? 'Hot springs: healing, no shooting' : me.diving ? 'Diving: nothing can hit you' : me.swimming ? 'Swimming: no shooting' : eventOn('gravity') ? 'Low gravity' : me.heat >= 1 ? 'Spun up: top fire rate, slow walk' : me.heat > 0 ? 'Spinning up' : me.auto ? 'Auto fire on' : null);
     if (me.stats.ramp && held && now - me.lastFire < 500) me.heat = Math.min(1, me.heat + dt / ABILITY.ramp.time);
     else if (!held || now - me.lastFire > 600) me.heat = 0;
     const rate = (moonPilot() ? ASCEND.rocks.rate : me.pilot ? EVENTS.ship.laser.rate : me.stats.fireRate * (me.stats.ramp ? 1 + (me.stats.ramp - 1) * me.heat : 1)) * 0.97;

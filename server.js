@@ -1,14 +1,14 @@
 import {
   R, TICK_MS, JUMP_DODGE, PLAYER_RADIUS, EVOLVE_LEVELS, PROTECT_MS, RESPAWN_MS,
-  DEATH_LEVEL_KEEP, REIGN, ASCEND, STOMP_RADIUS, STOMP_FALLOFF, STOMP_HOP, SWIM, SPAWN_CLEARANCE, LUCKY, maxHpAt, bounty, sizeOf, paceOf, sunDirection, isNight,
+  DEATH_LEVEL_KEEP, REIGN, ASCEND, STOMP_RADIUS, STOMP_FALLOFF, STOMP_HOP, SWIM, SPAWN_CLEARANCE, LUCKY, maxHpAt, bounty, sizeOf, paceOf,
   ABILITY, PLACES, PLACE_SCALE, EVENTS, SHOT_KIND, CLASSES, evolutionsOf,
   classForLevel, deriveStats, MEND, MAX_ELEVATION, PLAYER_HEIGHT, JUMP_GRAVITY, GRAVITY, JUMP_COOLDOWN,
   WARP, arc, arcY, arcV, arcLeft, diveY, noSlows, diveScale,
 } from './shared/world.js';
 import { CLI, ROOM } from './server/config.js';
-import { clock, critters, players, reign, state, bump, tally, shots, zones, conns, arena, sun } from './server/state.js';
+import { clock, critters, players, reign, state, bump, tally, shots, zones, conns, arena } from './server/state.js';
 import {
-  lm, spawnPoints, dist, unit, tangent, advance, cellOf, r4, heightAt, pickOne, dot, nodes, PLAIN_NODES, rollLucky,
+  lm, spawnPoints, dist, unit, tangent, advance, cellOf, r4, heightAt, pickOne, nodes, PLAIN_NODES, rollLucky,
   world,
 } from './server/planet.js';
 import { broadcast, send, broadcastRoster, shotView, zoneView, snapshot, flushMe, upkeep, startRoom, startServer } from './server/net.js';
@@ -46,7 +46,6 @@ const HAZARD_S = HAZARD_TICKS * TICK_MS / 1000;
 
 const STOMP_GUARD = 0.5;
 
-const SPAWN_SUN = 1 / 3;
 const RUSH_REGROW_MS = 4000;
 const LAVA = { id: 0, name: 'the lava' };
 const FIRE = { id: 0, name: 'the fire' };
@@ -292,7 +291,6 @@ export const shielded = (pl, now) => !pl.dead && now < pl.shieldUntil;
 export const untouchable = (pl, now) => pl.piloting || isDiving(pl, now) || isProtected(pl, now);
 export const inSprings = (pl) => !pl.air && dist(pl.p, lm.springs) <= PLACES.springs.radius * PLACE_SCALE;
 export const eclipsed = () => state.timed !== null && state.timed.k === 'eclipse';
-export const dark = (p) => eclipsed() || isNight(p, sun);
 export const moonFoe = (id) => state.boss !== null && state.boss.state === 2 && state.boss.pilot !== id;
 
 export function farFromPlayers(points, self) {
@@ -322,17 +320,15 @@ function spawnGap(p, self, floor = 0) {
   return gap;
 }
 
-function spawnPointFor(self, now) {
-  sunDirection(now, sun);
-  const sunny = [...spawnPoints].sort((a, b) => dot(b, sun) - dot(a, sun)).slice(0, Math.ceil(spawnPoints.length * SPAWN_SUN));
-  const safe = sunny.filter((p) => spawnGap(p, self, SPAWN_CLEARANCE) >= SPAWN_CLEARANCE);
+function spawnPointFor(self) {
+  const safe = spawnPoints.filter((p) => spawnGap(p, self, SPAWN_CLEARANCE) >= SPAWN_CLEARANCE);
   if (safe.length) return farFromPlayers(safe, self);
-  const gaps = sunny.map((p) => spawnGap(p, self));
-  return sunny[gaps.indexOf(Math.max(...gaps))].slice();
+  const gaps = spawnPoints.map((p) => spawnGap(p, self));
+  return spawnPoints[gaps.indexOf(Math.max(...gaps))].slice();
 }
 
 function place(pl, now) {
-  pl.p = spawnPointFor(pl, now);
+  pl.p = spawnPointFor(pl);
   pl.was = pl.p;
   pl.f = tangent(pl.p, Math.abs(pl.p[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]);
   pl.y = 0;
