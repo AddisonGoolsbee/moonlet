@@ -2485,16 +2485,6 @@ body:not(.is-playing) .pointer {
 .logo span:nth-child(6) { --i: 5; --tilt: 3deg; }
 .logo span:nth-child(7) { --i: 6; --tilt: -6deg; }
 
-.pitch {
-  margin: -6px 0 2px;
-  padding: 5px 18px 7px;
-  background: var(--ink);
-  border-radius: 999px;
-  color: var(--paper);
-  font-size: clamp(14px, 1.3vw, 17px);
-  rotate: -1.5deg;
-}
-
 .join {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
