@@ -390,18 +390,16 @@ export function heal(pl, n) {
   if (pl.dead) return;
   pl.hp = Math.min(pl.maxHp, pl.hp + n);
   pl.hpDirty = true;
+  if (pl.standSpent) {
+    pl.standSpent = false;
+    pl.meDirty = true;
+  }
 }
 
 export const regenerating = (pl, now) => !pl.dead && pl.hp < pl.maxHp && now - pl.lastHurt >= pl.stats.regenDelay * 1000;
 
 function regenerate(pl, now, dt) {
-  if (regenerating(pl, now)) {
-    heal(pl, pl.stats.regenRate * pl.maxHp * dt);
-    if (pl.standSpent) {
-      pl.standSpent = false;
-      pl.meDirty = true;
-    }
-  }
+  if (regenerating(pl, now)) heal(pl, pl.stats.regenRate * pl.maxHp * dt);
   if (pl.hp < pl.maxHp && inSprings(pl)) heal(pl, PLACES.springs.heal * dt);
 }
 

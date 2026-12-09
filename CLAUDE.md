@@ -32,6 +32,8 @@ Addison playtests on that server while other sessions work on this Mac, and a st
 
 `node tools/test-rooms.js --port $(($(tools/port) + 1))` runs the end to end test of private games (HTTP API, WebSocket rooms, limits, idle shutdown, the start screen in headless Chrome) against servers it starts itself. Headless Chromium at full quality runs the game at a few frames a second, so time-based browser checks need `?lite`.
 
+`node server.js --cards --classes all` proves every upgrade card in about two seconds: players join through the real message handlers on the simulator clock, every card is checked against its text, and every class is checked for cards it is offered that do nothing for it. It needs no server and does not depend on machine load or sleep; the same `--seed` (4242 by default) always prints the same numbers. `--only chain,frost` runs some cards, and `--survey 420` has bots play the full world holding Chain Spark and reports how often a first hit finds a second target.
+
 `node tools/sound-player/build.js` bundles a page that plays every effect in `public/audio.js` through the game's audio engine and prints its path to open.
 
 Judge world or model art from player height on several sides before landing it, not from one overhead capture.

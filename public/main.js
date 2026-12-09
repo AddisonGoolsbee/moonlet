@@ -2142,7 +2142,9 @@ function updateMeteors() {
 
 const rings = [];
 export const bolts = [];
-export const BOLT_KINKS = 5;
+export const BOLT_KINKS = 7;
+const BOLT_S = 0.4;
+const BOLT_LAYERS = [[0.6, [0.08, 0.09, 0.22, 0.6]], [0.4, [1, 0.86, 0.12, 1]], [0.15, [1, 1, 0.92, 1]]];
 const EFFECTS = {
   ring: { geo: ringGeo, look: { side: THREE.DoubleSide } },
   flash: { geo: new THREE.IcosahedronGeometry(1, 2), look: { blending: THREE.AdditiveBlending } },
@@ -2169,6 +2171,26 @@ export function ringEffect(dir, altitude, from, to, seconds, color, hold) {
 
 export function flashEffect(pos, from, to, seconds, color) {
   effect('flash', from, to, seconds, color, false).position.copy(pos);
+}
+
+// A lightning bolt as ribbons turned to face the camera: a dark rim, a yellow body and a white core.
+export function boltMesh(line) {
+  const n = line.length, spots = [], tints = [], faces = [];
+  BOLT_LAYERS.forEach(([half, tint], layer) => {
+    for (let i = 0; i < n; i++) {
+      const along = tmpA.subVectors(line[Math.min(n - 1, i + 1)], line[Math.max(0, i - 1)]);
+      const side = tmpC.subVectors(camera.position, line[i]).cross(along).normalize().multiplyScalar(i === 0 || i === n - 1 ? half * 0.4 : half);
+      spots.push(line[i].x + side.x, line[i].y + side.y, line[i].z + side.z, line[i].x - side.x, line[i].y - side.y, line[i].z - side.z);
+      tints.push(...tint, ...tint);
+      const v = (layer * n + i) * 2;
+      if (i < n - 1) faces.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
+    }
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(spots, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(tints, 4));
+  geo.setIndex(faces);
+  return new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
 }
 
 function shellWarning(s) {
@@ -2201,14 +2223,40 @@ function updateRings(dt) {
   }
   for (let i = bolts.length - 1; i >= 0; i--) {
     const b = bolts[i];
-    b.t += dt / 0.22;
-    b.mesh.material.opacity = Math.max(0, 1 - b.t) * (Math.random() < 0.3 ? 0.4 : 1);
+    b.t += dt / BOLT_S;
+    b.mesh.material.opacity = Math.min(1, 2 - 2 * b.t) * (Math.random() < 0.25 ? 0.5 : 1);
     if (b.t < 1) continue;
     scene.remove(b.mesh);
     b.mesh.geometry.dispose();
     b.mesh.material.dispose();
     bolts.splice(i, 1);
   }
+}
+
+const AILMENT_S = 0.03;
+let ailmentT = 0;
+
+function updateAilments(dt, now) {
+  ailmentT += dt;
+  const puffs = Math.min(4, Math.floor(ailmentT / AILMENT_S));
+  if (!puffs) return;
+  ailmentT -= puffs * AILMENT_S;
+  const flare = (dir, top, width, burning, chilled) => {
+    if (!burning && !chilled) return;
+    tmpB.copy(dir).normalize();
+    for (let i = 0; i < puffs; i++) {
+      tmpA.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(width).addScaledVector(tmpB, R + ground(tmpB) + top * (0.2 + Math.random() * 0.7));
+      if (burning) drift(tmpA, tmpC.copy(tmpB).multiplyScalar(6 + Math.random() * 4), Math.random() < 0.5 ? '#ff5a14' : '#ffc23a', 2.8);
+      if (chilled) drift(tmpA, tmpC.copy(tmpB).multiplyScalar(3 + Math.random() * 3), Math.random() < 0.5 ? '#9fdcff' : '#ffffff', 2.2);
+    }
+    if (Math.random() < puffs * AILMENT_S * 4) flashEffect(tmpA.copy(tmpB).multiplyScalar(R + ground(tmpB) + top * 0.5), width * 0.4, width * 0.9, 0.25, burning ? '#ff7a2e' : '#9fdcff');
+  };
+  for (const c of critters.values()) {
+    if (!(c.burnUntil > now) && !(c.chillUntil > now)) continue;
+    const def = CRITTERS[c.key];
+    flare(c.p, critterBase(def, leapShare(c)) + def.height, 2 * def.radius, c.burnUntil > now, c.chillUntil > now);
+  }
+  for (const a of avatars.values()) if (a.burning && !a.dead) flare(a.p, a.y + 1.6 * a.size, 1.2 * a.size, true, false);
 }
 
 const BAR_MAX = 72;
@@ -3771,6 +3819,7 @@ function tick(now) {
   updateTouch(dt);
   updateClouds(dt, now);
   updateRings(dt);
+  updateAilments(dt, performance.now());
   updateZips(now);
   updateShip(dt, now);
   updateTour(dt, now);

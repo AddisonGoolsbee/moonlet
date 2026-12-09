@@ -130,7 +130,7 @@ function onFrame(conn, data, binary) {
   onMessage(conn, data.toString('utf8'));
 }
 
-function onMessage(conn, text) {
+export function onMessage(conn, text) {
   let msg;
   try {
     msg = JSON.parse(text);

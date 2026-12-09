@@ -12,6 +12,7 @@ import { refreshStats, openOffer, takeCard, setProgress, scoreOf } from '../serv
 import { RAISABLE, onLand, spawnCritter, populateCritters, critterQueue, posts, slams } from '../server/critters.js';
 import { shuffled, events, EVENT_FIRST, EVENT_CYCLE } from '../server/events.js';
 import { HOUSE_BRAIN, BOT_SKILL, addBot, BOT_THINK_S, botSense, botClose, sense, book } from '../server/bots.js';
+import { runCards } from './cards.js';
 
 const DUEL_SPREAD = [20, 30];
 const DUEL_LIMIT_S = 90;
@@ -298,7 +299,7 @@ function runArena() {
 export function runCli() {
   arena.world = CLI === 'ffa';
   const began = performance.now(), start = clock.ms;
-  ({ duel: runDuel, matrix: runMatrix, gap: runGap, ffa: runFfa, arena: runArena })[CLI]();
+  ({ duel: runDuel, matrix: runMatrix, gap: runGap, ffa: runFfa, arena: runArena, cards: runCards })[CLI]();
   const real = (performance.now() - began) / 1000, simulated = (clock.ms - start) / 1000;
   console.log(`seed ${SEED}: ${Math.round(simulated)} simulated seconds in ${real.toFixed(1)} real seconds, ${Math.round(simulated / real)} simulated seconds per real second`);
 }

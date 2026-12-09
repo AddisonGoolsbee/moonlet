@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  sizeOf, CLASSES, R, PROTECT_MS, CARD_BY_ID, cardText, configureWorld, makeWorld, RESPAWN_MS, DEATH_LEVEL_KEEP, GRAVITY, CRITTERS, REIGN, PLAYER_RADIUS, SWIM, EVENTS, LUCKY, ASCEND,
+  sizeOf, CLASSES, R, PROTECT_MS, CARD_BY_ID, cardText, configureWorld, makeWorld, RESPAWN_MS, DEATH_LEVEL_KEEP, GRAVITY, CRITTERS, REIGN, PLAYER_RADIUS, SWIM, EVENTS, LUCKY, ASCEND, ABILITY,
 } from '../shared/world.js';
 import { PLAYER_ROW, decodeFlags, PLAYER_FLAG } from '../shared/protocol.js';
 import { hud } from './hud.js';
@@ -11,7 +11,7 @@ import {
   roster, avatars, dropAvatar, levelUp, burst, tmpA, me, rank, addAvatar, surgeBurst, play, nearness, ringEffect, ground, ocean, applyCritters, applyBoss, applyShip, applyVisitors, timed, tour,
   buildPlanet, buildNodes, buildCritters, nodeViews, hurtNodes, setLucky, writeNode, addShot, addZone, places, addMeteor, startBlackhole, startHill, giantMark, params, send, anyTangent,
   capturePointer, roomCode, volleys, shots, serverNow, critters, shifts, shotAt, FIX_MS, LATE_FADE, LATE_MAX, passTarget, shotImpact, setNodeHp, eye, screenPoint, tmpB, markAttacker, sfx, xpMotes,
-  KNOCKOUT_MOTE_XP, resetMotion, touch, startKillcam, stopKillcam, tangentize, takeOff, reign, banner, eruptGeyser, telegraph, ringMark, ringFor, laneMark, BOLT_KINKS, tmpC, scene, bolts,
+  KNOCKOUT_MOTE_XP, resetMotion, touch, startKillcam, stopKillcam, tangentize, takeOff, reign, banner, eruptGeyser, telegraph, ringMark, ringFor, laneMark, BOLT_KINKS, boltMesh, tmpC, scene, bolts,
   flashEffect, potatoBlast, SLOWED_SHOT, setZip, potato, moon, boss, ship, endHill, endBlackhole,
 } from './main.js';
 
@@ -425,19 +425,26 @@ export const handlers = {
       const at = (dir) => dir.clone().multiplyScalar(R + ground(dir) + 1);
       line.push(at(pts[i]));
       if (i === pts.length - 1) break;
+      const side = tmpA.subVectors(pts[i + 1], pts[i]).cross(pts[i]).normalize().clone();
       for (let j = 1; j < BOLT_KINKS; j++) {
         const dir = pts[i].clone().lerp(pts[i + 1], j / BOLT_KINKS).normalize();
-        line.push(at(dir).add(tmpC.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(0.9)));
+        line.push(at(dir).addScaledVector(side, (j % 2 ? 1 : -1) * (0.5 + Math.random() * 0.6)).addScaledVector(dir, Math.random() * 0.6));
       }
     }
-    const bolt = new THREE.Line(new THREE.BufferGeometry().setFromPoints(line), new THREE.LineBasicMaterial({ color: '#fff7b0', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    const bolt = boltMesh(line);
     scene.add(bolt);
     bolts.push({ mesh: bolt, t: 0 });
     for (const dir of pts.slice(1)) {
-      flashEffect(tmpA.copy(dir).multiplyScalar(R + ground(dir) + 1), 0.3, 1.2, 0.18, '#fff3a0');
-      burst(tmpA, dir, '#fff7b0', 5, 6, 0.6);
+      flashEffect(tmpA.copy(dir).multiplyScalar(R + ground(dir) + 1), 0.4, 1.8, 0.25, '#fff3a0');
+      burst(tmpA, dir, '#fff7b0', 8, 6, 0.7);
     }
     play('sentinelZap', nearness(pts[0]) * (m.by === me.id ? 0.5 : 0.3), 1.6);
+  },
+  afflict(m) {
+    const c = critters.get(m.id);
+    if (!c) return;
+    if (m.burn) c.burnUntil = performance.now() + ABILITY.burn.seconds * 1000;
+    if (m.frost) c.chillUntil = performance.now() + m.frost * 1000;
   },
   stand(m) {
     const a = avatars.get(m.id);
