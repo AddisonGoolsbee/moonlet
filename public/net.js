@@ -7,13 +7,7 @@ import { hud } from './hud.js';
 import { coach } from './coach.js';
 import { lobby } from './lobby.js';
 import { state } from './state.js';
-import {
-  dropAvatar, me, rank, addAvatar, nearness, applyVisitors, tour,
-  send,
-  capturePointer, eye, markAttacker,
-  resetMotion, touch, startKillcam, stopKillcam, takeOff, reign, banner,
-  setZip,
-} from './main.js';
+import { dropAvatar, me, rank, addAvatar, send, capturePointer, markAttacker, resetMotion, touch, takeOff, reign, banner, setZip } from './main.js';
 import { roster, avatars, tmpA, ground, timed, nodeViews, params, anyTangent, roomCode, shots, serverNow, critters, screenPoint, tmpB, tangentize, tmpC, scene } from './scene.js';
 import { moon } from './sky.js';
 import { ocean, buildPlanet, buildNodes, hurtNodes, setLucky, writeNode, setNodeHp } from './planet.js';
@@ -24,6 +18,7 @@ import { play, sfx } from './sound.js';
 import { addShot, volleys, shifts, shotAt, FIX_MS, LATE_FADE, LATE_MAX, passTarget, shotImpact, SLOWED_SHOT } from './shots.js';
 import { applyCritters, buildCritters, telegraph } from './critters.js';
 import { applyBoss, applyShip, addMeteor, startBlackhole, startHill, giantMark, potatoBlast, potato, boss, ship, endHill, endBlackhole } from './events.js';
+import { nearness, applyVisitors, tour, eye, startKillcam, stopKillcam } from './camera.js';
 
 const CRITTER_COLOR = { blob: '#35c7b0', hopper: '#ff8ad1', spitter: '#6fc04f', golem: '#8d939c', sentinel: '#bff6ff', golden: '#ffd23f', shard: '#fff3a6', turret: '#7ad155' };
 const life = { at: 0, kills: 0, score: 0 };

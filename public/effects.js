@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { R, CRITTERS, critterBase, MEND } from '../shared/world.js';
 import { toonMaterial } from './models.js';
-import { nearness, me, eye } from './main.js';
+import { me } from './main.js';
 import { tmpColor, tmpM, scene, ground, tmpA, tmpQ, tmpS, avatars, tmpB, tmpC, tangentize, Y_AXIS, anyTangent, tmpD, camera, critters, clamp, roster } from './scene.js';
 import { hurtNodes } from './planet.js';
 import { warnings, setMark, ringPulse, dropMark } from './marks.js';
 import { play } from './sound.js';
 import { leapShare } from './critters.js';
+import { nearness, eye } from './camera.js';
 
 const P_MAX = 420;
 const particles = [];
