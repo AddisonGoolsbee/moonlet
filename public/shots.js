@@ -81,6 +81,13 @@ function shotColor(owner, kind, flags, out) {
   return out.setHSL((info ? info.hue : 50) / 360, 0.9, flags & 1 ? 0.85 : 0.62);
 }
 
+const rings = new Map();
+function ringOf(key) {
+  if (!rings.has(key)) rings.set(key, new Set());
+  if (rings.size > 256) rings.delete(rings.keys().next().value);
+  return rings.get(key);
+}
+
 export function addShot(r, confirmed) {
   const s = {
     id: r[0], owner: r[1], p0: new THREE.Vector3(r[2], r[3], r[4]), d: new THREE.Vector3(r[5], r[6], r[7]),
@@ -89,7 +96,7 @@ export function addShot(r, confirmed) {
     lift: r[14] || 0,
     h0: r[15] || 0,
     reach: r[10], checked: 0, stop: Infinity, held: Infinity, stopAt: 0, shown: false, target: null, skip: new Set(), passed: [], blocks: null, bi: 0,
-    damage: r[16], damage0: r[16], splash: r[17] || 0, ct: -Infinity, cut: 0, shift: 0, fix: null, fixAt: 0, fixMs: 0, lag: 0, lagAt: 0, dodged: false,
+    damage: r[16], hp: r[16], splash: r[17] || 0, ring: r[18] ? ringOf(`${r[1]}.${r[18]}`) : null, ct: -Infinity, cut: 0, shift: 0, fix: null, fixAt: 0, fixMs: 0, lag: 0, lagAt: 0, dodged: false,
   };
   s.blocks = s.kind !== SHOT_KIND.shell && (s.owner > 0 || s.kind === SHOT_KIND.critter || s.kind === SHOT_KIND.ray) ? nodeBlocks(s) : [];
   if (s.kind === SHOT_KIND.shell && !s.strike && !confirmed) shellWarning(s);
@@ -148,7 +155,8 @@ export function shotAt(s, dist, out) {
 }
 
 function predictHit(s, to) {
-  while (s.bi < s.blocks.length && (s.blocks[s.bi].v.hp <= 0 || s.skip.has(s.blocks[s.bi].v))) s.bi++;
+  const spent = (t) => s.skip.has(t) || (s.ring !== null && s.ring.has(t));
+  while (s.bi < s.blocks.length && (s.blocks[s.bi].v.hp <= 0 || spent(s.blocks[s.bi].v))) s.bi++;
   const block = s.blocks[s.bi];
   let limit = block && block.at <= to ? block.at : to, target = block && block.at <= to ? block.v : null;
   for (let t = s.checked; t < limit;) {
@@ -159,12 +167,12 @@ function predictHit(s, to) {
     if (s.owner > 0) {
       for (const c of critters.values()) {
         const def = CRITTERS[c.key], base = critterBase(def, leapShare(c));
-        if (c.owner === s.owner || c.dying || s.skip.has(c) || !overlaps(alt, s.reach, base, base + def.height)) continue;
+        if (c.owner === s.owner || c.dying || spent(c) || !overlaps(alt, s.reach, base, base + def.height)) continue;
         if (shotPos.distanceTo(c.p) * R < (s.reach + def.radius) * SURE) hit = c;
       }
     }
     for (const p of avatars.values()) {
-      if (p.id === s.owner || p.dead || p.prot || p.pilot || p.under || s.skip.has(p)) continue;
+      if (p.id === s.owner || p.dead || p.prot || p.pilot || p.under || spent(p)) continue;
       if (s.kind !== SHOT_KIND.boulder && ((p.id === me.id ? performance.now() < me.dashUntil : p.dashing) || p.y > AIR_DODGE)) {
         if (p.id === me.id && !s.dodged && overlaps(alt, s.reach, 0, PLAYER_HEIGHT * p.size) && shotPos.distanceTo(p.p) * R < (s.reach + PLAYER_RADIUS * p.size) * SURE) dodge(s, p);
         continue;
@@ -178,6 +186,7 @@ function predictHit(s, to) {
   }
   s.checked = Math.max(s.checked, limit);
   if (!target) return;
+  if (s.ring !== null && !target.node) s.ring.add(target);
   if (ploughs(s)) {
     if (s.kind === SHOT_KIND.moon) shotImpact(s, limit, true);
     s.skip.add(target);
@@ -220,13 +229,13 @@ export function predictVolley(now, c, n) {
   const kind = st.lob ? SHOT_KIND.shell : st.boulder ? SHOT_KIND.boulder : SHOT_KIND.normal;
   const charged = st.overcharge > 0 && v % st.overcharge === 0, h0 = Math.round(Math.max(0, me.y) * 100) / 100;
   const damage = st.damage * (charged ? ABILITY.overcharge.scale : 1) * (1 + ABILITY.charge.damage * c);
-  const count = st.ring > 0 ? st.ring : 1, ids = [];
-  const shoot = (origin, dir) => {
+  const count = st.ring > 0 ? st.ring : 1, ids = [], ghostRings = Array.from({ length: st.barrels }, () => (st.ring > 0 ? new Set() : null));
+  const shoot = (origin, dir, ring = null) => {
     const p0 = muzzle.copy(origin).multiplyScalar(Math.cos(SHOT_LEAD)).addScaledVector(dir, Math.sin(SHOT_LEAD)).normalize();
     const d = dir.multiplyScalar(Math.cos(SHOT_LEAD)).addScaledVector(origin, -Math.sin(SHOT_LEAD));
     ids.push(--ghostId);
-    const row = [ghostId, me.id, p0.x, p0.y, p0.z, d.x, d.y, d.z, sp, rg, st.shotRadius * (1 + ABILITY.charge.size * c), t0, kind, charged || c >= 0.5 ? 1 : 0, 0, h0, damage, st.lob ? st.splash : 0];
-    addShot(row).shift = -state.rtt;
+    const row = [ghostId, me.id, p0.x, p0.y, p0.z, d.x, d.y, d.z, sp, rg, st.shotRadius * (1 + ABILITY.charge.size * c), t0, kind, charged || c >= 0.5 ? 1 : 0, 0, h0, damage, st.lob ? st.splash : 0, 0];
+    Object.assign(addShot(row), { shift: -state.rtt, ring });
   };
   for (let i = 0; i < count; i++) {
     aimDir.copy(me.c).applyAxisAngle(me.p, (i / count) * Math.PI * 2);
@@ -234,7 +243,7 @@ export function predictVolley(now, c, n) {
     for (let b = 0; b < st.barrels; b++) {
       const o = ((b - (st.barrels - 1) / 2) * ABILITY.barrels.gap) / R;
       barrelAt.copy(me.p).multiplyScalar(Math.cos(o)).addScaledVector(barrelSide, Math.sin(o)).normalize();
-      shoot(barrelAt, tangentize(barrelDir.copy(aimDir), barrelAt).applyAxisAngle(barrelAt, spreadOf(me.id, v, ids.length) * st.spread));
+      shoot(barrelAt, tangentize(barrelDir.copy(aimDir), barrelAt).applyAxisAngle(barrelAt, spreadOf(me.id, v, ids.length) * st.spread), ghostRings[b]);
     }
   }
   if (st.rear) shoot(me.p, barrelDir.copy(me.c).negate());

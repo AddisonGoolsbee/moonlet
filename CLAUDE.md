@@ -38,7 +38,7 @@ Addison playtests on that server while other sessions work on this Mac, and a st
 
 `node tools/sound-player/build.js` bundles a page that plays every effect in `public/audio.js` through the game's audio engine and prints its path to open. It opens from disk, so the recordings in `public/sounds` (CC0, sources in `sources.txt`) stay silent there; they load when the page is served over http, as the game is.
 
-Judge world or model art from player height on several sides before landing it, not from one overhead capture.
+Judge world or model art from player height on several sides before landing it, not from one overhead capture. `node tools/model-view/shot.js hedgehog,sprayer` renders player models from six sides into one image, a row per class, with no server.
 
 Sound effects are very short and start immediately: the first sound lands within a few milliseconds of the trigger, with no lead-in or slow attack, and most are over in well under half a second. Judge them in `tools/sound-player`, never by reading the code.
 

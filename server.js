@@ -414,7 +414,7 @@ export function hurtPlayer(pl, damage, source, now, powered) {
   if (pl.dead || untouchable(pl, now)) return 0;
   if (source.stats?.execute && pl.hp < ABILITY.execute.below * pl.maxHp) damage *= 1 + source.stats.execute;
   if (source.stats) passPotato(source, pl, now);
-  let dealt = Math.min(pl.hp, damage * pl.stats.fragile * underdog(source, pl) * (1 - Math.min(pl.stats.resist, 0.5)) * (adrenal(pl) ? 1 - ABILITY.adrenaline.guard : 1));
+  let dealt = Math.min(pl.hp, damage * pl.stats.fragile * underdog(source, pl) * (1 - Math.min(pl.stats.resist, 0.5)));
   if (dealt >= pl.hp && pl.stats.lastStand > 0 && !pl.standSpent) {
     dealt = Math.max(0, pl.hp - 1);
     pl.standSpent = true;

@@ -192,6 +192,7 @@ const handlers = {
     }
     applyRoster(m.roster);
     for (const r of m.shots) addShot(r);
+    for (const [id, hp] of m.worn) shots.get(id).hp = hp;
     applyCritters(m.critters);
     applyBoss(m.boss);
     for (const z of m.zones) addZone(z);
@@ -250,8 +251,8 @@ const handlers = {
       if (shifts.size > 512) shifts.delete(shifts.keys().next().value);
       const dist = Math.min(s.rg, (s.sp * (now - s.t0)) / 1000);
       if (g) {
-        Object.assign(s, { checked: g.checked, stop: g.stop, held: g.held, stopAt: g.stopAt, shown: g.shown, target: g.target, skip: g.skip, passed: g.passed, ct: g.ct });
-        s.damage -= g.damage0 - g.damage;
+        Object.assign(s, { checked: g.checked, stop: g.stop, held: g.held, stopAt: g.stopAt, shown: g.shown, target: g.target, skip: g.skip, passed: g.passed, ct: g.ct, ring: g.ring });
+        s.hp -= g.damage - g.hp;
         if (dist > 0) {
           s.fix = shotAt(g, dist, new THREE.Vector3()).sub(shotAt(s, dist, tmpA));
           s.fixAt = performance.now();
@@ -265,7 +266,7 @@ const handlers = {
   },
   sx(m) {
     const s = shots.get(m.id), by = m.by !== undefined && shots.get(m.by);
-    if (by) by.damage = m.left;
+    if (by) by.hp = m.left;
     if (!s) return;
     s.end = m.dist;
     s.hit = m.hit;

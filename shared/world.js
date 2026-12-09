@@ -12,7 +12,6 @@ export const EVOLVE_LEVELS = [10, 20];
 export const POPULATION = 10;
 export const PROTECT_MS = 3000;
 export const UNDERDOG = { perLevel: 0.015, max: 1.5, min: 0.8 };
-export const SHOT_CANCEL = { ratio: 1.5, survive: 0.25 };
 export const REIGN = {
   steps: [4000, 6000, 9000, 13000],
   stages: 4,
@@ -37,7 +36,7 @@ export const JUMP_GRAVITY = 60.8;
 export const FIRE_CEILING = 7;
 export const NODE_PAD = 0.3;
 export const WARP = { pop: 0.65, hop: 10 };
-export const JUMP_COOLDOWN = 0.86;
+export const JUMP_COOLDOWN = 0.65;
 export const AIR_DODGE = 0.25;
 export const STOMP_RADIUS = 4.5;
 export const STOMP_FALLOFF = 0.6;
@@ -107,7 +106,7 @@ export const CRITTERS = {
   golden: { hp: 120, speed: 10, radius: 0.45, height: 1.1, touch: 0, xp: 400, sense: 18, count: 0 },
   shard: { hp: 60, speed: 0, radius: 0.75, height: 1.6, lift: 0.15, touch: 0, xp: 150, sense: 0, count: 0 },
   warden: { hp: 650, speed: 3.4, radius: 1.7, height: 3.3, touch: 45, xp: 400, sense: 22, count: 0, shoot: { every: 1.2, damage: 38, speed: 20, range: 24, radius: 0.6, burst: 3 } },
-  turret: { hp: 72.1, speed: 0, radius: 0.4, height: 1.0, touch: 0, xp: 20, sense: 16, count: 0, shoot: { every: 0.7, damage: 0.289, speed: 26, range: 16, radius: 0.35, burst: 1 } },
+  turret: { hp: 65, speed: 0, radius: 0.4, height: 1.0, touch: 0, xp: 20, sense: 16, count: 0, shoot: { every: 0.7, damage: 0.265, speed: 26, range: 16, radius: 0.35, burst: 1 } },
   popper: { hp: 40, speed: 6, radius: 0.6, height: 1.1, touch: 0, xp: 18, sense: 16, count: 8, fuse: { range: 2.4, seconds: 0.8, radius: 3.6, damage: 60 } },
   charger: { hp: 180, speed: 3, radius: 1.0, height: 1.3, touch: 0, xp: 45, sense: 18, count: 6, charge: { range: 11, wind: 0.7, speed: 18, seconds: 0.75, damage: 55, knock: 6, every: 3.5 } },
 };
@@ -118,24 +117,23 @@ export const critterBase = (def, leapShare) => (def.lift ?? 0) + leapHeight(leap
 export const ENRAGE = { speed: 1.35, touch: 1.5, sense: 1.4 };
 
 export const ABILITY = {
-  goo: { seconds: 3, radius: 3.2, dps: 12.2, slow: 0.351 },
-  dash: { time: 0.45, speed: 3.6, cooldown: 5.28, slam: 55.9, sear: 26.2, burn: 0.5, reach: 1.2 },
+  goo: { seconds: 3, radius: 3.2, dps: 12.9, slow: 0.299 },
+  dash: { time: 0.45, speed: 3.6, cooldown: 5.6, slam: 49.1, sear: 17.6, burn: 0.5, reach: 1.2 },
   turret: { cooldown: 6, life: 40 },
   ramp: { time: 3 },
-  minion: { life: 54.5 },
-  drone: { every: 3.6, range: 20, speed: 10, radius: 0.75, damage: 18.1, perLevel: 0.025, burn: 1.5, pierce: 99 },
+  minion: { life: 59.3 },
+  drone: { every: 3.6, range: 20, speed: 10, radius: 0.75, damage: 20.6, perLevel: 0.025, burn: 1.5, pierce: 99 },
   split: { count: 3, damage: 0.3, range: 12, angle: 0.5, shard: 0.5 },
   blast: { damage: 0.4 },
   barrels: { gap: 0.5 },
   lob: { speed: 0.8, arc: 0.22 },
   overcharge: { scale: 2 },
   reflect: { cooldown: 7 },
-  grapple: { range: 30, time: 0.6, height: 4, cooldown: 7.89 },
-  stasis: { seconds: 3.5, cooldown: 9.43, slow: 0.2 },
+  grapple: { range: 30, time: 0.6, height: 4, cooldown: 9.59 },
+  stasis: { seconds: 3.5, cooldown: 8.71, slow: 0.2 },
   charge: { time: 1, damage: 1, size: 0.6, speed: 1, run: 0.2 },
-  adrenaline: { below: 0.3, run: 1.2, guard: 0.25 },
+  adrenaline: { below: 0.3, run: 1.3 },
   glass: { damage: 0.4, taken: 0.2 },
-  big: { damage: 0.2 },
   chain: { damage: 0.4, range: 5 },
   lastStand: { protect: 0.5 },
   momentum: { build: 2, run: 0.3 },
@@ -214,24 +212,24 @@ const MULTIPLIED = new Set(['damage', 'fireRate', 'shotSpeed', 'range', 'shotRad
 // An evolution starts from the class it grew out of: its mods apply on top of that class's, so it keeps everything the class had unless a number here says otherwise.
 export const CLASSES = {
   sprout: { name: 'Sprout', tier: 0, from: null, desc: 'A plain pea shooter.', mods: {} },
-  longshot: { name: 'Longshot', tier: 1, from: 'sprout', desc: 'Slow, heavy shots that fly far. You see farther.', mods: { maxHp: 0.886, damage: 2.98, fireRate: 0.365, shotSpeed: 2.2, range: 1.92, view: 1.35, pierce: 1 } },
-  skywire: { name: 'Skywire', tier: 2, from: 'longshot', desc: 'Right mouse or Shift: grapple to where you aim and zip there. Heavy shots that fly far.', mods: { maxHp: 1.42, fireRate: 1.12, grapple: 1 } },
-  orbiter: { name: 'Orbiter', tier: 2, from: 'longshot', desc: 'Heavier shots that fly a full lap of the planet and pass through 2 targets.', bans: ['reach'], mods: { maxHp: 1.03, damage: 1.22, shotSpeed: 0.91, lap: 1, pierce: 2 } },
-  sprayer: { name: 'Sprayer', tier: 1, from: 'sprout', desc: 'A fast, loose stream of small shots.', mods: { maxHp: 1.24, damage: 0.93, fireRate: 1.99, range: 0.8, spread: 0.0916 } },
-  hedgehog: { name: 'Hedgehog', tier: 2, from: 'sprayer', desc: 'Slower volleys of harder shots that fire in 8 directions at once.', mods: { maxHp: 1.44, damage: 1.53, fireRate: 0.512, spread: 0, ring: 8 } },
-  gatling: { name: 'Gatling', tier: 2, from: 'sprayer', desc: 'Hold fire to spin up: fire rate climbs, but you walk slower. Let go for a steady pace.', bans: ['charge'], mods: { maxHp: 1.39, damage: 0.706, fireRate: 0.745, range: 1.125, spread: 0.16, ramp: 2.5, fireSlow: 0.896 } },
-  bruiser: { name: 'Bruiser', tier: 1, from: 'sprout', desc: 'Tough and fast, with a short gun. Jump on things: your landing hits everything nearby.', mods: { maxHp: 1.14, moveSpeed: 1.19, damage: 0.541, range: 0.6, jump: 1.3, stomp: 44.9 } },
-  comet: { name: 'Comet', tier: 2, from: 'bruiser', desc: 'Right mouse or Shift: a blazing dash. Shots pass through you, you burn what you touch, and it ends in a shockwave.', mods: { maxHp: 1.03, damage: 1.12, dash: 1 } },
-  pogo: { name: 'Pogo', tier: 2, from: 'bruiser', desc: 'Leap sky-high. Shots pass under you and your landing shakes the ground.', mods: { maxHp: 1.11, damage: 1.67, jump: 1.84, stomp: 99.8 } },
-  keeper: { name: 'Keeper', tier: 1, from: 'sprout', desc: 'Three fireflies circle you. Their slow fireballs pass through everything and set it on fire. They rest while you swim.', mods: { maxHp: 1.09, damage: 0.769, drones: 3 } },
-  shepherd: { name: 'Shepherd', tier: 2, from: 'keeper', desc: 'Critters you knock out get back up and fight for you, up to 20.', mods: { maxHp: 1.19, damage: 1.17, raise: 20 } },
-  gardener: { name: 'Gardener', tier: 2, from: 'keeper', desc: 'Right mouse or Shift: plant a turret sprout, up to 3. A fourth firefly joins you.', mods: { maxHp: 1.02, damage: 1.07, drones: 4, turrets: 3 } },
-  mirror: { name: 'Mirror', tier: 1, from: 'sprout', desc: 'Right mouse or Shift: a shield that bounces shots straight back for 2.5 seconds.', mods: { damage: 1.3, reflect: 2.5, maxHp: 1.27 } },
-  prism: { name: 'Prism', tier: 2, from: 'mirror', desc: 'Every shot your shield bounces splits into three.', mods: { damage: 1.14, maxHp: 1.08, prism: 1 } },
-  stasis: { name: 'Stasis', tier: 2, from: 'mirror', desc: 'Right mouse or Shift: freeze time around you for 3.5 seconds and raise a shield that bounces shots back for 2.5 seconds. Enemy shots and enemies inside crawl.', mods: { damage: 1.23, maxHp: 1.18, stasis: 7.37 } },
-  lobber: { name: 'Lobber', tier: 1, from: 'sprout', desc: 'Lobs slow shells over everything. They hit hard where they burst. Tilt the camera to choose where.', bans: ['drill', 'blast', 'big'], mods: { maxHp: 0.826, damage: 2.75, fireRate: 0.32, range: 0.9, lob: 1, splash: 2.87 } },
-  gloop: { name: 'Gloop', tier: 2, from: 'lobber', desc: 'Your shells also leave a sticky puddle for 3 seconds. Enemies in it are slowed and take damage.', bans: ['drill', 'blast', 'big'], mods: { maxHp: 1.26, range: 1.055, splash: 3, goo: 1 } },
-  bertha: { name: 'Bertha', tier: 2, from: 'lobber', desc: 'Trades shells for one enormous rolling boulder that flattens everything in its path. Only a high jump clears it.', bans: ['drill'], mods: { maxHp: 1.25, damage: 2.2, fireRate: 0.663, shotRadius: 4.45, shotSpeed: 0.641, range: 1.33, pierce: 99, boulder: 1, lob: 0, splash: 0 } },
+  longshot: { name: 'Longshot', tier: 1, from: 'sprout', desc: 'Slow, heavy shots that fly far. You see farther.', mods: { maxHp: 0.889, damage: 2.87, fireRate: 0.42, shotSpeed: 2.2, range: 1.92, view: 1.35, pierce: 1 } },
+  skywire: { name: 'Skywire', tier: 2, from: 'longshot', desc: 'Right mouse or Shift: grapple to where you aim and zip there. Heavy shots that fly far.', mods: { maxHp: 1.35, fireRate: 1.17, grapple: 1 } },
+  orbiter: { name: 'Orbiter', tier: 2, from: 'longshot', desc: 'Heavier shots that fly a full lap of the planet and pass through 2 targets.', bans: ['reach'], mods: { maxHp: 1, damage: 1.14, shotSpeed: 0.91, lap: 1, pierce: 2 } },
+  sprayer: { name: 'Sprayer', tier: 1, from: 'sprout', desc: 'A fast, loose stream of small shots.', mods: { maxHp: 1.3, damage: 0.942, fireRate: 2.2, range: 0.8, spread: 0.0638 } },
+  hedgehog: { name: 'Hedgehog', tier: 2, from: 'sprayer', desc: 'Fires harder shots in 8 directions at once.', mods: { maxHp: 1.45, damage: 1.31, fireRate: 0.606, shotSpeed: 0.843, spread: 0, ring: 8 } },
+  gatling: { name: 'Gatling', tier: 2, from: 'sprayer', desc: 'Hold fire to spin up: fire rate climbs, but you walk slower. Let go for a steady pace.', bans: ['charge'], mods: { maxHp: 1.4, damage: 0.889, fireRate: 0.625, range: 1.125, spread: 0.16, ramp: 2.5, fireSlow: 0.6 } },
+  bruiser: { name: 'Bruiser', tier: 1, from: 'sprout', desc: 'Tough and fast, with a short gun. Jump on things: your landing hits everything nearby.', mods: { maxHp: 1.27, moveSpeed: 1.09, damage: 0.792, range: 0.6, jump: 1.3, stomp: 38.3 } },
+  comet: { name: 'Comet', tier: 2, from: 'bruiser', desc: 'Right mouse or Shift: a blazing dash. Shots pass through you, you burn what you touch, and it ends in a shockwave.', mods: { maxHp: 1, damage: 1.2, dash: 1 } },
+  pogo: { name: 'Pogo', tier: 2, from: 'bruiser', desc: 'Leap sky-high. Shots pass under you and your landing shakes the ground.', mods: { maxHp: 1.04, damage: 1.72, jump: 2, stomp: 76 } },
+  keeper: { name: 'Keeper', tier: 1, from: 'sprout', desc: 'Three fireflies circle you. Their slow fireballs pass through everything and set it on fire. They rest while you swim.', mods: { maxHp: 1.18, damage: 0.75, drones: 3 } },
+  shepherd: { name: 'Shepherd', tier: 2, from: 'keeper', desc: 'Critters you knock out get back up and fight for you, up to 20.', mods: { maxHp: 1.2, damage: 1.03, raise: 20 } },
+  gardener: { name: 'Gardener', tier: 2, from: 'keeper', desc: 'Right mouse or Shift: plant a turret sprout, up to 3. A fourth firefly joins you.', mods: { maxHp: 1.08, damage: 1.05, drones: 4, turrets: 3 } },
+  mirror: { name: 'Mirror', tier: 1, from: 'sprout', desc: 'Right mouse or Shift: a shield that bounces shots straight back for 2.5 seconds.', mods: { damage: 1.25, reflect: 2.06, maxHp: 1.35 } },
+  prism: { name: 'Prism', tier: 2, from: 'mirror', desc: 'Every shot your shield bounces splits into three.', mods: { damage: 1.12, maxHp: 1.25, prism: 1 } },
+  stasis: { name: 'Stasis', tier: 2, from: 'mirror', desc: 'Right mouse or Shift: freeze time around you for 3.5 seconds and raise a shield that bounces shots back for 2.5 seconds. Enemy shots and enemies inside crawl.', mods: { damage: 1.12, maxHp: 1.35, stasis: 7.22 } },
+  lobber: { name: 'Lobber', tier: 1, from: 'sprout', desc: 'Lobs slow shells over everything. They hit hard where they burst. Tilt the camera to choose where.', bans: ['drill', 'blast', 'big'], mods: { maxHp: 0.862, damage: 3.02, fireRate: 0.324, range: 0.9, lob: 1, splash: 2.78 } },
+  gloop: { name: 'Gloop', tier: 2, from: 'lobber', desc: 'Your shells also leave a sticky puddle for 3 seconds. Enemies in it are slowed and take damage.', bans: ['drill', 'blast', 'big'], mods: { maxHp: 1.2, range: 1.055, splash: 3, goo: 1 } },
+  bertha: { name: 'Bertha', tier: 2, from: 'lobber', desc: 'Trades shells for one enormous rolling boulder that flattens everything in its path. Only a high jump clears it.', bans: ['drill'], mods: { maxHp: 1.06, damage: 2.15, fireRate: 0.528, shotRadius: 5.67, shotSpeed: 0.7, range: 1.33, pierce: 99, boulder: 1, lob: 0, splash: 0 } },
 };
 export const CLASS_KEYS = Object.keys(CLASSES);
 export const evolutionsOf = (classId) => CLASS_KEYS.filter((id) => CLASSES[id].from === classId);
@@ -251,7 +249,7 @@ export const CARDS = [
   { id: 'reach', name: 'Long Reach', rarity: 0, max: 4, base: 0.12, step: 0.02, text: (v) => `+${pct(v)} range`, apply: (s, v) => { s.range *= 1 + v; } },
   { id: 'spring', name: 'Spring Heels', rarity: 0, max: 3, base: 0.15, step: 0.03, text: (v) => `Jump ${pct((1 + v) ** 2 - 1)} higher`, apply: (s, v) => { s.jump *= 1 + v; } },
   { id: 'wind', name: 'Second Wind', rarity: 0, max: 4, base: 2.25, step: 0.25, text: (v) => `Healing starts ${v.toFixed(1)} s sooner`, apply: (s, v) => { s.regenDelay -= v; } },
-  { id: 'big', name: 'Big Shot', rarity: 1, max: 2, base: 0.3, step: 0.1, text: (v) => `Shots ${pct(v)} bigger and ${pct(v * ABILITY.big.damage)} stronger`, apply: (s, v) => { s.shotRadius *= 1 + v; s.damage *= 1 + v * ABILITY.big.damage; } },
+  { id: 'big', name: 'Big Shot', rarity: 1, max: 2, base: 0.5, step: 0.2, text: (v) => `Shots ${pct(v)} bigger`, apply: (s, v) => { s.shotRadius *= 1 + v; } },
   { id: 'twin', name: 'Twin Barrels', rarity: 2, max: 1, base: 0, step: 0, text: () => 'Fire 2 shots side by side, each 30% weaker', apply: (s) => { s.barrels += 1; s.damage *= 0.7; } },
   { id: 'rear', name: 'Rear Guard', rarity: 2, max: 1, base: 0, step: 0, text: () => 'Also fire a shot backward', apply: (s) => { s.rear = 1; } },
   { id: 'drill', name: 'Drill Tip', rarity: 1, max: 2, base: 0, step: 0, text: () => 'Shots pass through one more target', apply: (s) => { s.pierce += 1; } },
@@ -270,7 +268,7 @@ export const CARDS = [
   { id: 'stand', name: 'Last Stand', rarity: 2, max: 1, base: 0, step: 0, text: () => `A killing blow leaves you at 1 health, protected for ${ABILITY.lastStand.protect} s. Healing recharges it`, apply: (s) => { s.lastStand = 1; } },
   { id: 'momentum', name: 'Momentum', rarity: 1, max: 1, base: 0, step: 0, text: () => `Keep running to build up to ${pct(ABILITY.momentum.run)} speed over ${ABILITY.momentum.build} s. Getting hit resets it`, apply: (s) => { s.momentum = ABILITY.momentum.run; } },
   { id: 'glide', name: 'Glider', rarity: 1, max: 1, base: 0, step: 0, text: () => 'Hold Space while falling to open a glider and drift down slowly', apply: (s) => { s.glide = 1; } },
-  { id: 'adrenaline', name: 'Adrenaline', rarity: 2, max: 1, base: 0, step: 0, text: () => `Under ${pct(ABILITY.adrenaline.below)} health you run ${pct(ABILITY.adrenaline.run - 1)} faster and take ${pct(ABILITY.adrenaline.guard)} less damage`, apply: (s) => { s.adrenaline = 1; } },
+  { id: 'adrenaline', name: 'Adrenaline', rarity: 2, max: 1, base: 0, step: 0, text: () => `Under ${pct(ABILITY.adrenaline.below)} health you run ${pct(ABILITY.adrenaline.run - 1)} faster`, apply: (s) => { s.adrenaline = 1; } },
 ];
 const REGEN_FLOOR = 7.5;
 export const CARD_BY_ID = Object.fromEntries(CARDS.map((c) => [c.id, c]));

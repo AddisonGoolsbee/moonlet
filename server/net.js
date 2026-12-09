@@ -208,7 +208,7 @@ function onLeave(conn, pl) {
   broadcastRoster();
 }
 
-export const shotView = (s) => [s.id, s.owner, ...s.p0, ...s.d, s.sp, s.rg, s.r, s.t0, s.kind, s.flags, s.lift, s.h0, r2(s.damage), s.splash || 0];
+export const shotView = (s) => [s.id, s.owner, ...s.p0, ...s.d, s.sp, s.rg, s.r, s.t0, s.kind, s.flags, s.lift, s.h0, r2(s.damage), s.splash || 0, s.tag];
 const critterView = (c) => [c.id, c.ti, r4(c.p[0]), r4(c.p[1]), r4(c.p[2]), r4(c.f[0]), r4(c.f[1]), r4(c.f[2]), Math.ceil(c.hp), c.owner];
 const bossView = () => state.boss && [state.boss.state, r4(state.boss.p[0]), r4(state.boss.p[1]), r4(state.boss.p[2]), Math.ceil(state.boss.hp), state.boss.maxHp, state.boss.pilot];
 const shipView = () => state.ship && [state.ship.state, r4(state.ship.p[0]), r4(state.ship.p[1]), r4(state.ship.p[2]), state.ship.pilot, Math.ceil(state.ship.fuel)];
@@ -234,6 +234,7 @@ function helloMessage() {
     nodes: nodes.filter((n) => n.lucky || n.hp < n.def.hp).map((n) => [n.id, Math.ceil(n.hp), n.lucky ? 1 : 0, n.hp > 0 && n.hp < n.def.hp ? Math.round(now - n.hurtAt) : 0]),
     roster: roster(),
     shots: [...shots.values()].map(shotView),
+    worn: [...shots.values()].filter((s) => s.hp < r2(s.damage)).map((s) => [s.id, s.hp]),
     critters: [...critters.values()].map(critterView),
     boss: bossView(),
     zones: [...zones.values()].map(zoneView),

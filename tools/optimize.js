@@ -26,7 +26,7 @@ const FFAS = Number(flag('ffas', 240));
 const AUDIT_GAMES = Number(flag('audit-games', 192));
 const AUDIT_EVERY = 6;
 const LEVELS = [10, 20];
-const FFA_WEIGHT = 1;
+const FFA_WEIGHT = Number(flag('ffa-weight', 4));
 const OUTSIDE = 0.1;
 const OUTSIDE_WEIGHT = 3;
 const REACH = 1.5;
@@ -48,16 +48,16 @@ const SPEC = [
   mod('mirror', 'damage', 0.8, 1.3), mod('mirror', 'maxHp', 1, 1.5), mod('mirror', 'reflect', 1.5, 3),
   mod('lobber', 'damage', 2, 3.6), mod('lobber', 'fireRate', 0.2, 0.4), mod('lobber', 'splash', 2, 3.2, ['lobber']), mod('lobber', 'maxHp', 0.8, 1.2),
   mod('skywire', 'maxHp', 1, 1.5), mod('skywire', 'fireRate', 1, 1.25), shared('ability.grapple.cooldown', ['skywire'], 4, 12),
-  mod('orbiter', 'damage', 1.1, 1.7), mod('orbiter', 'fireRate', 0.65, 1.1), mod('orbiter', 'maxHp', 1, 1.4),
-  mod('hedgehog', 'damage', 1, 1.7), mod('hedgehog', 'fireRate', 0.35, 0.7), mod('hedgehog', 'maxHp', 1, 1.45),
-  mod('gatling', 'damage', 0.5, 0.9), mod('gatling', 'fireRate', 0.6, 0.95), mod('gatling', 'maxHp', 1, 1.4), mod('gatling', 'fireSlow', 0.4, 0.9),
-  mod('comet', 'maxHp', 1, 1.3), mod('comet', 'damage', 1, 1.6), shared('ability.dash.cooldown', ['comet'], 2.5, 9), shared('ability.dash.slam', ['comet'], 10, 90), shared('ability.dash.sear', ['comet'], 5, 50),
+  mod('orbiter', 'damage', 1.1, 1.7), mod('orbiter', 'maxHp', 1, 1.4),
+  mod('hedgehog', 'damage', 1, 1.9), mod('hedgehog', 'fireRate', 0.35, 0.75), mod('hedgehog', 'maxHp', 1, 1.45), mod('hedgehog', 'shotSpeed', 0.55, 0.9),
+  mod('gatling', 'damage', 0.5, 0.9), mod('gatling', 'fireRate', 0.6, 0.95), mod('gatling', 'maxHp', 1, 1.4),
+  mod('comet', 'maxHp', 1, 1.4), mod('comet', 'damage', 1, 1.8), shared('ability.dash.cooldown', ['comet'], 2.5, 7), shared('ability.dash.slam', ['comet'], 20, 100), shared('ability.dash.sear', ['comet'], 10, 60),
   mod('pogo', 'maxHp', 1, 1.4), mod('pogo', 'stomp', 75, 130), mod('pogo', 'damage', 1, 1.8), mod('pogo', 'jump', 1.4, 2),
   mod('shepherd', 'damage', 1, 1.4), mod('shepherd', 'maxHp', 1, 1.3), shared('ability.minion.life', ['shepherd'], 20, 80),
   mod('gardener', 'damage', 1, 1.4), mod('gardener', 'maxHp', 1, 1.3), shared('critters.turret.shoot.damage', ['gardener'], 0.15, 0.55), shared('critters.turret.hp', ['gardener'], 50, 180),
   mod('prism', 'damage', 1, 1.4), mod('prism', 'maxHp', 1, 1.4),
   mod('stasis', 'damage', 1, 1.4), mod('stasis', 'maxHp', 1, 1.5), mod('stasis', 'stasis', 6, 10), shared('ability.stasis.cooldown', ['stasis'], 4.5, 10),
-  mod('gloop', 'maxHp', 1, 1.4), mod('gloop', 'fireRate', 0.9, 1.2), shared('ability.goo.dps', ['gloop'], 3, 18), shared('ability.goo.slow', ['gloop'], 0.25, 0.5),
+  mod('gloop', 'maxHp', 1, 1.4), shared('ability.goo.dps', ['gloop'], 3, 18), shared('ability.goo.slow', ['gloop'], 0.25, 0.5),
   mod('bertha', 'damage', 1.2, 2.2), mod('bertha', 'fireRate', 0.4, 0.95), mod('bertha', 'maxHp', 1, 1.5), mod('bertha', 'shotSpeed', 0.45, 0.7), mod('bertha', 'shotRadius', 4, 7),
 ];
 

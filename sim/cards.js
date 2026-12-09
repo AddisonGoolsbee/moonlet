@@ -49,7 +49,7 @@ class Seat {
   flags() { return decodeFlags(PLAYER_FLAG, this.snap.p.find((row) => row[PLAYER_ROW.id] === this.id)[PLAYER_ROW.flags]); }
 }
 
-const SHOT_FIELDS = ['id', 'owner', 'x', 'y', 'z', 'dx', 'dy', 'dz', 'sp', 'rg', 'r', 't0', 'kind', 'flags', 'lift', 'h0', 'damage', 'splash'];
+const SHOT_FIELDS = ['id', 'owner', 'x', 'y', 'z', 'dx', 'dy', 'dz', 'sp', 'rg', 'r', 't0', 'kind', 'flags', 'lift', 'h0', 'damage', 'splash', 'tag'];
 const shotRow = (row) => Object.fromEntries(SHOT_FIELDS.map((key, i) => [key, row[i]]));
 
 const awayFromPlaces = (p) => gap(p, lm.crown) > 45 && gap(p, lm.volcano) > 40 && gap(p, lm.springs) > 20 && lm.holes.every((h) => gap(p, h) > 12) && lm.geysers.every((g) => gap(p, g) > 8);
@@ -278,9 +278,8 @@ const TESTS = {
   },
   big() {
     const [was] = volley([]), [one] = volley(['big']), [two] = volley(copies('big', 2));
-    ratio('shot radius, 1 copy', one.r, was.r, 1.3);
+    ratio('shot radius, 1 copy', one.r, was.r, 1.5);
     ratio('shot radius, 2 copies', two.r, was.r, stacked('big', 2));
-    ratio('shot damage, 1 copy', one.damage, was.damage, 1 + 0.3 * ABILITY.big.damage);
   },
   twin() {
     const was = volley([]), one = volley(['twin']);
@@ -292,6 +291,11 @@ const TESTS = {
     wait(0.6);
     const [hit] = lossOf(ids);
     check('both shots land on one target', near(hit, 2 * 0.7 * D), `${hit} dealt by one volley (2 x ${r2(0.7 * D)})`);
+    const wide = scene(['twin'], [still(at(3), 1000, { radius: 2.4 })], { cls: 'hedgehog' });
+    const [quill] = fire(A);
+    wait(1);
+    const [ring] = lossOf(wide);
+    check('a Hedgehog volley hurts one target once per barrel', near(ring, 2 * quill.damage), `${ring} dealt by one volley to a target six quills reach (2 x ${quill.damage})`);
   },
   rear() {
     const was = volley([]);
@@ -654,16 +658,7 @@ const TESTS = {
     const above = pace(A);
     scene([], [], { where: at(9), hp: 59 });
     const plain = pace(A);
-    const taken = (cards) => {
-      clear();
-      dress(A, []);
-      dress(B, cards, { where: at(8), hp: 59 });
-      fire(A);
-      wait(0.6);
-      return 59 - hpOf(B);
-    };
-    ratio('damage taken from one shot under 30% health', taken(['adrenaline']), taken([]), 1 - ABILITY.adrenaline.guard);
-    check('fastest run the server allows under 30% health', near(low / calm, 1.2, 0.03) && near(above / calm, 1, 0.03) && near(plain / calm, 1, 0.03), `${r2(low)} units per s at 59 of 200 health, ${r2(calm)} at full, x${r2(low / calm)} (text says 20% faster); ${r2(above)} at 61 health; ${r2(plain)} at 59 health without the card`);
+    check('fastest run the server allows under 30% health', near(low / calm, ABILITY.adrenaline.run, 0.03) && near(above / calm, 1, 0.03) && near(plain / calm, 1, 0.03), `${r2(low)} units per s at 59 of 200 health, ${r2(calm)} at full, x${r2(low / calm)} (text says ${pct(ABILITY.adrenaline.run - 1)} faster); ${r2(above)} at 61 health; ${r2(plain)} at 59 health without the card`);
   },
 };
 

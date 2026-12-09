@@ -1,5 +1,5 @@
 import { R, EVENTS, SHOT_KIND, ABILITY, arcY, FIRE_CEILING, shotRange, spreadOf, slowPace, AIR_DODGE, shotPosition, critterBase, TICK_MS } from '../shared/world.js';
-import { overlaps, altitudeOf, settleClash, CLASH_CELLS, clashIndex, clashKey, SHOT_STEP } from '../shared/shots.js';
+import { overlaps, altitudeOf, settleClash, CLASH_CELLS, clashIndex, clashKey, SHOT_STEP, QUILL_BARRELS } from '../shared/shots.js';
 import { shots, state, players, critters } from './state.js';
 import { buildNodeGrid, GRID_REACH, r5, unit, tangent, advance, carry, r2, r4, r3, rotate, cross, flip, nodes, randomTangent, dist, dot, cellOf } from './planet.js';
 import { inSprings, swimming, untouchable, shielded, moonFoe, hurtPlayer, heal, hurtNode, addZone } from '../server.js';
@@ -25,8 +25,8 @@ export let nodeGrid = buildNodeGrid(GRID_REACH), nodeReach = GRID_REACH;
 
 export function addShot(spec) {
   const shot = {
-    lift: 0, h0: 0, split: false, blast: 0, slow: 1, fanned: false, bounced: false, gun: false, ...spec, id: nextShotId++, p0: spec.p0.map(r5), d: spec.d.map(r5),
-    damage0: spec.damage, dist: 0, reach: 0, from: [0, 0, 0], to: [0, 0, 0], seen: null, done: false, sparked: false,
+    lift: 0, h0: 0, split: false, blast: 0, slow: 1, fanned: false, bounced: false, gun: false, tag: 0, ring: null, ...spec, id: nextShotId++, p0: spec.p0.map(r5), d: spec.d.map(r5),
+    damage0: spec.damage, hp: r2(spec.damage), dist: 0, reach: 0, from: [0, 0, 0], to: [0, 0, 0], seen: null, done: false, sparked: false,
   };
   shot.u0 = unit(shot.p0);
   shot.u1 = tangent(shot.u0, shot.d);
@@ -88,11 +88,11 @@ export function fire(pl, aim, e, now, c, spin) {
     r: r3(stats.shotRadius * (1 + ABILITY.charge.size * held)), t0: now, pierce: stats.pierce, splash: stats.lob > 0 ? stats.splash : 0,
     kind: stats.lob > 0 ? SHOT_KIND.shell : stats.boulder > 0 ? SHOT_KIND.boulder : SHOT_KIND.normal,
   };
-  const made = [];
-  const shoot = (origin, dir) => {
+  const made = [], rings = Array.from({ length: stats.barrels }, () => (stats.ring > 0 ? [] : null));
+  const shoot = (origin, dir, tag = 0, ring = null) => {
     const lucky = Math.random() < stats.crit;
     made.push(launch(origin, dir, SHOT_LEAD, {
-      ...spec, flags: charged || lucky || held >= 0.5 ? 1 : 0,
+      ...spec, tag, ring, flags: charged || lucky || held >= 0.5 ? 1 : 0,
       damage: stats.damage * (charged ? ABILITY.overcharge.scale : 1) * (lucky ? CRIT_SCALE : 1) * (1 + ABILITY.charge.damage * held),
     }));
   };
@@ -101,7 +101,7 @@ export function fire(pl, aim, e, now, c, spin) {
     const side = cross(pl.p, dir);
     for (let b = 0; b < stats.barrels; b++) {
       const origin = advance(pl.p, side, ((b - (stats.barrels - 1) / 2) * ABILITY.barrels.gap) / R);
-      shoot(origin, rotate(origin, tangent(origin, dir), spreadOf(pl.id, pl.volleys, made.length) * stats.spread));
+      shoot(origin, rotate(origin, tangent(origin, dir), spreadOf(pl.id, pl.volleys, made.length) * stats.spread), stats.ring > 0 ? pl.volleys * QUILL_BARRELS + b + 1 : 0, rings[b]);
     }
   }
   if (stats.rear > 0) shoot(pl.p, flip(aim));
@@ -111,7 +111,7 @@ export function fire(pl, aim, e, now, c, spin) {
 export function endShot(shot, travelled, hit, by) {
   shot.done = true;
   shots.delete(shot.id);
-  broadcast({ t: 'sx', id: shot.id, dist: r2(travelled), hit, by: by?.id, left: by && r2(by.damage) });
+  broadcast({ t: 'sx', id: shot.id, dist: r2(travelled), hit, by: by?.id, left: by && r2(by.hp) });
 }
 
 const refOf = (target) => (players.get(target.id) === target ? ['p', target.id] : critters.get(target.id) === target ? ['c', target.id] : nodes[target.id] === target ? ['n', target.id] : null);
@@ -267,7 +267,8 @@ function spark(power, struck, pos, owner, now) {
 }
 
 const leapShare = (critter, now) => (critter.smash?.up ? (now - critter.smash.at) / (critter.smash.until - critter.smash.at) : 0);
-const unseen = (shot, target) => shot.seen === null || !shot.seen.includes(target);
+// One volley of a ring hurts a target once per barrel, however many of its quills reach it.
+const unseen = (shot, target) => (shot.seen === null || !shot.seen.includes(target)) && (shot.ring === null || !shot.ring.includes(target));
 
 function leech(owner, dealt) {
   if (owner.stats.lifesteal > 0) heal(owner, dealt * owner.stats.lifesteal);
@@ -349,6 +350,7 @@ function impact(shot, owner, { d, target, kind }, now) {
       afflict(owner, target, dealt, carry(shot.p0, shot.d, d / R), now);
     }
   }
+  if (kind !== 'node' && shot.ring !== null) shot.ring.push(target);
   return strike(shot, target, pos, d, owner, now);
 }
 
