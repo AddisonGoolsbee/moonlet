@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { R } from '../shared/world.js';
-import { me } from './main.js';
 import { scene, tangentize, anyTangent, ground } from './scene.js';
+import { me } from './motion.js';
 
 // Red ring means get out, gold ring means get in. White is your own blast, which never hurts you.
 export const RING_RED = '#ff4a2e', RING_GOLD = '#ffd84a', RING_WIDTH = 0.6;

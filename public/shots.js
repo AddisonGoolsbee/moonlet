@@ -5,7 +5,6 @@ import {
 import { overlaps, altitudeOf, SHOT_STEP, clashIndex, clashKey, CLASH_CELLS, settleClash } from '../shared/shots.js';
 import { hud } from './hud.js';
 import { state } from './state.js';
-import { me, moonPilot } from './main.js';
 import { tmpColor, scene, roster, shots, avatars, tmpA, critters, nodeViews, screenPoint, serverNow, tangentize, tmpB, ground, clamp, tmpC, tmpD, tmpQ, tmpM, tmpS } from './scene.js';
 import { moon } from './sky.js';
 import { feelNode } from './planet.js';
@@ -15,6 +14,7 @@ import { play, sfx } from './sound.js';
 import { leapShare } from './critters.js';
 import { ship, boss } from './events.js';
 import { nearness, eye } from './camera.js';
+import { me, moonPilot } from './motion.js';
 
 const SHOT_MAX = 700;
 const SHOT_RIM = 0.1;

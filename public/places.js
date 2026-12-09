@@ -2,13 +2,13 @@ import * as THREE from 'three';
 import { R, PLACE_SCALE, PLACES } from '../shared/world.js';
 import { buildPlaceGeometries } from './models.js';
 import { state } from './state.js';
-import { me } from './main.js';
 import { scene, Y_AXIS, tmpA, anyTangent, hash, tmpB, tmpD, tmpQ, tmpColor, tmpC, tmpM, tmpS, tmpQ2, serverNow, ground } from './scene.js';
 import { propMaterial, WHITE, luckyNodes } from './planet.js';
 import { ringMark, RING_RED, dropMark } from './marks.js';
 import { discGeo, burst } from './effects.js';
 import { ship } from './events.js';
 import { nearness, tour, saucer, eye } from './camera.js';
+import { me } from './motion.js';
 
 export let placeGeos = null;
 export const places = { holes: [], holeGlows: [], holeRings: [], geysers: [], zones: new Map(), swirl: [], vents: [], lavaAt: 0, steamAt: 0, sprayAt: 0 };

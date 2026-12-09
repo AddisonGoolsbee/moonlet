@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import { R, NODE_TYPES, LUCKY } from '../shared/world.js';
 import { toonMaterial, buildNodeGeometries } from './models.js';
 import { state } from './state.js';
-import { me } from './main.js';
 import { lite, tmpA, tmpB, clamp, hash, scene, Y_AXIS, tmpQ, nodeViews, tmpM, tmpS, tmpQ2, tmpD, camera } from './scene.js';
 import { burst, ringEffect, xpMotes, LUCKY_COLOR, XP_COLOR } from './effects.js';
 import { play, sfx, HIT } from './sound.js';
 import { tour, focus, eye, nearness } from './camera.js';
+import { me } from './motion.js';
 
 const NODE_COLOR = { pine: '#3f9d4f', oak: '#6cc24a', elder: '#4fa844', palm: '#58b85a', rock: '#9aa3ad', crag: '#8d96a1', crystal: '#6fe9ff', mega: '#8ff3ff', core: '#ff7a1f', obsidian: '#6a4a8c', boom: '#ff5a2e' };
 const CONFETTI = ['#ff4d6d', '#ffd84a', '#5ff2d6', '#a26bff', '#6cc24a', '#ffffff'];

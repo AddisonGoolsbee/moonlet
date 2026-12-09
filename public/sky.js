@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { R, sunDirection } from '../shared/world.js';
 import { toonMaterial, MoonBoss } from './models.js';
-import { me } from './main.js';
 import { scene, lite, Y_AXIS, anyTangent, tmpB, tmpD, tmpQ, tmpM, tmpC, tmpS, tmpA, tangentize, ground, smooth, camera, clamp, eventOn, FOG_OFF, post } from './scene.js';
 import { eye, focus } from './camera.js';
+import { me } from './motion.js';
 
 const sunDir = new THREE.Vector3(1, 0.3, 0).normalize();
 const streak = { t: 1, from: new THREE.Vector3(), dir: new THREE.Vector3(), next: 0 };

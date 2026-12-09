@@ -3,7 +3,6 @@ import { R, ASCEND, EVENTS, ABILITY, JUMP_COOLDOWN, slowShare } from '../shared/
 import { hud } from './hud.js';
 import { coach } from './coach.js';
 import { audio as sound } from './audio.js';
-import { me, moonPilot, inSprings } from './main.js';
 import { scene, ground, Y_AXIS, tmpA, tangentize, tmpB, clamp, avatars, critters, screenPoint, tmpC, camera, eventOn, timed, serverNow, roster } from './scene.js';
 import { sky } from './sky.js';
 import { play } from './sound.js';
@@ -11,6 +10,7 @@ import { boss, meteors } from './events.js';
 import { tour } from './camera.js';
 import { send } from './net.js';
 import { touch } from './input.js';
+import { me, moonPilot, inSprings } from './motion.js';
 
 export const rank = { place: 0, above: 0, passed: null };
 

@@ -3,12 +3,12 @@ import { hud } from './hud.js';
 import { coach } from './coach.js';
 import { audio as sound } from './audio.js';
 import { state } from './state.js';
-import { me, ability, takeOff, AUTO_KEY } from './main.js';
 import { send } from './net.js';
 import { coarse, canvas, clamp } from './scene.js';
 import { play } from './sound.js';
 import { startTour, leaveTour, stopKillcam, tour } from './camera.js';
 import { pick, abilityState } from './ui.js';
+import { me, ability, takeOff, AUTO_KEY } from './motion.js';
 
 export const keys = new Set();
 const PICK_KEYS = { Digit1: 0, Digit2: 1, Digit3: 2 };
