@@ -34,6 +34,8 @@ Addison playtests on that server while other sessions work on this Mac, and a st
 
 `node server.js --cards --classes all` proves every upgrade card in about two seconds: players join through the real message handlers on the simulator clock, every card is checked against its text, and every class is checked for cards it is offered that do nothing for it. It needs no server and does not depend on machine load or sleep; the same `--seed` (4242 by default) always prints the same numbers. `--only chain,frost` runs some cards, and `--survey 420` has bots play the full world holding Chain Spark and reports how often a first hit finds a second target.
 
+`node server.js --threat --runs 100` measures how dangerous each event, the piloted UFO (`ufo`) and the piloted moon (`ascend`) are: 10 bots play 6 minutes, then the scenario starts, and it prints deaths and health bars lost by cause. `--only ufo,meteor` picks scenarios and `none` is plain fighting for comparison. It runs about 250 simulated seconds per real second, so split a full sweep across a few processes.
+
 `node tools/sound-player/build.js` bundles a page that plays every effect in `public/audio.js` through the game's audio engine and prints its path to open. It opens from disk, so the recordings in `public/sounds` (CC0, sources in `sources.txt`) stay silent there; they load when the page is served over http, as the game is.
 
 Judge world or model art from player height on several sides before landing it, not from one overhead capture.
