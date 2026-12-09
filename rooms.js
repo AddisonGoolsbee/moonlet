@@ -8,7 +8,6 @@ const MAX_ROOMS = Number(process.env.MAX_ROOMS || 12);
 const IDLE_MS = Number(process.env.ROOM_IDLE_MS || 15 * 60 * 1000);
 const PER_IP = Number(process.env.ROOMS_PER_IP || 3);
 const PER_IP_MS = 10 * 60 * 1000;
-const START_TRIES = 5;
 const START_MS = 20000;
 const ROOM_HEAP_MB = Number(process.env.ROOM_HEAP_MB || 192);
 const MAX_BODY = 4096;
@@ -115,15 +114,12 @@ async function create(req, res, sameOrigin) {
     return reply(res, 429, { error: `You have made ${PER_IP} private games in the last 10 minutes. Try again in ${Math.ceil(wait / 60)} min.` }, { 'Retry-After': String(wait) });
   }
   made.set(ip, [...mine, now]);
-  const settings = cleanSettings(raw);
-  for (let tries = 0; tries < START_TRIES; tries++) {
-    try {
-      return reply(res, 201, describe(await openRoom(settings)));
-    } catch (err) {
-      console.log(err.message);
-    }
+  try {
+    reply(res, 201, describe(await openRoom(cleanSettings(raw))));
+  } catch (err) {
+    console.log(err.message);
+    reply(res, 500, { error: 'That world failed to start. Try again.' });
   }
-  reply(res, 500, { error: 'That world failed to start. Try again.' });
 }
 
 export function roomApi(req, res, pathname, sameOrigin) {

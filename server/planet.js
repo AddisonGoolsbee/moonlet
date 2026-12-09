@@ -3,7 +3,6 @@ import { SEED } from './config.js';
 
 const NODE_CLEARANCE = 2;
 const SPAWN_SAMPLES = 8000;
-const SPAWN_LEAST = 12;
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 export const LAND_MIN = -0.4;
 export const CRITTER_BODY = 0.5;
@@ -92,18 +91,18 @@ function awayFromPlaces(p) {
     && dist(p, lm.springs) > 10 * PLACE_SCALE && lm.holes.every((hole) => dist(p, hole) > 7 * PLACE_SCALE);
 }
 
-function findPoints(what, fits, least) {
+function findPoints(what, fits) {
   const points = [];
   for (let i = 0; i < SPAWN_SAMPLES; i++) {
     const y = 1 - (2 * i + 1) / SPAWN_SAMPLES, s = Math.sqrt(1 - y * y), a = i * GOLDEN_ANGLE;
     const p = [s * Math.cos(a), y, s * Math.sin(a)];
     if (fits(heightAt(p)) && awayFromPlaces(p) && nodes.every((n) => dist(p, n.p) >= NODE_CLEARANCE)) points.push(p);
   }
-  if (points.length < least) throw new Error(`seed ${SEED} has too little ${what}`);
+  if (!points.length) throw new Error(`seed ${SEED} has no ${what}`);
   return points;
 }
 
-export const spawnPoints = findPoints('spawn ground', (h) => h > 0.4 && h < 2.0, SPAWN_LEAST);
+export const spawnPoints = findPoints('spawn ground', (h) => h > 0.4 && h < 2.0);
 export const highPoints = spawnPoints.toSorted((a, b) => heightAt(b) - heightAt(a)).slice(0, Math.ceil(spawnPoints.length / 4));
 
 const GRID_N = 32;
