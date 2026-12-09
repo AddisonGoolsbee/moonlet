@@ -48,7 +48,7 @@ function reverbSend(ctx, dest, rand) {
 }
 
 function voice(kit, out, t, p) {
-  return { ctx: kit.ctx, buf: kit.buf, rand: kit.rand, echo: kit.echo, verb: kit.verb, out, t, p, end: t, srcs: [] };
+  return { ctx: kit.ctx, buf: kit.buf, rand: kit.rand, echo: kit.echo, verb: kit.verb, samples: kit.samples, out, t, p, end: t, srcs: [] };
 }
 
 function sweep(param, f, mul, t, dur) {
@@ -120,6 +120,18 @@ function noise(v, kind, f, dur, vol, { at = 0, atk = 0.004, hold = 0, q = 0.8, v
   track(v, src, t + dur);
 }
 
+// A recording from public/sounds; silent until it has loaded.
+function sample(v, file) {
+  const buffer = v.samples[file];
+  if (!buffer) return;
+  const src = v.ctx.createBufferSource();
+  src.buffer = buffer;
+  src.playbackRate.value = v.p;
+  src.connect(v.out);
+  src.start(v.t);
+  track(v, src, v.t + buffer.duration / v.p);
+}
+
 function choose(v, list) {
   return list[Math.floor(v.rand() * list.length)];
 }
@@ -151,6 +163,8 @@ function rubble(v, count, at, gap, f, vol) {
   }
 }
 
+const SAMPLES = ['break-crystal', 'swim-enter', 'ship-crash', 'potato-blast'];
+
 const SHOT_NOTES = [64, 67, 69, 72, 74];
 const RAISE_CHORDS = [[57, 64, 69, 72], [60, 67, 72, 76], [62, 69, 74, 76], [64, 69, 76, 79]];
 
@@ -175,18 +189,21 @@ const FX = {
     tone(v, 'sine', [150, 60], 0.14, 0.3);
     noise(v, 'lowpass', [900, 200], 0.06, 0.18);
   },
-  shootSpray(v) {
-    pluck(v, choose(v, SHOT_NOTES) + 12, 0.07, 0.09, { bright: 2800 });
-    noise(v, 'lowpass', 2400, 0.01, 0.06);
-  },
   shootLob(v) {
     pluck(v, choose(v, SHOT_NOTES), 0.22, 0.15, { bright: 1600, bend: 0.75 });
     noise(v, 'lowpass', 900, 0.04, 0.14);
   },
-  shootGloop(v) {
-    pluck(v, choose(v, SHOT_NOTES), 0.24, 0.14, { bright: 1400, bend: 0.75, vib: [16, 0.04] });
-    bubbles(v, 2, 0.06, 0.06);
-    noise(v, 'lowpass', 700, 0.04, 0.14);
+  shellLand(v) {
+    thump(v, 0, 0.8, 145, 0.7);
+    noise(v, 'bandpass', 2500, 0.04, 0.6, { q: 2 });
+    noise(v, 'lowpass', [5000, 100], 0.6, 0.4);
+    rubble(v, 4, 0.14, 0.08, 1100, 0.4);
+  },
+  gloopSplat(v) {
+    thump(v, 0, 0.8, 145, 0.7);
+    noise(v, 'bandpass', 2500, 0.04, 0.6, { q: 2 });
+    noise(v, 'lowpass', [5000, 100], 0.6, 0.4);
+    rubble(v, 4, 0.14, 0.08, 1100, 0.4);
   },
   shootEmber(v) {
     const f = hz(choose(v, SHOT_NOTES) + 12);
@@ -217,52 +234,59 @@ const FX = {
     noise(v, 'lowpass', [1800, 300], 0.12, 0.3, { at: 0.02 });
   },
   hitTree(v) {
-    tone(v, 'triangle', [330, 170], 0.09, 0.42);
-    tone(v, 'sine', [660, 500], 0.04, 0.12);
-    noise(v, 'bandpass', 900, 0.05, 0.5, { q: 3 });
+    tone(v, 'triangle', [300, 270], 0.08, 0.36, { atk: 0.001, lp: 1400 });
+    tone(v, 'sine', 660, 0.035, 0.1, { atk: 0.001 });
+    noise(v, 'bandpass', 900 * (0.95 + v.rand() * 0.1), 0.05, 0.5, { atk: 0.001, q: 3 });
   },
   hitRock(v) {
-    noise(v, 'bandpass', 2400, 0.05, 0.6, { q: 4 });
-    tone(v, 'triangle', [1250, 760], 0.04, 0.2);
-    tone(v, 'sine', [210, 140], 0.07, 0.28);
+    noise(v, 'bandpass', 2400 * (0.95 + v.rand() * 0.1), 0.045, 1.2, { atk: 0.001, q: 4 });
+    tone(v, 'triangle', [1250, 1050], 0.035, 0.2, { atk: 0.001, lp: 3000 });
+    tone(v, 'sine', 210, 0.06, 0.26, { atk: 0.001 });
+    noise(v, 'bandpass', 700, 0.04, 0.8, { atk: 0.001, q: 4 });
   },
   hitCrystal(v) {
-    tone(v, 'sine', 2093, 0.26, 0.2);
-    tone(v, 'sine', 3136, 0.18, 0.1);
-    tone(v, 'sine', 5274, 0.09, 0.06);
-    noise(v, 'highpass', 6500, 0.02, 0.14);
+    noise(v, 'bandpass', 4000, 0.012, 0.5, { atk: 0.001, q: 2 });
+    tone(v, 'sine', 2093, 0.22, 0.2, { atk: 0.001 });
+    tone(v, 'sine', 3136, 0.12, 0.07, { atk: 0.001 });
+    tone(v, 'sine', 5274, 0.05, 0.025, { atk: 0.001 });
   },
-  hitFlesh(v) {
-    noise(v, 'lowpass', [1700, 250], 0.08, 0.42);
-    tone(v, 'sine', [250, 100], 0.09, 0.32);
-    tone(v, 'square', [420, 200], 0.04, 0.06, { lp: 1500 });
+  hit(v) {
+    noise(v, 'lowpass', [2600, 900], 0.07, 0.6, { atk: 0.001 });
+    noise(v, 'bandpass', 1100 * (0.95 + v.rand() * 0.1), 0.04, 0.8, { atk: 0.001, q: 1.2 });
+    tone(v, 'sine', [230, 190], 0.08, 0.24, { atk: 0.001 });
   },
   breakTree(v) {
-    tone(v, 'sawtooth', [210, 120, 90], 0.34, 0.24, { atk: 0.02, vib: [34, 0.3], lp: [1400, 600] });
-    noise(v, 'bandpass', [1800, 900], 0.3, 0.3, { atk: 0.05, q: 6 });
-    noise(v, 'highpass', 3200, 0.3, 0.1, { at: 0.3, atk: 0.06 });
-    thump(v, 0.36, 0.6);
+    noise(v, 'lowpass', [2000, 400], 0.24, 1.1, { atk: 0.001 });
+    tone(v, 'triangle', 220, 0.26, 0.45, { atk: 0.001, lp: 700 });
+    noise(v, 'bandpass', 600, 0.2, 2.5, { atk: 0.001, q: 5 });
+    for (let i = 0; i < 4; i++) {
+      noise(v, 'bandpass', 1200 + v.rand() * 1000, 0.03, 0.4, { at: v.rand() * 0.05, atk: 0.002, q: 2 });
+    }
   },
   breakRock(v) {
-    thump(v, 0, 0.5, 150, 0.26);
-    noise(v, 'lowpass', [1800, 200], 0.34, 0.3);
-    rubble(v, 6, 0.03, 0.055, 1300, 0.7);
+    noise(v, 'bandpass', [2800, 1500], 0.035, 0.8, { atk: 0.001, q: 1.8 });
+    tone(v, 'sine', [150, 50], 0.2, 0.5, { atk: 0.001 });
+    noise(v, 'lowpass', [2400, 250], 0.22, 0.4, { atk: 0.001 });
+    for (let i = 0; i < 10; i++) {
+      noise(v, 'bandpass', 700 + v.rand() * 2000, 0.03 + v.rand() * 0.04, 0.5 * (1 - i / 13), { at: 0.01 + i * 0.012 + v.rand() * 0.015, atk: 0.001, q: 5 });
+    }
+    noise(v, 'bandpass', [1200, 600], 0.25, 0.1, { atk: 0.001, q: 0.8 });
   },
   breakCrystal(v) {
-    noise(v, 'bandpass', 3200, 0.03, 0.7, { q: 4 });
-    noise(v, 'highpass', 4800, 0.32, 0.22);
-    for (let i = 0; i < 7; i++) tone(v, 'sine', 2200 + v.rand() * 4600, 0.16 + v.rand() * 0.22, 0.07, { at: v.rand() * 0.14 });
+    sample(v, 'break-crystal');
   },
-  breakBush(v) {
+  breakPod(v) {
     for (let i = 0; i < 4; i++) {
       noise(v, 'bandpass', [3000 + v.rand() * 1500, 5200], 0.1, 0.55 - i * 0.1, { at: i * 0.07, atk: 0.025, q: 1.2 });
     }
     noise(v, 'lowpass', 500, 0.08, 0.25);
   },
   luckyBreak(v) {
-    seq(v, 'triangle', [84, 88, 91, 96], 0.07, 0.22, 0.2);
-    seq(v, 'square', [72, 76, 79, 84], 0.07, 0.12, 0.04);
-    sparkles(v, 6, 0.3, 0.4);
+    noise(v, 'bandpass', 3000, 0.015, 0.8, { atk: 0.001, q: 3 });
+    tone(v, 'triangle', hz(88), 0.12, 0.2, { atk: 0.001, lp: 4000 });
+    tone(v, 'triangle', hz(93), 0.5, 0.22, { at: 0.08, atk: 0.001, lp: 4500 });
+    tone(v, 'sine', hz(105), 0.25, 0.04, { at: 0.08, atk: 0.001 });
+    sparkles(v, 4, 0.15, 0.3, 0.04);
   },
   boomPod(v) {
     tone(v, 'triangle', [900, 100], 0.06, 0.3);
@@ -271,48 +295,28 @@ const FX = {
     tone(v, 'sine', [230, 110], 0.42, 0.12, { at: 0.08, vib: [14, 0.2] });
     noise(v, 'lowpass', [4200, 120], 0.55, 0.6);
   },
-  hitmarker(v) {
-    tone(v, 'sine', [2400, 2000], 0.03, 0.2);
-    tone(v, 'sine', [3100, 2700], 0.045, 0.18, { at: 0.035 });
-    tone(v, 'square', 1800, 0.02, 0.05);
-  },
-  crit(v) {
-    tone(v, 'square', [1600, 2500], 0.05, 0.08);
-    tone(v, 'sine', 3200, 0.16, 0.2, { at: 0.045 });
-    tone(v, 'sine', 4800, 0.1, 0.09, { at: 0.045 });
-    noise(v, 'highpass', 7000, 0.035, 0.16);
-  },
-  hurt(v) {
-    tone(v, 'sawtooth', [310, 140], 0.2, 0.26, { lp: [1300, 300] });
-    tone(v, 'sine', [205, 90], 0.18, 0.32);
-    noise(v, 'lowpass', 900, 0.07, 0.3);
-  },
-  lowHealth(v) {
-    tone(v, 'sine', [72, 42], 0.14, 0.6);
-    tone(v, 'sine', [64, 40], 0.16, 0.45, { at: 0.2 });
-    noise(v, 'lowpass', 180, 0.08, 0.3);
-    noise(v, 'lowpass', 160, 0.08, 0.22, { at: 0.2 });
-  },
   knockedOut(v) {
-    tone(v, 'triangle', [540, 110], 0.55, 0.3, { vib: [9, 0.06] });
-    tone(v, 'square', [270, 55], 0.55, 0.08, { lp: 900 });
-    thump(v, 0.5, 0.45, 95, 0.22);
+    noise(v, 'bandpass', [1800, 800], 0.05, 0.4, { atk: 0.001, q: 1.5 });
+    [76, 72, 69, 64, 57].forEach((m, i) => tone(v, 'triangle', hz(m), i === 4 ? 0.4 : 0.2, 0.2, { at: i * 0.09, atk: 0.002, lp: [3000, 900] }));
+    tone(v, 'sine', hz(45), 0.4, 0.2, { at: 0.36, atk: 0.003 });
   },
   respawn(v) {
-    tone(v, 'sine', [220, 880], 0.36, 0.2, { atk: 0.03, hold: 0.1 });
-    seq(v, 'sine', [72, 76, 79, 84], 0.06, 0.28, 0.14, 0.1);
-    noise(v, 'highpass', [2000, 8000], 0.3, 0.07, { atk: 0.12 });
+    tone(v, 'sine', [hz(57), hz(81)], 0.2, 0.33, { atk: 0.003, lp: [800, 4000] });
+    [69, 72, 76, 81].forEach((m, i) => tone(v, 'triangle', hz(m), i === 3 ? 0.35 : 0.18, 0.3, { at: 0.04 + i * 0.05, atk: 0.002, lp: 4000 }));
+    sparkles(v, 4, 0.2, 0.2, 0.04);
   },
   xp(v) {
     const f = hz(choose(v, [84, 86, 88, 91, 93]));
-    tone(v, 'sine', [f, f * 1.5], 0.08, 0.22);
-    tone(v, 'triangle', f * 2, 0.05, 0.06);
+    tone(v, 'sine', f, 0.09, 0.17, { atk: 0.001 });
+    tone(v, 'sine', f * 4, 0.02, 0.025, { atk: 0.001 });
   },
   levelUp(v) {
-    seq(v, 'triangle', [72, 76, 79, 84, 88], 0.075, 0.2, 0.2);
-    seq(v, 'square', [60, 64, 67, 72, 76], 0.075, 0.12, 0.04);
-    for (const m of [84, 88, 91]) tone(v, 'triangle', hz(m), 0.45, 0.11, { at: 0.4, hold: 0.12 });
-    noise(v, 'highpass', 6000, 0.3, 0.06, { at: 0.4, atk: 0.02 });
+    [57, 60, 64, 67, 69, 72, 76, 79, 81, 84, 88].forEach((m, i) => {
+      const f = hz(m);
+      tone(v, 'sawtooth', f, 0.22, 0.08, { at: i * 0.03, atk: 0.001, lp: [3500, f * 1.3] });
+      tone(v, 'sine', f, 0.2, 0.08, { at: i * 0.03, atk: 0.001 });
+    });
+    sparkles(v, 6, 0.3, 0.3, 0.05);
   },
   cardOffer(v) {
     noise(v, 'bandpass', [800, 3600], 0.12, 0.35, { atk: 0.03, q: 1.5 });
@@ -325,18 +329,14 @@ const FX = {
     tone(v, 'sine', hz(105), 0.18, 0.06, { at: 0.07 });
   },
   evolveOffer(v) {
-    for (const [i, m] of [67, 72, 76, 79].entries()) tone(v, 'sine', hz(m), 0.55, 0.14, { at: i * 0.09, atk: 0.06 });
-    tone(v, 'triangle', [196, 392], 0.6, 0.1, { atk: 0.25 });
-    noise(v, 'highpass', [3000, 9000], 0.6, 0.06, { atk: 0.3 });
+    [67, 72, 76, 79].forEach((m, i) => tone(v, 'triangle', hz(m), 0.4, 0.098, { at: i * 0.07, atk: 0.001, lp: [4000, 1200] }));
+    for (const m of [55, 60, 64]) tone(v, 'sawtooth', hz(m), 0.65, 0.026, { atk: 0.004, hold: 0.25, lp: [300, 1800, 900] });
+    tone(v, 'sine', hz(43), 0.6, 0.117, { atk: 0.004, hold: 0.25 });
   },
   evolve(v) {
-    noise(v, 'bandpass', [300, 5200], 0.34, 0.5, { atk: 0.28, q: 1.5 });
-    tone(v, 'sawtooth', [98, 392], 0.32, 0.16, { atk: 0.2, lp: [600, 3000] });
-    brass(v, [72, 76, 79], 0.3, 0.13);
-    brass(v, [72, 76, 79], 0.44, 0.13);
-    brass(v, [60, 72, 76, 79, 84], 0.6, 0.6);
-    tone(v, 'sine', [131, 65], 0.5, 0.4, { at: 0.6 });
-    sparkles(v, 8, 0.62, 0.34);
+    for (const [m, d] of [[57, -7], [64, 6], [69, -4], [72, 7], [76, 0]]) tone(v, 'sawtooth', hz(m), 0.9, 0.05, { atk: 0.004, hold: 0.3, det: d, lp: [600, 3000, 900] });
+    tone(v, 'sine', hz(45), 0.9, 0.3, { atk: 0.004, hold: 0.3 });
+    [88, 93, 96, 100].forEach((m, i) => tone(v, 'sine', hz(m), 0.3, 0.04, { at: 0.15 + i * 0.07, atk: 0.002 }));
   },
   jump(v) {
     tone(v, 'sine', [270, 640], 0.14, 0.26, { atk: 0.008 });
@@ -358,9 +358,7 @@ const FX = {
     tone(v, 'triangle', 207, 0.45, 0.07);
   },
   swimEnter(v) {
-    tone(v, 'sine', [430, 140], 0.1, 0.3);
-    noise(v, 'bandpass', [900, 2600], 0.22, 0.55, { atk: 0.02, q: 1.2 });
-    bubbles(v, 3, 0.1);
+    sample(v, 'swim-enter');
   },
   dive(v) {
     tone(v, 'sine', [540, 130], 0.28, 0.26);
@@ -373,19 +371,22 @@ const FX = {
     tone(v, 'sine', [200, 660], 0.15, 0.24, { atk: 0.01 });
   },
   geyser(v) {
-    noise(v, 'bandpass', [250, 3200], 0.85, 0.6, { atk: 0.5, q: 1.3 });
-    noise(v, 'highpass', 4000, 0.45, 0.16, { at: 0.45, atk: 0.05 });
-    tone(v, 'sine', [50, 115], 0.75, 0.3, { atk: 0.2, hold: 0.3, vib: [18, 0.25] });
+    noise(v, 'bandpass', [400, 2600, 900], 0.75, 0.6, { atk: 0.004, hold: 0.2, q: 1.3 });
+    tone(v, 'sine', [70, 115, 60], 0.7, 0.3, { atk: 0.004, hold: 0.2, vib: [18, 0.25] });
   },
   warpIn(v) {
-    tone(v, 'sine', [1700, 160], 0.6, 0.24, { vib: [16, 0.12] });
-    tone(v, 'triangle', [2550, 240], 0.6, 0.08, { vib: [16, 0.12] });
-    noise(v, 'bandpass', [5000, 400], 0.55, 0.25, { q: 2 });
+    [93, 88, 86, 84, 81, 79, 76, 74, 72, 69].forEach((m, i) => {
+      tone(v, 'triangle', hz(m), 0.12, 0.13 - i * 0.006, { at: i * 0.032, atk: 0.002 });
+    });
+    tone(v, 'sine', [hz(69), hz(45)], 0.4, 0.14, { atk: 0.003, hold: 0.1 });
+    noise(v, 'lowpass', [3000, 300], 0.36, 0.14, { atk: 0.002 });
   },
   warpOut(v) {
-    tone(v, 'sine', [180, 1900], 0.28, 0.2, { atk: 0.02, hold: 0.2, vib: [20, 0.1] });
-    tone(v, 'sine', [900, 2500], 0.06, 0.3, { at: 0.27 });
-    noise(v, 'highpass', 3000, 0.05, 0.25, { at: 0.27 });
+    tone(v, 'sine', [hz(45), hz(69)], 0.22, 0.4, { atk: 0.002, hold: 0.05 });
+    [69, 72, 74, 76, 79, 81, 84, 88].forEach((m, i) => {
+      tone(v, 'triangle', hz(m), 0.1, 0.18 + i * 0.01, { at: 0.01 + i * 0.03, atk: 0.002 });
+    });
+    tone(v, 'sine', hz(93), 0.2, 0.1, { at: 0.25, atk: 0.002 });
   },
   blobSquish(v) {
     tone(v, 'sine', [310, 150], 0.16, 0.3, { vib: [28, 0.35] });
@@ -393,15 +394,23 @@ const FX = {
     noise(v, 'lowpass', [1400, 350], 0.12, 0.26);
   },
   spitterSpit(v) {
-    noise(v, 'bandpass', [2800, 900], 0.07, 0.6, { q: 3 });
-    tone(v, 'sine', [720, 250], 0.1, 0.24);
-    tone(v, 'square', [360, 180], 0.05, 0.05, { lp: 1200 });
+    tone(v, 'sine', [1100, 280], 0.07, 0.32, { atk: 0.001 });
+    tone(v, 'triangle', [1650, 420], 0.05, 0.07, { atk: 0.001, lp: 2200 });
+    noise(v, 'lowpass', 1800, 0.01, 0.2, { atk: 0.001 });
   },
-  golemStep(v) {
-    thump(v, 0, 0.65, 88, 0.28);
-    noise(v, 'bandpass', 1500, 0.03, 0.35, { q: 2 });
+  bossShot(v) {
+    tone(v, 'sawtooth', [1800, 200], 0.16, 0.24, { vib: [90, 0.4], lp: 4000 });
+    tone(v, 'square', [2400, 300], 0.12, 0.08);
+    noise(v, 'highpass', 5000, 0.15, 0.22);
+    noise(v, 'bandpass', 3000, 0.04, 0.45, { at: 0.11, q: 5 });
   },
-  sentinelZap(v) {
+  popperFuse(v) {
+    tone(v, 'sawtooth', [1800, 200], 0.16, 0.24, { vib: [90, 0.4], lp: 4000 });
+    tone(v, 'square', [2400, 300], 0.12, 0.08);
+    noise(v, 'highpass', 5000, 0.15, 0.22);
+    noise(v, 'bandpass', 3000, 0.04, 0.45, { at: 0.11, q: 5 });
+  },
+  zap(v) {
     tone(v, 'sawtooth', [1800, 200], 0.16, 0.24, { vib: [90, 0.4], lp: 4000 });
     tone(v, 'square', [2400, 300], 0.12, 0.08);
     noise(v, 'highpass', 5000, 0.15, 0.22);
@@ -420,11 +429,11 @@ const FX = {
     tone(v, 'sine', 2637, 0.12, 0.07, { at: 0.1 });
   },
   goldenChime(v) {
-    for (const [i, m] of [88, 93, 96, 100].entries()) {
-      tone(v, 'sine', hz(m), 0.5, 0.14, { at: i * 0.08 });
-      tone(v, 'sine', hz(m) * 2.76, 0.2, 0.03, { at: i * 0.08 });
-    }
-    noise(v, 'highpass', 8000, 0.3, 0.04, { at: 0.24, atk: 0.05 });
+    [88, 93, 96, 100].forEach((m, i) => {
+      tone(v, 'sine', hz(m), 0.5, 0.12, { at: i * 0.08, atk: 0.002 });
+      tone(v, 'sine', hz(m) * 2.76, 0.1, 0.012, { at: i * 0.08, atk: 0.001 });
+    });
+    tone(v, 'sine', hz(76), 0.55, 0.08, { atk: 0.002, hold: 0.1 });
   },
   meteorWarn(v) {
     for (let i = 0; i < 3; i++) {
@@ -433,20 +442,19 @@ const FX = {
     }
   },
   meteorImpact(v) {
-    thump(v, 0, 0.8, 145, 0.7);
-    noise(v, 'bandpass', 2500, 0.04, 0.6, { q: 2 });
-    noise(v, 'lowpass', [5000, 100], 0.6, 0.4);
+    const f = hz(choose(v, [57, 60, 62, 64, 67, 69]));
+    thump(v, 0, 0.7, 145, 0.6);
+    noise(v, 'bandpass', 1800, 0.04, 0.5, { atk: 0.001, q: 2 });
+    noise(v, 'lowpass', [4000, 150], 0.45, 0.3, { atk: 0.001 });
+    tone(v, 'triangle', f, 0.35, 0.18, { atk: 0.001, lp: [2000, 600] });
     rubble(v, 4, 0.14, 0.08, 1100, 0.4);
   },
   meteorFinale(v) {
-    for (const [at, size] of [[0, 1], [0.16, 0.7], [0.36, 0.85]]) {
-      thump(v, at, 0.8 * size, 150, 0.9);
-      noise(v, 'bandpass', 2400, 0.05, 0.6 * size, { at, q: 2 });
-    }
-    tone(v, 'sine', [60, 24], 1.8, 0.6, { at: 0.4, hold: 0.4, vib: [13, 0.2] });
-    noise(v, 'lowpass', [900, 60], 1.7, 0.5, { at: 0.5, hold: 0.3 });
-    tone(v, 'sawtooth', [1400, 90], 0.9, 0.1, { lp: [5000, 400] });
-    rubble(v, 8, 0.5, 0.13, 1800, 0.5);
+    noise(v, 'bandpass', [2000, 600], 0.08, 1.2, { atk: 0.001, q: 1.2 });
+    thump(v, 0, 0.75, 120, 0.8);
+    tone(v, 'sine', [58, 30], 1.5, 0.5, { atk: 0.004, hold: 0.4, vib: [11, 0.2] });
+    noise(v, 'bandpass', [700, 120], 1.4, 0.9, { atk: 0.003, hold: 0.3, q: 0.9 });
+    rubble(v, 10, 0.2, 0.1, 1500, 0.5);
   },
   eclipseStart(v) {
     tone(v, 'sine', [311, 156], 1.5, 0.22, { atk: 0.4, hold: 0.4, det: -20 });
@@ -469,46 +477,37 @@ const FX = {
     noise(v, 'highpass', [1500, 7000], 0.9, 0.05, { atk: 0.5 });
   },
   bountyStart(v) {
-    brass(v, [62, 69], 0, 0.14);
-    brass(v, [62, 69], 0.16, 0.1);
-    brass(v, [66, 74, 78], 0.3, 0.45);
-    seq(v, 'sine', [100, 105], 0.07, 0.3, 0.12, 0.5);
-    noise(v, 'highpass', 7000, 0.03, 0.14, { at: 0.5 });
+    noise(v, 'bandpass', 1500, 0.015, 0.3, { atk: 0.001, q: 2 });
+    brass(v, [57, 64], 0, 0.12, 0.1);
+    brass(v, [57, 64], 0.14, 0.1, 0.1);
+    brass(v, [57, 64, 69, 72], 0.28, 0.45, 0.09);
   },
   moonWake(v) {
-    tone(v, 'sawtooth', [48, 82, 40], 1.9, 0.5, { atk: 0.35, hold: 0.8, vib: [23, 0.18], lp: [180, 950, 160] });
-    tone(v, 'sawtooth', [72, 123, 60], 1.9, 0.2, { atk: 0.4, hold: 0.8, vib: [17, 0.2], lp: [250, 1300, 200] });
-    tone(v, 'sine', [42, 58, 30], 1.9, 0.6, { atk: 0.3, hold: 0.9 });
-    noise(v, 'bandpass', [250, 800, 200], 1.8, 0.9, { atk: 0.45, hold: 0.6, q: 1.5 });
-  },
-  moonHit(v) {
-    thump(v, 0, 0.6, 195, 0.3);
-    noise(v, 'bandpass', 800, 0.1, 0.6, { q: 2 });
-    tone(v, 'sawtooth', [115, 70], 0.3, 0.25, { vib: [30, 0.2], lp: 600 });
-    tone(v, 'triangle', 330, 0.26, 0.08);
+    noise(v, 'bandpass', 800, 0.03, 0.6, { atk: 0.001, q: 2 });
+    brass(v, [33, 40, 45, 52, 57], 0, 1.5, 0.16);
+    brass(v, [60, 64], 0.35, 1.1, 0.06);
+    tone(v, 'sine', hz(33), 1.6, 0.6, { atk: 0.005, hold: 0.8 });
   },
   moonDown(v) {
-    tone(v, 'sawtooth', [150, 60, 26], 2.3, 0.3, { atk: 0.05, hold: 0.8, vib: [8, 0.12], lp: [900, 300, 120] });
-    tone(v, 'sine', [90, 30], 2.2, 0.4, { hold: 0.6 });
-    for (let i = 0; i < 12; i++) {
-      noise(v, 'bandpass', 1800 - i * 110 + v.rand() * 300, 0.12, 0.6, { at: 0.1 + i * 0.16 + v.rand() * 0.08, q: 2 });
-    }
-    thump(v, 0.7, 0.5, 110, 0.4);
-    thump(v, 1.4, 0.55, 105, 0.4);
-    thump(v, 2.1, 0.9, 105, 0.8);
-    noise(v, 'lowpass', [5000, 90], 0.75, 0.4, { at: 2.1 });
-    seq(v, 'sine', [84, 88, 91, 96], 0.09, 0.4, 0.1, 2.45);
+    noise(v, 'bandpass', 900, 0.04, 0.8, { atk: 0.001, q: 1.5 });
+    tone(v, 'sawtooth', [150, 120, 45], 0.9, 0.45, { atk: 0.003, hold: 0.4, vib: [9, 0.1], lp: [900, 500, 150] });
+    tone(v, 'sine', [75, 60, 25], 0.9, 0.4, { atk: 0.003, hold: 0.4 });
+    tone(v, 'sine', [hz(81), hz(57)], 0.85, 0.08, { atk: 0.003, hold: 0.5 });
+    noise(v, 'bandpass', [1600, 300], 0.7, 1.2, { at: 0.85, atk: 0.001, hold: 0.05, q: 1 });
+    noise(v, 'bandpass', [500, 90], 0.9, 0.9, { at: 0.87, atk: 0.002, hold: 0.2, q: 0.8 });
+    thump(v, 0.85, 0.75, 110, 0.7);
+    rubble(v, 6, 0.95, 0.08, 1300, 0.4);
+    seq(v, 'triangle', [81, 84, 88, 93], 0.08, 0.4, 0.09, 1.05);
   },
   shipLand(v) {
-    tone(v, 'sawtooth', [420, 110], 0.7, 0.18, { atk: 0.05, hold: 0.3, vib: [40, 0.05], lp: [2000, 500] });
-    noise(v, 'bandpass', [3000, 500], 0.7, 0.35, { atk: 0.05, hold: 0.3, q: 1.5 });
-    thump(v, 0.7, 0.5, 120, 0.2);
-    noise(v, 'highpass', 4500, 0.3, 0.12, { at: 0.72, atk: 0.02 });
+    tone(v, 'sine', [1100, 900, 300], 0.85, 0.16, { atk: 0.003, hold: 0.5, vib: [8, 0.15] });
+    tone(v, 'sine', [1650, 1350, 450], 0.85, 0.04, { atk: 0.003, hold: 0.5, vib: [8, 0.15] });
+    tone(v, 'triangle', [110, 70], 0.85, 0.12, { atk: 0.003, hold: 0.5, lp: 500 });
   },
   shipBoard(v) {
-    noise(v, 'bandpass', [500, 2600], 0.15, 0.4, { atk: 0.04, q: 1.5 });
-    for (const [i, m] of [74, 78, 81, 86].entries()) tone(v, 'sawtooth', hz(m), 0.16, 0.1, { at: 0.1 + i * 0.07, lp: [2800, 900] });
-    tone(v, 'sine', [110, 220], 0.5, 0.2, { at: 0.08, atk: 0.1, hold: 0.15 });
+    noise(v, 'bandpass', [600, 2200], 0.15, 0.4, { atk: 0.002, q: 1.5 });
+    [69, 72, 76, 81].forEach((m, i) => tone(v, 'sawtooth', hz(m), 0.16, 0.08, { at: 0.08 + i * 0.07, atk: 0.001, lp: [2600, 900] }));
+    tone(v, 'sine', [110, 220], 0.5, 0.2, { atk: 0.003, hold: 0.15 });
   },
   laser(v) {
     tone(v, 'square', [2300, 520], 0.09, 0.1, { lp: [5200, 1500] });
@@ -528,16 +527,13 @@ const FX = {
     tone(v, 'triangle', [2850, 630], 0.16, 0.07, { vib: [42, 0.5] });
   },
   moonRock(v) {
-    thump(v, 0, 0.55, 96, 0.3);
-    tone(v, 'sine', [660, 150], 0.3, 0.1, { atk: 0.02, vib: [14, 0.08], echo: true });
-    noise(v, 'bandpass', [600, 1900], 0.22, 0.3, { atk: 0.05, q: 1.2 });
+    noise(v, 'bandpass', 700, 0.03, 1, { atk: 0.001, q: 3 });
+    tone(v, 'triangle', [240, 180], 0.06, 0.6, { atk: 0.001 });
+    rubble(v, 3, 0.01, 0.02, 1100, 1);
+    noise(v, 'bandpass', [600, 1800], 0.28, 2.4, { at: 0.03, atk: 0.02, q: 2 });
   },
   shipCrash(v) {
-    noise(v, 'bandpass', [2400, 700], 0.5, 0.8, { q: 0.8 });
-    for (const f of [311, 467, 733, 1090]) tone(v, 'square', f, 0.4, 0.05, { lp: 3000 });
-    tone(v, 'sawtooth', [900, 80], 0.5, 0.12, { lp: [3000, 300] });
-    thump(v, 0.02, 0.7, 125, 0.6);
-    rubble(v, 6, 0.3, 0.11, 2200, 0.5);
+    sample(v, 'ship-crash');
   },
   dash(v) {
     noise(v, 'bandpass', [700, 4200], 0.16, 0.9, { atk: 0.03, q: 1.5 });
@@ -549,9 +545,15 @@ const FX = {
     noise(v, 'bandpass', [500, 2600], 0.45, 0.7, { at: 0.06, atk: 0.12, q: 1.2 });
   },
   stasis(v) {
-    tone(v, 'sine', [520, 130], 0.9, 0.22, { atk: 0.02, vib: [6, 0.04] });
-    tone(v, 'triangle', [1040, 260], 0.7, 0.08, { atk: 0.05, echo: true });
-    noise(v, 'lowpass', [1800, 300], 0.6, 0.25, { atk: 0.05 });
+    tone(v, 'sine', hz(57), 0.8, 0.11, { atk: 0.004, hold: 0.2, vib: [3, 0.01] });
+    tone(v, 'sine', hz(64), 0.7, 0.07, { atk: 0.004, hold: 0.15, vib: [2, 0.01] });
+    noise(v, 'lowpass', [1600, 300], 0.5, 0.2, { atk: 0.003 });
+  },
+  reflect(v) {
+    tone(v, 'sawtooth', [1800, 200], 0.16, 0.24, { vib: [90, 0.4], lp: 4000 });
+    tone(v, 'square', [2400, 300], 0.12, 0.08);
+    noise(v, 'highpass', 5000, 0.15, 0.22);
+    noise(v, 'bandpass', 3000, 0.04, 0.45, { at: 0.11, q: 5 });
   },
   plantTurret(v) {
     noise(v, 'bandpass', 1200, 0.03, 0.6, { q: 2 });
@@ -560,55 +562,46 @@ const FX = {
     noise(v, 'bandpass', 3000, 0.02, 0.5, { at: 0.22, q: 3 });
     tone(v, 'triangle', 880, 0.06, 0.14, { at: 0.22 });
   },
-  uiHover(v) {
-    tone(v, 'sine', [1400, 1750], 0.04, 0.14);
-  },
-  uiClick(v) {
-    tone(v, 'sine', [700, 1250], 0.05, 0.22);
-    tone(v, 'triangle', 2400, 0.02, 0.06);
-  },
   uiDeny(v) {
-    tone(v, 'square', 220, 0.09, 0.12, { hold: 0.04, lp: 1200 });
-    tone(v, 'square', 165, 0.15, 0.12, { at: 0.1, hold: 0.06, lp: 1000 });
+    for (const at of [0, 0.09]) {
+      noise(v, 'bandpass', 500, 0.03, 0.35, { at, atk: 0.001, q: 3 });
+      tone(v, 'triangle', [230, 200], 0.1, 0.25, { at, atk: 0.001, hold: 0.03 });
+    }
   },
   potatoTick(v) {
-    noise(v, 'bandpass', 3400, 0.025, 0.5, { q: 6 });
-    tone(v, 'sine', [1900, 1500], 0.035, 0.2);
-    tone(v, 'square', 950, 0.02, 0.05, { lp: 2500 });
+    const n = choose(v, [76, 81]);
+    tone(v, 'triangle', hz(n), 0.04, 0.26, { atk: 0.001, lp: 2400 });
+    noise(v, 'bandpass', 1800, 0.008, 0.35, { atk: 0.001, q: 3 });
   },
   potatoToss(v) {
-    noise(v, 'bandpass', [600, 2600, 900], 0.34, 0.45, { atk: 0.08, q: 1.4 });
-    tone(v, 'sine', [520, 1150, 640], 0.32, 0.12, { atk: 0.04 });
+    tone(v, 'sine', [hz(69), hz(81), hz(72)], 0.3, 0.08, { atk: 0.003, hold: 0.1, vib: [6, 0.015] });
+    noise(v, 'bandpass', [800, 1600, 800], 0.28, 0.3, { atk: 0.003, q: 1.5 });
   },
   potatoBlast(v) {
-    tone(v, 'triangle', [1200, 90], 0.08, 0.3);
-    thump(v, 0, 1, 140, 0.9);
-    tone(v, 'sawtooth', [160, 30], 0.9, 0.3, { lp: [1500, 90] });
-    noise(v, 'lowpass', [6000, 80], 1.2, 0.8, { hold: 0.1 });
-    noise(v, 'bandpass', 2600, 0.06, 0.7, { q: 2 });
-    rubble(v, 10, 0.15, 0.07, 1600, 0.5);
+    sample(v, 'potato-blast');
   },
   countdownTick(v) {
-    tone(v, 'sine', 880, 0.1, 0.24);
-    tone(v, 'triangle', 1760, 0.04, 0.07);
+    tone(v, 'sine', hz(81), 0.11, 0.22, { atk: 0.001 });
+    tone(v, 'sine', hz(81) * 3, 0.025, 0.05, { atk: 0.001 });
   },
   joinGame(v) {
-    tone(v, 'sine', [320, 640], 0.05, 0.16);
-    seq(v, 'triangle', [72, 79, 84], 0.09, 0.28, 0.18, 0.03);
-    seq(v, 'sine', [84, 91, 96], 0.09, 0.3, 0.06, 0.03);
+    [69, 72, 76, 81].forEach((m, i) => tone(v, 'sawtooth', hz(m), 0.25, 0.08, { at: i * 0.06, atk: 0.001, lp: [2400, hz(m) * 1.2] }));
+    [57, 64].forEach((m, i) => tone(v, 'sine', hz(m), 0.3, 0.12, { at: i * 0.12, atk: 0.001 }));
+    tone(v, 'sine', hz(93), 0.2, 0.04, { at: 0.22, atk: 0.002 });
   },
 };
 
 const BIG = new Set([
-  'luckyBreak', 'boomPod', 'hurt', 'knockedOut', 'respawn', 'levelUp', 'cardOffer', 'evolveOffer', 'evolve',
-  'meteorWarn', 'meteorImpact', 'meteorFinale', 'eclipseStart', 'swarmStart', 'gravityStart', 'bountyStart',
-  'moonWake', 'moonHit', 'moonDown', 'shipLand', 'shipBoard', 'deathRay', 'shipCrash', 'joinGame', 'potatoBlast',
+  'luckyBreak', 'boomPod', 'knockedOut', 'respawn', 'levelUp', 'cardOffer', 'evolveOffer', 'evolve', 'meteorWarn',
+  'meteorImpact', 'meteorFinale', 'eclipseStart', 'swarmStart', 'gravityStart', 'bountyStart', 'moonWake', 'moonDown',
+  'shipLand', 'shipBoard', 'deathRay', 'shipCrash', 'joinGame', 'potatoBlast',
 ]);
 
 const TUNED = new Set([
-  'shoot', 'shootHeavy', 'shootSpray', 'shootLob', 'shootGloop', 'shootEmber', 'boulder', 'hitCrystal', 'luckyBreak', 'xp', 'respawn', 'levelUp', 'cardOffer', 'cardPick', 'evolveOffer', 'evolve',
-  'raise', 'goldenChime', 'meteorWarn', 'gravityStart', 'bountyStart', 'shipBoard', 'uiHover', 'uiClick', 'uiDeny',
-  'countdownTick', 'joinGame', 'potatoTick',
+  'shoot', 'shootHeavy', 'shootLob', 'shootEmber', 'boulder', 'luckyBreak', 'xp', 'respawn', 'levelUp', 'cardOffer',
+  'cardPick', 'evolveOffer', 'evolve', 'raise', 'goldenChime', 'meteorWarn', 'gravityStart', 'bountyStart',
+  'shipBoard', 'countdownTick', 'joinGame', 'potatoTick', 'knockedOut', 'warpIn', 'warpOut', 'meteorImpact',
+  'moonWake', 'stasis', 'potatoToss',
 ]);
 
 const mono = (type, [attack, decay, sustain, release], [baseFrequency, octaves], osc = {}) => ({
@@ -939,7 +932,10 @@ function start([classes, global]) {
   sfx.gain.value = SFX_GAIN;
   Tone.connect(sfx, dest);
   const rand = mulberry32(Date.now()), echo = echoSend(ctx, sfx);
-  kit = { ctx, rand, buf: noiseBuffer(ctx, rand), echo: echo.input, echoDelay: echo.delay, verb: reverbSend(ctx, sfx, rand) };
+  kit = { ctx, rand, buf: noiseBuffer(ctx, rand), echo: echo.input, echoDelay: echo.delay, verb: reverbSend(ctx, sfx, rand), samples: {} };
+  for (const file of SAMPLES) {
+    fetch(`/sounds/${file}.wav`).then((r) => r.arrayBuffer()).then((b) => ctx.decodeAudioData(b)).then((buffer) => (kit.samples[file] = buffer));
+  }
   music = new Tone.Gain(MUSIC_GAIN * musicLevel).connect(dest);
   startMusic();
   getContext().transport.scheduleRepeat((time) => current.play(time), '16n');

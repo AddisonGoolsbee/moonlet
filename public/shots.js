@@ -108,7 +108,7 @@ export function addShot(r, confirmed) {
   else if (s.owner !== me.id) {
     const v = nearness(s.p0);
     const info = roster.get(s.owner);
-    if (s.kind === SHOT_KIND.boss) play('sentinelZap', v * 0.5);
+    if (s.kind === SHOT_KIND.boss) play('bossShot', v * 0.5);
     else if (s.kind === SHOT_KIND.critter) play('spitterSpit', v * 0.7);
     else if (s.kind === SHOT_KIND.ray) play('rayGun', v * 0.7);
     else if (s.kind === SHOT_KIND.moon) play('moonRock', Math.max(0.15, v) * 0.6);
@@ -255,7 +255,8 @@ export function shotImpact(s, dist, big) {
   } else if (s.kind === SHOT_KIND.shell) {
     burst(tmpA, up, s.color, 22, 8, 1.5);
     burst(tmpA, up, '#ffffff', 8, 5, 1.2);
-    play('meteorImpact', nearness(up) * 0.6);
+    const info = roster.get(s.owner);
+    play(info && CLASSES[info.cls].mods.goo ? 'gloopSplat' : 'shellLand', nearness(up) * 0.6);
   } else if (s.kind === SHOT_KIND.moon) {
     ringEffect(up, tmpA.length(), 0.6, 3.4, 0.3, MOON_DUST, false);
     burst(tmpA, up, MOON_ROCK, 12, 8, 1.4);

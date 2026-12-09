@@ -1,8 +1,8 @@
 import { audio as sound } from './audio.js';
 
-const SHOOT = { longshot: 'shootHeavy', skywire: 'shootHeavy', orbiter: 'shootHeavy', sprayer: 'shootSpray', hedgehog: 'shootSpray', gatling: 'shootSpray', lobber: 'shootLob', gloop: 'shootGloop', bertha: 'boulder' };
-const BREAK = { pine: 'breakTree', oak: 'breakTree', elder: 'breakTree', palm: 'breakTree', boom: 'breakBush', crystal: 'breakCrystal', mega: 'breakCrystal' };
-export const HIT = { pine: 'hitTree', oak: 'hitTree', elder: 'hitTree', palm: 'hitTree', boom: 'hitFlesh', crystal: 'hitCrystal', mega: 'hitCrystal' };
+const SHOOT = { longshot: 'shootHeavy', skywire: 'shootHeavy', orbiter: 'shootHeavy', lobber: 'shootLob', gloop: 'shootLob', bertha: 'boulder' };
+const BREAK = { pine: 'breakTree', oak: 'breakTree', elder: 'breakTree', palm: 'breakTree', boom: 'breakPod', crystal: 'breakCrystal', mega: 'breakCrystal' };
+export const HIT = { pine: 'hitTree', oak: 'hitTree', elder: 'hitTree', palm: 'hitTree', boom: 'hit', crystal: 'hitCrystal', mega: 'hitCrystal' };
 let xpAt = 0;
 export const sfx = {
   fire: (v, cls) => play(SHOOT[cls] || 'shoot', v),

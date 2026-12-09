@@ -230,10 +230,10 @@ export function ability(now) {
   send({ t: 'act' });
   if (me.stats.stasis) {
     me.abilityAt = now + ABILITY.stasis.cooldown * 1000;
-    play('sentinelZap');
+    play('stasis');
   } else if (me.stats.reflect) {
     me.abilityAt = now + ABILITY.reflect.cooldown * 1000;
-    play('sentinelZap');
+    play('reflect');
   } else if (me.stats.dash) {
     me.abilityAt = now + ABILITY.dash.cooldown * 1000;
     me.dashUntil = now + ABILITY.dash.time * 1000;

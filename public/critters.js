@@ -108,7 +108,7 @@ export function applyCritters(rows) {
     c.tf.set(r[5], r[6], r[7]);
     if (r[8] < c.hp) {
       c.flash = 1;
-      play(STONE_CRITTERS.has(c.key) ? 'hitRock' : 'hitFlesh', nearness(c.p) * 0.45);
+      play(STONE_CRITTERS.has(c.key) ? 'hitRock' : 'hit', nearness(c.p) * 0.45);
     }
     c.hp = r[8];
   }

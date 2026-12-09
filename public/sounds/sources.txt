@@ -1,0 +1,5 @@
+CC0 recordings, trimmed and level matched for Moonlet.
+break-crystal.wav: rubberduck bfh1_glass_breaking_02, https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx
+swim-enter.wav: rubberduck splash_14, https://opengameart.org/content/40-cc0-water-splash-slime-sfx
+ship-crash.wav: Kenney Sci-fi Sounds explosionCrunch_002, https://kenney.nl/assets/sci-fi-sounds
+potato-blast.wav: Kenney Sci-fi Sounds explosionCrunch_003, https://kenney.nl/assets/sci-fi-sounds

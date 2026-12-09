@@ -289,7 +289,7 @@ const handlers = {
     }
     if (m.id === me.id) {
       hud.flashHurt();
-      play('hurt');
+      play('hit');
       me.shake = Math.max(me.shake, 1);
       me.hurtAt = performance.now();
       me.hp = m.hp;
@@ -299,9 +299,9 @@ const handlers = {
     } else if (m.by === me.id && a) {
       const [x, y] = screenPoint(tmpA.copy(a.av.group.position).addScaledVector(a.p, 2.6 * a.size));
       if (tmpB.z < 1) hud.floater(String(m.n), x + (Math.random() - 0.5) * 24, y, m.c ? 'crit' : 'hit');
-      play(m.c ? 'crit' : 'hitmarker');
+      play('hit');
     } else if (a) {
-      play('hitFlesh', nearness(a.p) * 0.45);
+      play('hit', nearness(a.p) * 0.45);
     }
   },
   xp(m) {
@@ -427,7 +427,7 @@ const handlers = {
     if (c.key === 'popper') telegraph(c, ringMark(c.p, CRITTERS.popper.fuse.radius + PLAYER_RADIUS, ringFor(c.owner)), 0);
     if (c.key === 'golem') telegraph(c, ringMark(m.to ? new THREE.Vector3(m.to[0], m.to[1], m.to[2]).normalize() : c.p, CRITTERS.golem.slam.radius + PLAYER_RADIUS, ringFor(c.owner)), m.air || 0, Boolean(m.to));
     if (c.key === 'charger') telegraph(c, laneMark(CRITTERS.charger.radius + PLAYER_RADIUS, CRITTERS.charger.charge.speed * CRITTERS.charger.charge.seconds, ringFor(c.owner)), CRITTERS.charger.charge.seconds * 1000);
-    play(c.key === 'popper' ? 'sentinelZap' : 'stomp', nearness(c.p) * 0.6);
+    play(c.key === 'popper' ? 'popperFuse' : 'stomp', nearness(c.p) * 0.6);
   },
   zap(m) {
     const pts = m.p.map((p) => tmpB.set(p[0], p[1], p[2]).normalize().clone());
@@ -449,7 +449,7 @@ const handlers = {
       flashEffect(tmpA.copy(dir).multiplyScalar(R + ground(dir) + 1), 0.4, 1.8, 0.25, '#fff3a0');
       burst(tmpA, dir, '#fff7b0', 8, 6, 0.7);
     }
-    play('sentinelZap', nearness(pts[0]) * (m.by === me.id ? 0.5 : 0.3), 1.6);
+    play('zap', nearness(pts[0]) * (m.by === me.id ? 0.5 : 0.3), 1.6);
   },
   afflict(m) {
     const c = critters.get(m.id);

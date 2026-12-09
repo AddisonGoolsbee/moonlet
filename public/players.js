@@ -78,7 +78,7 @@ export function updateAvatars(dt) {
       burst(tmpB, a.p, '#dff4ff', under ? 14 : 22, under ? 5 : 7);
       burst(tmpB, a.p, '#ffffff', 8, 4, 0.7);
       ringEffect(a.p, R + a.base + 0.12, 0.4, under ? 2.4 : 3.2, 0.5, '#ffffff', false);
-      if (mine && !under) play('swimEnter', 0.8);
+      if (mine && !under) play('surface', 0.8);
     }
     if (under && Math.random() < dt * 12) burst(tmpB.copy(a.p).multiplyScalar(R + a.base - 0.4), a.p, '#bfefff', 1, 2.5, 0.5);
     const up = a.y > 0.05;
