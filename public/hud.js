@@ -587,17 +587,17 @@ export const hud = {
     selfRemoving(el('li', 'feed__line', text), feed);
   },
 
-  setBoss(name, hp, maxHp) {
+  setBoss(name, hp, maxHp, icon) {
     const width = percent(hp, maxHp);
     render(html`
-      <i class="moonface"></i>
+      <i class="${icon}"></i>
       <b class="boss__name">${name}</b>
       <div class="boss__track">
         <div class="boss__ghost" style="width: ${width}"></div>
         <div class="boss__fill" style="width: ${width}"></div>
         <span class="boss__text">${fmt(Math.max(0, Math.ceil(hp)))} / ${fmt(Math.round(maxHp))}</span>
       </div>`, boss);
-    const face = boss.querySelector('.moonface');
+    const face = boss.querySelector(`.${icon}`);
     if (hp < lastBossHp && face.getAnimations().length === 0) shake(face);
     lastBossHp = hp;
     boss.classList.add('is-open');

@@ -11,7 +11,7 @@ import {
 import { broadcast, shotView } from './net.js';
 import { gainXp } from './progression.js';
 import { nodeGrid, MAX_SHOTS, launch, smoulder, slowed, blast, shove } from './shots.js';
-import { hurtBoss, timedIs, holePull } from './events.js';
+import { hurtBoss, timedIs, holePull, slayLava } from './events.js';
 
 const CRITTER_RESPAWN_S = [20, 40];
 const PACK = [3, 4];
@@ -34,6 +34,7 @@ const CRITTER_HABITS = {
   golden: { pace: 0.35, go: [1, 3], rest: [0.5, 1.5], turn: 1.5, jink: 0.35 },
   popper: { pace: 0.5, go: [1, 3], rest: [0.5, 1.5], turn: 1.5, jink: 0 },
   charger: { pace: 0.4, go: [2, 4], rest: [1, 2], turn: 1, jink: 0 },
+  lavagolem: { pace: 0.5, go: [3, 6], rest: [1, 2], turn: 1, jink: 0 },
 };
 const DETOUR_S = 1.5;
 const DETOURS = [50, -50, 100, -100].map((deg) => (deg * Math.PI) / 180);
@@ -221,7 +222,7 @@ export function spawnCritter(type, p, extra) {
   const critter = {
     id: nextCritterId++, type, ti: CRITTER_KEYS.indexOf(type), def, p, f: randomTangent(p), hp: def.hp,
     owner: 0, minion: false, temp: false, frenzy: false, prey: 0, post: null, anchor: null, leash: WARDEN_LEASH, sense: def.sense, life: Infinity, rage: 0, harm: 1,
-    walker: newWalker(), trail: null, moving: false, phaseLeft: 0, fuseAt: 0, rush: null, rushAt: 0, smash: null, slamAt: 0, leapAt: 0, jink: 0, touchIn: 0, burn: null, slows: noSlows(), hunt: false,
+    walker: newWalker(), trail: null, moving: false, phaseLeft: 0, fuseAt: 0, rush: null, rushAt: 0, smash: null, slamAt: 0, leapAt: 0, wakeAt: 0, hits: null, jink: 0, touchIn: 0, burn: null, slows: noSlows(), hunt: false,
     vel: [0, 0, 0], was: p,
     shootIn: def.shoot ? Math.random() * def.shoot.every : 0, burstLeft: 0, burstIn: 0,
     ...extra,
@@ -272,8 +273,13 @@ export function hurtCritter(critter, damage, owner) {
   const dealt = Math.min(critter.hp, damage);
   critter.hp -= dealt;
   if (owner?.level < ROOKIE_LEVEL) (critter.foes ??= new Set()).add(owner.id);
+  if (critter.hits) critter.hits.set(owner.id, (critter.hits.get(owner.id) || 0) + dealt);
   if (critter.hp > 0) return dealt;
   removeCritter(critter, owner.id);
+  if (critter.hits) {
+    slayLava(critter);
+    return dealt;
+  }
   gainXp(owner, critter.def.xp * (critter.minion ? 0.5 : 1), 'critter');
   if (critter.owner === 0 && owner.stats.raise > 0 && RAISABLE.has(critter.type)) {
     const minion = spawnCritter(critter.type, critter.p, { owner: owner.id, minion: true, life: ABILITY.minion.life });
@@ -283,8 +289,9 @@ export function hurtCritter(critter, damage, owner) {
   return dealt;
 }
 
+const foeOf = (critter) => ({ id: -1, name: critter.def.name ?? `a ${critter.type}` });
 const hostile = (def) => def.touch > 0 || Boolean(def.shoot || def.slam || def.fuse || def.charge);
-const spared = (critter, pl) => pl.level < ROOKIE_LEVEL && hostile(critter.def) && !critter.foes?.has(pl.id);
+export const spared = (critter, pl) => pl.level < ROOKIE_LEVEL && hostile(critter.def) && !critter.foes?.has(pl.id);
 
 function nearestPlayer(critter, range, now) {
   const p = critter.p, home = LAND_NAV.part[navAt(p)];
@@ -317,7 +324,7 @@ function bite(critter, prey, power, now) {
   const owner = players.get(critter.owner);
   if (prey.def) hurtCritter(prey, power, owner);
   else if (prey === state.boss) hurtBoss(power, owner, now);
-  else hurtPlayer(prey, power, owner ?? { id: -1, name: `a ${critter.type}` }, now);
+  else hurtPlayer(prey, power, owner ?? foeOf(critter), now);
 }
 
 function critterShot(critter, prey, now) {
@@ -359,7 +366,7 @@ function critterTick(critter, now, dt) {
   if (critter.rage > 0 && (critter.rage -= dt) <= 0) Object.assign(critter, { frenzy: false, prey: 0, harm: 1 });
   if (timedIs('blackhole') && drawIn(critter, now, dt)) return;
   const { def } = critter;
-  if (def.sense === 0) return;
+  if (def.sense === 0 || now < critter.wakeAt) return;
   const mad = critter.owner === 0 && (critter.frenzy || eclipsed());
   critter.touchIn -= dt;
   critter.phaseLeft -= dt;
@@ -538,9 +545,9 @@ function smash(critter, prey, now) {
 
 function quake(critter, now) {
   const cfg = critter.def.slam, owner = players.get(critter.owner);
-  broadcast({ t: 'slam', p: critter.p.map(r4), r: cfg.radius });
+  broadcast({ t: 'slam', p: critter.p.map(r4), r: cfg.radius, k: critter.ti });
   if (owner) return blast(critter.p, cfg.radius, cfg.damage, owner, now, 0, critter, JUMP_DODGE);
-  const source = { id: -1, name: `a ${critter.type}` };
+  const source = foeOf(critter);
   for (const pl of players.values()) {
     if (pl.dead || pl.y >= JUMP_DODGE || dist(pl.p, critter.p) > cfg.radius + pl.radius) continue;
     if (!hurtPlayer(pl, cfg.damage * critter.harm, source, now)) continue;

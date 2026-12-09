@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  sizeOf, CLASSES, R, PROTECT_MS, CARD_BY_ID, cardText, configureWorld, makeWorld, RESPAWN_MS, DEATH_LEVEL_KEEP, GRAVITY, CRITTERS, REIGN, PLAYER_RADIUS, SWIM, EVENTS, LUCKY, ASCEND, ABILITY,
+  sizeOf, CLASSES, R, PROTECT_MS, CARD_BY_ID, cardText, configureWorld, makeWorld, RESPAWN_MS, DEATH_LEVEL_KEEP, GRAVITY, CRITTERS, CRITTER_KEYS, REIGN, PLAYER_RADIUS, SWIM, EVENTS, LUCKY, ASCEND, ABILITY,
 } from '../shared/world.js';
 import { PLAYER_ROW, decodeFlags, PLAYER_FLAG } from '../shared/protocol.js';
 import { ROOM_CODE } from '../shared/rooms.js';
@@ -13,11 +13,11 @@ import { moon } from './sky.js';
 import { ocean, buildPlanet, buildNodes, hurtNodes, setLucky, writeNode, setNodeHp } from './planet.js';
 import { ringMark, ringFor, laneMark } from './marks.js';
 import { addZone, places, eruptGeyser } from './places.js';
-import { levelUp, burst, surgeBurst, ringEffect, xpMotes, KNOCKOUT_MOTE_XP, BOLT_KINKS, boltMesh, bolts, flashEffect } from './effects.js';
+import { levelUp, burst, surgeBurst, ringEffect, xpMotes, KNOCKOUT_MOTE_XP, BOLT_KINKS, boltMesh, bolts, flashEffect, effect } from './effects.js';
 import { play, sfx } from './sound.js';
 import { addShot, volleys, shifts, shotAt, FIX_MS, LATE_FADE, LATE_MAX, passTarget, shotImpact, SLOWED_SHOT } from './shots.js';
 import { applyCritters, buildCritters, telegraph, raiseCritter } from './critters.js';
-import { applyBoss, applyShip, addMeteor, startBlackhole, startHill, giantMark, potatoBlast, potato, boss, ship, endHill, endBlackhole } from './events.js';
+import { applyBoss, applyShip, addMeteor, startBlackhole, startHill, giantMark, potatoBlast, potato, boss, ship, endHill, endBlackhole, lavaGolem, golemBurst } from './events.js';
 import { nearness, applyVisitors, tour, eye, startKillcam, stopKillcam } from './camera.js';
 import { startQuake } from './quake.js';
 import { rank, markAttacker, reign, banner } from './ui.js';
@@ -25,7 +25,7 @@ import { capturePointer, touch } from './input.js';
 import { dropAvatar, addAvatar } from './players.js';
 import { me, resetMotion, takeOff, setZip } from './motion.js';
 
-const CRITTER_COLOR = { blob: '#35c7b0', hopper: '#ff8ad1', spitter: '#6fc04f', golem: '#8d939c', sentinel: '#bff6ff', golden: '#ffd23f', shard: '#fff3a6', turret: '#7ad155' };
+const CRITTER_COLOR = { blob: '#35c7b0', hopper: '#ff8ad1', spitter: '#6fc04f', golem: '#8d939c', sentinel: '#bff6ff', golden: '#ffd23f', shard: '#fff3a6', turret: '#7ad155', lavagolem: '#ff7a2e' };
 const life = { at: 0, kills: 0, score: 0 };
 let topScore = 0;
 let podId = 0;
@@ -203,6 +203,7 @@ const handlers = {
       if (m.ev.k === 'blackhole') startBlackhole(m.ev.p);
       if (m.ev.k === 'hill') startHill(m.ev.p);
       if (m.ev.k === 'giant') giantMark.id = m.ev.id;
+      if (m.ev.k === 'lavagolem') Object.assign(lavaGolem, { id: m.ev.id, maxHp: m.ev.hp, wake: 0 });
       if (m.ev.k === 'potato') handlers.potato({ t: 'potato', id: m.ev.id, name: m.ev.name });
     }
     const auto = params.get('name');
@@ -386,7 +387,7 @@ const handlers = {
     if (m.by) {
       burst(tmpA.copy(c.p).multiplyScalar(R + ground(c.p) + 0.8), c.p, m.by < 0 ? '#a26bff' : CRITTER_COLOR[c.key], c.key === 'golem' ? 26 : 12, 6, c.key === 'golem' ? 1.6 : 1);
       if (m.by > 0) xpMotes(tmpA, c.p, m.by, CRITTERS[c.key].xp);
-      play(c.key === 'blob' ? 'blobSquish' : 'critterDie', nearness(c.p));
+      if (c.key !== 'lavagolem') play(c.key === 'blob' ? 'blobSquish' : 'critterDie', nearness(c.p));
       c.dying = 0.01;
       return;
     }
@@ -432,9 +433,9 @@ const handlers = {
     c.warnAt = performance.now();
     c.warnMs = m.ms;
     if (c.key === 'popper') telegraph(c, ringMark(c.p, CRITTERS.popper.fuse.radius + PLAYER_RADIUS, ringFor(c.owner)), 0);
-    if (c.key === 'golem') telegraph(c, ringMark(m.to ? new THREE.Vector3(m.to[0], m.to[1], m.to[2]).normalize() : c.p, CRITTERS.golem.slam.radius + PLAYER_RADIUS, ringFor(c.owner)), m.air || 0, Boolean(m.to));
+    if (CRITTERS[c.key].slam) telegraph(c, ringMark(m.to ? new THREE.Vector3(m.to[0], m.to[1], m.to[2]).normalize() : c.p, CRITTERS[c.key].slam.radius + PLAYER_RADIUS, ringFor(c.owner)), m.air || 0, Boolean(m.to));
     if (c.key === 'charger') telegraph(c, laneMark(CRITTERS.charger.radius + PLAYER_RADIUS, CRITTERS.charger.charge.speed * CRITTERS.charger.charge.seconds, ringFor(c.owner)), CRITTERS.charger.charge.seconds * 1000);
-    play(c.key === 'popper' ? 'popperFuse' : 'stomp', nearness(c.p) * 0.6);
+    play(c.key === 'popper' ? 'popperFuse' : c.key === 'lavagolem' ? 'lavaRoar' : 'stomp', nearness(c.p) * (c.key === 'lavagolem' ? 1 : 0.6));
   },
   zap(m) {
     const pts = m.p.map((p) => tmpB.set(p[0], p[1], p[2]).normalize().clone());
@@ -491,6 +492,19 @@ const handlers = {
   },
   slam(m) {
     tmpB.set(m.p[0], m.p[1], m.p[2]).normalize();
+    if (m.k === CRITTER_KEYS.indexOf('lavagolem')) {
+      ringEffect(tmpB, R + ground(tmpB) + 0.4, 1, m.r, 0.45, '#ff7a2e', false);
+      ringEffect(tmpB, R + ground(tmpB) + 0.35, 0.8, m.r * 0.8, 0.7, '#ffc04a', false);
+      ringEffect(tmpB, R + ground(tmpB) + 0.3, 0.5, m.r * 1.15, 0.9, '#3a2f31', false);
+      burst(tmpA.copy(tmpB).multiplyScalar(R + ground(tmpB) + 0.3), tmpB, '#3a2f31', 50, 11, 2.2);
+      burst(tmpA, tmpB, '#ff8a24', 45, 15, 1.6);
+      burst(tmpA, tmpB, '#ffe58a', 20, 9, 1.2);
+      effect('flash', 2, m.r * 0.75, 0.35, '#ff7a2e', false).position.copy(tmpA);
+      const v = nearness(tmpB);
+      play('lavaStomp', v);
+      me.shake = Math.max(me.shake, v * 4);
+      return;
+    }
     ringEffect(tmpB, R + ground(tmpB) + 0.35, 0.8, m.r, 0.45, '#ffb0a0', false);
     ringEffect(tmpB, R + ground(tmpB) + 0.3, 0.4, m.r * 0.75, 0.6, '#d9c9a0', false);
     burst(tmpA.copy(tmpB).multiplyScalar(R + ground(tmpB) + 0.3), tmpB, '#8d939c', 22, 8, 1.5);
@@ -745,6 +759,7 @@ const handlers = {
       if (m.what === 'hill') endHill();
       if (m.what === 'blackhole') endBlackhole();
       if (m.what === 'giant') giantMark.id = 0;
+      if (m.what === 'lavagolem') lavaGolem.id = 0;
     } else if (m.k === 'meteor') {
       banner('Meteor shower', 'Stay out of the red rings', 'meteor');
       play('meteorWarn');
@@ -763,6 +778,20 @@ const handlers = {
       me.shake = 2.5;
       boss.hiddenUntil = performance.now() + 15000;
       moon.group.position.set(300, 90, 0);
+    } else if (m.k === 'lavagolem') {
+      setTimed('lavagolem', '', until);
+      Object.assign(lavaGolem, { id: m.id, maxHp: m.hp, wake: m.wake });
+      banner('Lava golem', 'Bring it down', 'lava');
+      play('lavaRise');
+      me.shake = Math.max(me.shake, 2);
+    } else if (m.k === 'lavadown') {
+      lavaGolem.id = 0;
+      banner('Lava golem down', m.byName ? `${m.byName} hit it hardest` : 'It crumbled', 'good');
+      play('lavaFall', Math.max(0.5, golemBurst(m.p, true)));
+    } else if (m.k === 'lavagone') {
+      lavaGolem.id = 0;
+      golemBurst(m.p, false);
+      hud.toast('The lava golem cooled to stone');
     } else if (m.k === 'moongone') {
       hud.toast('The moon went back to sleep');
     }

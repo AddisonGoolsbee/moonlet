@@ -15,7 +15,7 @@ import { initParticles, initEffects, updateRings, updateAilments, updateLevelFx,
 import { initSound } from './sound.js';
 import { initShots, initAim, dropStaleVolleys, updateShots, updateAim } from './shots.js';
 import { initCritters, updateCritters, updateTelegraphs } from './critters.js';
-import { initShip, initBlackhole, boss, ship, updateGiant, updateBlackhole, updateMeteors, updateShip, updateMoon, updatePotato } from './events.js';
+import { initShip, initBlackhole, boss, ship, updateGiant, updateBlackhole, updateMeteors, updateShip, updateMoon, updatePotato, updateLava } from './events.js';
 import { initTour, tour, updateTour, updateVisitors, updateCamera } from './camera.js';
 import { updateQuake } from './quake.js';
 import { initGuides, updatePips, updateHud } from './ui.js';
@@ -78,6 +78,7 @@ function tick(now) {
   updateVisitors(dt, now);
   updateHud(now);
   updateMoon(dt, now);
+  updateLava();
   updateLevelFx(dt);
   updateMotes(dt);
   updateParticles(dt);

@@ -123,7 +123,8 @@ const grudge = (bot, pl, now) => bot.hits.some((hit) => hit.by === pl.id && now 
 // Hurting a much weaker player who has not hurt the bot first earns nothing and is docked instead.
 export const fairGame = (bot, pl, now) => (pl.level >= Math.max(BOT_FAIR_LEVEL, bot.level - BOT_FAIR_GAP) || grudge(bot, pl, now) ? 1 : -REWARD.bully);
 const targetable = (pl, now) => !pl.dead && !untouchable(pl, now);
-const quarry = (bot) => (timedIs('giant') && state.timed.target !== bot.id ? players.get(state.timed.target) : null);
+const quarry = (bot) => (timedIs('giant') && state.timed.target !== bot.id ? players.get(state.timed.target) : timedIs('lavagolem') ? critters.get(state.timed.target) : null);
+const bossFight = () => timedIs('giant') || timedIs('lavagolem');
 const botLive = (thing, now) => (thing.def ? thing.hp > 0 : targetable(thing, now));
 const botCanJump = (bot, now) => bot.y === 0 && !bot.air && !bot.bot.diving && now - bot.landAt >= JUMP_COOLDOWN * 1000;
 const botCanDive = (bot, now) => swimming(bot) && !bot.bot.diving && !hotHands(bot) && now - bot.surfacedAt >= SWIM.diveCooldown * 1000;
@@ -258,9 +259,9 @@ export function botSense(bot, now) {
     const power = critterPower(critter.def);
     if (power === 0) continue;
     const gap = dist(bot.p, critter.p) - critter.def.radius;
-    if (gap < BOT_MENACE_SIGHT) menaces.push([gap, critter, power]);
+    if (gap < BOT_MENACE_SIGHT || critter === hunt) menaces.push([gap, critter, power]);
   }
-  menaces.sort((a, b) => a[0] - b[0]);
+  menaces.sort((a, b) => (b[1] === hunt) - (a[1] === hunt) || a[0] - b[0]);
   slots.fill(null);
   for (let i = 0; i < 3 && i < near.length; i++) slots[SLOT.player + i] = near[i][1];
   for (let i = 0; i < 2 && i < menaces.length; i++) slots[SLOT.menace + i] = menaces[i][1];
@@ -378,7 +379,7 @@ export function botSense(bot, now) {
     }
     const [gap, critter, power] = menaces[i];
     flag(true);
-    put(gap / BOT_MENACE_SIGHT);
+    put(Math.min(1, gap / BOT_MENACE_SIGHT));
     aim(critter.p);
     put(Math.min(2, power / 60));
     put(Math.min(1, critter.hp / 800));
@@ -452,7 +453,7 @@ export function botSense(bot, now) {
 
   const armed = slots.some(Boolean) && (bot.piloting || (!inSprings(bot) && !swimming(bot)));
   mask.fill(1);
-  for (let i = 1; i < SLOTS; i++) mask[HEAD_OFFSET[HEAD.target] + i] = slots[i] && !(timedIs('giant') && i >= SLOT.farm) ? 1 : 0;
+  for (let i = 1; i < SLOTS; i++) mask[HEAD_OFFSET[HEAD.target] + i] = slots[i] && !(bossFight() && i >= SLOT.farm) ? 1 : 0;
   mask[HEAD_OFFSET[HEAD.fire] + 1] = armed ? 1 : 0;
   mask[HEAD_OFFSET[HEAD.fire] + 2] = mask[HEAD_OFFSET[HEAD.fire] + 3] = armed && stats.charge > 0 ? 1 : 0;
   mask[HEAD_OFFSET[HEAD.jump] + 1] = botCanJump(bot, now) ? 1 : 0;
@@ -657,11 +658,11 @@ function botBrace(bot, now) {
   }
 }
 
-// During the giant event the body walks toward the giant until it is in range, as the guide arrow leads people.
+// During the giant and lava golem events the body walks toward the quarry until it is in range, as the guide arrow leads people.
 function botHunt(bot, now) {
-  const giant = quarry(bot);
-  if (!giant || !targetable(giant, now) || dist(bot.p, giant.p) < shotRange(bot.stats) * 0.9) return;
-  order.heading = tangent(bot.p, giant.p);
+  const prey = quarry(bot);
+  if (!prey || !botLive(prey, now) || dist(bot.p, prey.p) < shotRange(bot.stats) * 0.9) return;
+  order.heading = tangent(bot.p, prey.p);
   order.allowed = hazardAt(bot.p) ? anywhere : safeGround;
 }
 

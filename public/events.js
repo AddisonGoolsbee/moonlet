@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { EVENTS, PLACE_SCALE, PLACES, R } from '../shared/world.js';
+import { EVENTS, PLACE_SCALE, PLACES, R, CRITTERS } from '../shared/world.js';
 import { hud } from './hud.js';
-import { scene, tmpA, tmpB, tangentize, roster, ground, orient, Y_AXIS, serverNow, clamp, avatars, timed, anyTangent, tmpColor, eventOn, camera, tmpC } from './scene.js';
+import { scene, tmpA, tmpB, tangentize, roster, ground, orient, Y_AXIS, serverNow, clamp, avatars, timed, anyTangent, tmpColor, eventOn, camera, tmpC, critters } from './scene.js';
 import { moon, softTexture } from './sky.js';
 import { nodeGeos, propMaterial } from './planet.js';
 import { ringMark, RING_GOLD, dropMark, RING_RED, setMark, ringPulse, keepMark, ringFor } from './marks.js';
@@ -67,7 +67,7 @@ export function applyBoss(b) {
     moon.setPiloted(boss.pilot > 0);
   }
   if (boss.state === 3) hud.hideBoss();
-  else hud.setBoss(boss.pilot ? `${roster.get(boss.pilot)?.name || 'Someone'} the Moon` : 'The Moon', boss.hp, boss.maxHp);
+  else hud.setBoss(boss.pilot ? `${roster.get(boss.pilot)?.name || 'Someone'} the Moon` : 'The Moon', boss.hp, boss.maxHp, 'moonface');
 }
 
 export function updateMoon(dt, now) {
@@ -93,12 +93,25 @@ export function addMeteor(m) {
   if (m.q) return addCrack(m);
   const dir = new THREE.Vector3(m.p[0], m.p[1], m.p[2]).normalize();
   const base = R + ground(dir) + 0.3;
-  const rock = new THREE.Mesh(m.pod ? placeGeos.pod : nodeGeos.rock, propMaterial);
+  const hurl = m.from && new THREE.Vector3(m.from[0], m.from[1], m.from[2]).normalize(), { bomb } = EVENTS.lavagolem;
+  lavaRock ??= new THREE.MeshBasicMaterial({ color: '#ffb070', vertexColors: true });
+  const rock = new THREE.Mesh(m.pod ? placeGeos.pod : nodeGeos.rock, hurl ? lavaRock : propMaterial);
   if (m.pod) rock.quaternion.setFromUnitVectors(Y_AXIS, dir);
-  const radius = m.pod ? 2.5 : m.fire ? PLACES.volcano.spit.radius : m.big ? EVENTS.meteor.finaleRadius : EVENTS.meteor.radius;
-  rock.scale.setScalar(m.pod ? 1 : m.big ? 4 : 1.2);
+  const radius = m.pod ? 2.5 : hurl ? bomb.radius : m.fire ? PLACES.volcano.spit.radius : m.big ? EVENTS.meteor.finaleRadius : EVENTS.meteor.radius;
+  rock.scale.setScalar(m.pod ? 1 : m.big ? 4 : hurl ? 1.6 : 1.2);
   scene.add(rock);
-  meteors.set(m.id, { dir, base, mark: ringMark(dir, radius, RING_RED), rock, big: Boolean(m.big), pod: Boolean(m.pod), at: m.at, from: m.at - (m.pod ? 1 : m.fire ? PLACES.volcano.spit.warn : m.big ? EVENTS.meteor.finaleWarn : EVENTS.meteor.warn) * 1000 });
+  const warn = m.pod ? 1 : hurl ? bomb.warn : m.fire ? PLACES.volcano.spit.warn : m.big ? EVENTS.meteor.finaleWarn : EVENTS.meteor.warn;
+  meteors.set(m.id, { dir, base, mark: ringMark(dir, radius, RING_RED), rock, big: Boolean(m.big), pod: Boolean(m.pod), hurl, at: m.at, from: m.at - warn * 1000 });
+  if (hurl) play('lavaRoar', nearness(hurl));
+}
+
+const HURL_LIFT = CRITTERS.lavagolem.height, HURL_ARC = 14;
+let lavaRock;
+
+function hurlAt(m, k) {
+  tmpA.copy(m.hurl).lerp(m.dir, k).normalize();
+  const floor = (R + ground(m.hurl) + HURL_LIFT) * (1 - k) + m.base * k;
+  m.rock.position.copy(tmpA).multiplyScalar(floor + 4 * k * (1 - k) * HURL_ARC);
 }
 
 export function updateMeteors() {
@@ -106,9 +119,10 @@ export function updateMeteors() {
   for (const [id, m] of meteors) {
     const k = clamp((now - m.from) / (m.at - m.from), 0, 1);
     setMark(m.mark, k, ringPulse());
-    m.rock.position.copy(m.dir).multiplyScalar(m.base + (1 - k) * (m.big ? 160 : 70));
+    if (m.hurl) hurlAt(m, k);
+    else m.rock.position.copy(m.dir).multiplyScalar(m.base + (1 - k) * (m.big ? 160 : 70));
     if (!m.pod) m.rock.rotation.set(now / 300, now / 210, 0);
-    if (Math.random() < 0.5) burst(m.rock.position, m.dir, '#ff9a3d', 1, 2);
+    if (Math.random() < (m.hurl ? 1 : 0.5)) burst(m.rock.position, m.dir, '#ff9a3d', m.hurl ? 2 : 1, 2);
     if (now < m.at) continue;
     if (now - m.at < 500) {
       tmpA.copy(m.dir).multiplyScalar(m.base + 0.5);
@@ -186,6 +200,29 @@ const MOTE_COLORS = ['#a26bff', '#ff9a3d', '#ffe2b0', '#7a3cff'];
 export const hole = { dir: new THREE.Vector3(), group: null, disk: null, rim: null, floor: null, edge: null, motes: null, seeds: [] };
 
 export const giantMark = { id: 0 };
+
+export const lavaGolem = { id: 0, maxHp: 1, wake: 0, hp: 0, shown: false };
+
+export function updateLava() {
+  const c = critters.get(lavaGolem.id), on = Boolean(c) && !c.dying, moonUp = boss.state === 1 || boss.state === 2;
+  guide('lava', on ? c.p : me.p, on);
+  const show = on && !moonUp;
+  if (show && (c.hp !== lavaGolem.hp || !lavaGolem.shown)) hud.setBoss('Lava golem', c.hp, lavaGolem.maxHp, 'lavaface');
+  else if (!show && lavaGolem.shown && !moonUp) hud.hideBoss();
+  lavaGolem.shown = show;
+  lavaGolem.hp = on ? c.hp : 0;
+}
+
+export function golemBurst(p, big) {
+  const dir = tmpB.set(p[0], p[1], p[2]).normalize(), at = tmpA.copy(dir).multiplyScalar(R + ground(dir) + 3);
+  burst(at, dir, '#ff7a2e', big ? 80 : 30, big ? 16 : 9, big ? 2.6 : 1.8);
+  burst(at, dir, '#ffc04a', big ? 40 : 14, big ? 12 : 7, 2);
+  burst(at, dir, '#3a2f31', big ? 60 : 40, big ? 10 : 7, 2.2);
+  if (big) ringEffect(dir, R + ground(dir) + 0.4, 1, 12, 0.7, '#ff7a2e', false);
+  const near = nearness(dir);
+  me.shake = Math.max(me.shake, near * (big ? 3.5 : 1.5));
+  return near;
+}
 
 export const potato = { id: 0, mesh: null, halo: null, heated: null, pos: new THREE.Vector3(), start: new THREE.Vector3(), tossAt: -Infinity, drop: false, caught: true, beat: 0, spark: 0, count: 0, ring: null };
 const potatoCount = document.getElementById('potato-count'), potatoHeat = document.getElementById('potato-heat');

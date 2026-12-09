@@ -110,6 +110,7 @@ export const CRITTERS = {
   turret: { hp: 82, speed: 0, radius: 0.4, height: 1.0, touch: 0, xp: 20, sense: 16, count: 0, shoot: { every: 0.7, damage: 0.341, speed: 26, range: 16, radius: 0.35, burst: 1 } },
   popper: { hp: 40, speed: 6, radius: 0.6, height: 1.1, touch: 0, xp: 18, sense: 16, count: 8, fuse: { range: 2.4, seconds: 0.8, radius: 3.6, damage: 60 } },
   charger: { hp: 180, speed: 3, radius: 1.0, height: 1.3, touch: 0, xp: 45, sense: 18, count: 6, charge: { range: 11, wind: 0.7, speed: 18, seconds: 0.75, damage: 55, knock: 6, every: 3.5 } },
+  lavagolem: { name: 'the lava golem', hp: 4200, speed: 7.5, radius: 3.2, height: 7.6, touch: 80, xp: 1200, sense: 400, count: 0, slam: { reach: 6.5, wind: 0.8, radius: 8, damage: 110, knock: 9, every: 2.8, leap: { near: 10, far: 22, span: 13, wind: 0.8, seconds: 0.9, every: 4 } } },
 };
 export const CRITTER_KEYS = Object.keys(CRITTERS);
 export const LEAP_RISE = 5;
@@ -178,11 +179,12 @@ export const PLACES = {
 export const EVENTS = {
   firstDelay: 60,
   gap: 90,
-  cycle: ['meteor', 'hill', 'swarm', 'rush', 'ship', 'flood', 'gold', 'gravity', 'quake', 'moon', 'eclipse', 'bounty', 'shuffle', 'fog', 'potato', 'blackhole', 'giant'],
+  cycle: ['meteor', 'hill', 'swarm', 'rush', 'ship', 'flood', 'gold', 'gravity', 'quake', 'moon', 'eclipse', 'bounty', 'shuffle', 'fog', 'potato', 'blackhole', 'giant', 'lavagolem'],
   shuffle: { duration: 4, delay: 3 },
   fog: { duration: 35 },
   potato: { duration: 30, near: 6, blast: 140, pass: 1.2 },
   blackhole: { duration: 30, grow: 2.5, near: 14, pull: 0.5, core: 3, dps: 90, shake: 25 },
+  lavagolem: { duration: 75, climb: 3.5, stride: 3.4, print: 2.4, burn: 6, bomb: { every: 1.6, count: 3, spread: 2.5, near: 6, far: 32, warn: 1.4, radius: 4.5, damage: 90, burn: 2.5 } },
   giant: { duration: 40, scale: 2.5, damage: 3, hp: 1.75, xp: 700, survive: 900, camera: 1.6 },
   meteor: { duration: 22, every: 0.2, warn: 1.3, radius: 5.5, damage: 130, burn: 10, burnDps: 45, finaleWarn: 6, finaleRadius: 13, finaleDamage: 700, gentle: { below: 5, share: 0.3 } },
   swarm: { power: 34, near: [4, 8], rage: 15, haste: 1.5, fury: 1.6, life: 90, mix: { popper: [0.3, 1], spitter: [0.3, 1.5], charger: [0.3, 2.5], golem: [0.08, 6] } },

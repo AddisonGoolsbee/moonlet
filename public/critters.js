@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { CRITTERS, CRITTER_KEYS, R, sunDirection, leapHeight } from '../shared/world.js';
+import { CRITTERS, CRITTER_KEYS, R, sunDirection, leapHeight, EVENTS } from '../shared/world.js';
 import { rimMaterial, rimmed } from './models.js';
 import { state } from './state.js';
-import { tmpColor, scene, critters, tmpA, eventOn, tangentize, tmpB, tmpC, ground, clamp, smooth, tmpD, tmpQ, tmpM, tmpQ2, tmpS, roster, anyTangent, avatars, Y_AXIS } from './scene.js';
+import { tmpColor, scene, critters, tmpA, eventOn, tangentize, tmpB, tmpC, ground, clamp, smooth, tmpD, tmpQ, tmpM, tmpQ2, tmpS, roster, anyTangent, avatars, Y_AXIS, serverNow } from './scene.js';
 import { sunNow } from './sky.js';
 import { nodeGeos, propMaterial } from './planet.js';
 import { dropMark, placeMark, setMark, ringPulse } from './marks.js';
@@ -10,13 +10,19 @@ import { buildPlaces } from './places.js';
 import { burst, drift, ringEffect, effect } from './effects.js';
 import { play } from './sound.js';
 import { nearness, eye } from './camera.js';
+import { me } from './motion.js';
+import { lavaGolem } from './events.js';
 import { buildCritterGeometries } from './geometry.js';
 
 const CRITTER_MAX = 96;
 const critterMeshes = {};
 const critterRims = {};
+const critterGlows = {};
+const MAGMA = ['#ff5a14', '#ff8a24', '#ffc04a'];
+const lastP = new THREE.Vector3();
+const HEFT = 1.7;
 
-const STONE_CRITTERS = new Set(['golem', 'sentinel', 'warden', 'shard', 'turret']);
+const STONE_CRITTERS = new Set(['golem', 'sentinel', 'warden', 'shard', 'turret', 'lavagolem']);
 
 const CHARGER_DASH = CRITTERS.charger.charge.speed * 0.6, DASH_LEAD_S = 0.3;
 
@@ -60,6 +66,14 @@ export function buildCritters() {
     scene.add(rim);
     rim.setColorAt(0, tmpColor.set(RIM_COLOR));
     critterRims[key] = rim;
+    if (!geos[`${key}Glow`]) continue;
+    const glow = new THREE.InstancedMesh(geos[`${key}Glow`], new THREE.MeshBasicMaterial({ vertexColors: true }), CRITTER_MAX);
+    glow.frustumCulled = false;
+    glow.instanceMatrix = mesh.instanceMatrix;
+    glow.setColorAt(0, tmpColor.set('#ffffff'));
+    glow.count = 0;
+    scene.add(glow);
+    critterGlows[key] = glow;
   }
   haloMesh = new THREE.InstancedMesh(new THREE.TorusGeometry(1, 0.2, 6, 24).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial(), CRITTER_MAX);
   haloMesh.frustumCulled = false;
@@ -97,7 +111,7 @@ export function applyCritters(rows) {
     seen.add(r[0]);
     let c = critters.get(r[0]);
     if (!c) {
-      c = { id: r[0], key: CRITTER_KEYS[r[1]], p: new THREE.Vector3(r[2], r[3], r[4]), f: new THREE.Vector3(r[5], r[6], r[7]), tp: new THREE.Vector3(), tf: new THREE.Vector3(), hp: r[8], owner: r[9], flash: 0, t: Math.random() * 10, grow: 0, dying: 0, spit: 0, warnAt: 0, warnMs: 0, leapAt: 0, leapMs: 0, hop: 0, sniff: 0, rise: 1 };
+      c = { id: r[0], key: CRITTER_KEYS[r[1]], p: new THREE.Vector3(r[2], r[3], r[4]), f: new THREE.Vector3(r[5], r[6], r[7]), tp: new THREE.Vector3(), tf: new THREE.Vector3(), hp: r[8], owner: r[9], flash: 0, t: Math.random() * 10, grow: 0, dying: 0, spit: 0, warnAt: 0, warnMs: 0, leapAt: 0, leapMs: 0, hop: 0, sniff: 0, rise: 1, walked: 0, steps: 0 };
       if (rising.delete(c.id)) c.rise = 0;
       critters.set(c.id, c);
     }
@@ -124,6 +138,7 @@ export function updateCritters(dt) {
   const eclipse = eventOn('eclipse');
   for (const c of critters.values()) {
     const moved = c.dying ? 0 : c.p.distanceTo(c.tp) * R;
+    lastP.copy(c.p);
     if (c.dying) {
       c.dying += dt * 5;
       if (c.dying >= 1) {
@@ -148,7 +163,7 @@ export function updateCritters(dt) {
     c.grow = Math.min(1, c.grow + dt * 3);
     const i = counts[c.key];
     if (i >= CRITTER_MAX) continue;
-    let hop = 0, sy = 1, pitch = 0, turn = 0;
+    let hop = 0, sy = 1, pitch = 0, turn = 0, roll = 0;
     const beat = Math.sin(c.t * 4), air = Math.abs(beat);
     if (c.key === 'blob') {
       hop = air * 0.35;
@@ -175,6 +190,8 @@ export function updateCritters(dt) {
     } else if (c.key === 'golem' || c.key === 'warden') {
       hop = Math.abs(Math.sin(c.t * 2)) * 0.3;
       sy = 0.9 + Math.abs(Math.sin(c.t * 2)) * 0.18;
+    } else if (c.key === 'lavagolem') {
+      ({ hop, pitch, roll, sy } = lumber(c, lastP.distanceTo(c.p) * R));
     } else if (c.key === 'popper') {
       hop = air * 0.45;
       sy = 0.8 + air * 0.4;
@@ -218,9 +235,10 @@ export function updateCritters(dt) {
     tmpD.crossVectors(c.p, c.f);
     if (warn > 0 && c.key === 'charger') tmpC.addScaledVector(tmpD, Math.sin(performance.now() / 18) * 0.07 * warn);
     tmpQ.setFromRotationMatrix(tmpM.makeBasis(tmpD, c.p, c.f));
-    if (pitch || turn) tmpQ.multiply(tmpQ2.setFromEuler(tmpE.set(-pitch, turn, 0, 'YXZ')));
+    if (pitch || turn || roll) tmpQ.multiply(tmpQ2.setFromEuler(tmpE.set(-pitch, turn, roll, 'YXZ')));
     const pop = c.grow < 1 ? 1 + 3.4 * Math.pow(c.grow - 1, 3) + 2.4 * Math.pow(c.grow - 1, 2) : 1;
-    const g = pop * swell * (1 + c.flash * 0.25) * (1 + c.dying * 0.7);
+    const kick = c.flash * Math.min(1, (HEFT / CRITTERS[c.key].radius) ** 2);
+    const g = pop * swell * (1 + kick * 0.25) * (1 + c.dying * 0.7);
     tmpS.set(g * (2 - sy), g * sy, g * (2 - sy));
     const mesh = critterMeshes[c.key];
     mesh.setMatrixAt(i, tmpM.compose(tmpC, tmpQ, tmpS));
@@ -229,7 +247,8 @@ export function updateCritters(dt) {
     else if (c.key !== 'shard' && c.key !== 'golden' && eclipse) tmpColor.setRGB(1.7, 0.7, 0.7);
     else tmpColor.setScalar(1);
     if (c.rise < 1) tmpColor.lerp(risingGlow, 1 - c.rise);
-    mesh.setColorAt(i, tmpColor.addScalar(c.flash * 2.5));
+    mesh.setColorAt(i, tmpColor.addScalar(kick * 2.5));
+    critterGlows[c.key]?.setColorAt(i, tmpColor.setScalar((0.8 + Math.sin(c.t * 2.3 + c.id) * 0.12 + Math.sin(c.t * 5.1) * 0.06) * (1 - c.dying)).addScalar(kick));
     const soulful = owner && possessed(c);
     critterRims[c.key].setColorAt(i, soulful ? soulOf(owner, 0.6 + Math.sin(c.t * 1.3 + c.id) * 0.12) : tmpColor.set(RIM_COLOR));
     if (soulful && !c.dying && halos < CRITTER_MAX) {
@@ -247,10 +266,50 @@ export function updateCritters(dt) {
     mesh.instanceMatrix.needsUpdate = true;
     mesh.instanceColor.needsUpdate = true;
     rim.instanceColor.needsUpdate = true;
+    const glow = critterGlows[key];
+    if (!glow) continue;
+    glow.count = counts[key];
+    glow.instanceColor.needsUpdate = true;
   }
   haloMesh.count = halos;
   haloMesh.instanceMatrix.needsUpdate = true;
   haloMesh.instanceColor.needsUpdate = true;
+}
+
+function lumber(c, walked) {
+  const def = CRITTERS.lavagolem, cfg = EVENTS.lavagolem, flight = leapShare(c);
+  const climbing = c.id === lavaGolem.id ? clamp(1 - (lavaGolem.wake - serverNow()) / (cfg.climb * 1000), 0, 1) : 1;
+  if (climbing < 1) return climb(c, climbing);
+  if (!(flight > 0 && flight < 1)) c.walked += walked;
+  const phase = (c.walked / cfg.stride) * Math.PI, sway = Math.sin(phase);
+  if (Math.floor(c.walked / cfg.stride) !== c.steps) {
+    c.steps = Math.floor(c.walked / cfg.stride);
+    footfall(c, c.steps % 2 ? 1 : -1, def);
+  }
+  return { hop: Math.abs(sway) * 0.4, pitch: -0.08 - Math.abs(sway) * 0.04, roll: sway * 0.07, sy: 1 + Math.sin(c.t * 1.4) * 0.015 };
+}
+
+function climb(c, share) {
+  const def = CRITTERS.lavagolem, near = nearness(c.p);
+  if (near > 0 && Math.random() < 0.5) {
+    const a = Math.random() * Math.PI * 2, side = anyTangent(c.p, tmpA), fore = tmpB.crossVectors(c.p, side);
+    tmpC.copy(c.p).multiplyScalar(R + ground(c.p) + 0.2).addScaledVector(side, Math.cos(a) * def.radius).addScaledVector(fore, Math.sin(a) * def.radius);
+    burst(tmpC, c.p, MAGMA[Math.floor(Math.random() * 3)], 3, 7, 1.2);
+  }
+  me.shake = Math.max(me.shake, near * 1.2 * (1 - share));
+  const rise = smooth(0, 1, share);
+  return { hop: -(1 - rise) * def.height * 1.05, pitch: -0.5 * (1 - rise), roll: Math.sin(share * 9) * 0.08 * (1 - rise), sy: 1 };
+}
+
+function footfall(c, side, def) {
+  const near = nearness(c.p);
+  if (near <= 0) return;
+  tmpD.crossVectors(c.p, c.f).normalize();
+  tmpC.copy(c.p).multiplyScalar(R + ground(c.p) + 0.2).addScaledVector(tmpD, side * def.radius * 0.45);
+  burst(tmpC, c.p, '#3a2f31', 8, 4, 1.4);
+  burst(tmpC, c.p, MAGMA[1], 6, 6, 0.9);
+  play('lavaStep', near * 0.6);
+  me.shake = Math.max(me.shake, near * 1.4);
 }
 
 function wisps(c, was) {

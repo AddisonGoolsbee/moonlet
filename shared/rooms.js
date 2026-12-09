@@ -26,7 +26,7 @@ export const ROOM_SETTINGS = {
 export const EVENT_NAMES = {
   meteor: 'Meteor shower', hill: 'King of the hill', swarm: 'Swarm', rush: 'Gold rush', ship: 'Crashed ship', flood: 'Flood',
   gold: 'Golden critter', gravity: 'Low gravity', quake: 'Earthquake', moon: 'Moon boss', eclipse: 'Eclipse', bounty: 'Bounty',
-  shuffle: 'Shuffle', fog: 'Fog', potato: 'Hot potato', blackhole: 'Black hole', giant: 'Giant',
+  shuffle: 'Shuffle', fog: 'Fog', potato: 'Hot potato', blackhole: 'Black hole', giant: 'Giant', lavagolem: 'Lava golem',
 };
 
 export function cleanSettings(raw) {

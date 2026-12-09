@@ -1,15 +1,15 @@
-import { EVENTS, R, xpNeed, PLACES, PLACE_SCALE, EVOLVE_LEVELS, LEVEL_CAP, REIGN, SHOT_KIND, ASCEND, JUMP_DODGE, BASE_STATS } from '../shared/world.js';
+import { EVENTS, R, xpNeed, PLACES, PLACE_SCALE, EVOLVE_LEVELS, LEVEL_CAP, REIGN, SHOT_KIND, ASCEND, JUMP_DODGE, BASE_STATS, CRITTERS, POPULATION } from '../shared/world.js';
 import { SETTINGS, CLI } from './config.js';
 import { state, players, falling, critters, reign, shots, clock } from './state.js';
-import { tangent, advance, dist, pickOne, spawnPoints, randomLand, scatter, unit, r4, nodes, between, r2, lm, PLAIN_NODES, randomTangent, rotate, carry, flip, gapTo } from './planet.js';
+import { tangent, advance, dist, pickOne, spawnPoints, randomLand, scatter, unit, r4, nodes, between, r2, lm, PLAIN_NODES, randomTangent, rotate, carry, flip, gapTo, world } from './planet.js';
 import {
-  hurtPlayer, regrowAt, addZone, runSpeed, marked, isDiving, humanCount, canAscend,
+  hurtPlayer, regrowAt, addZone, runSpeed, marked, isDiving, humanCount, canAscend, untouchable,
   respawn, unDive, relocate,
 } from '../server.js';
 import { broadcast, rockView, shotView, send, broadcastRoster } from './net.js';
 import { scoreOf, gainXp, setProgress, refreshStats } from './progression.js';
 import { blast, launch, FIRE_SLACK_MS, addShot, endShot, reachOf } from './shots.js';
-import { spawnCritter, removeCritter, onLand, hurtCritter, newWalker, walk, WORLD_CRITTERS } from './critters.js';
+import { spawnCritter, removeCritter, onLand, hurtCritter, newWalker, walk, WORLD_CRITTERS, spared } from './critters.js';
 
 const WARDEN_GAP = 3.5;
 const METEOR_NEAR = 9;
@@ -22,7 +22,7 @@ const BOSS_BLOBS = 3;
 const BOSS_BLOB_GAP = 1.5;
 const BOSS_BLOB_LIFE = 30;
 const BOSS_XP_FLOOR = 50;
-const TIMED = new Set(['gravity', 'eclipse', 'bounty', 'hill', 'flood', 'rush', 'quake', 'shuffle', 'fog', 'potato', 'blackhole', 'giant']);
+const TIMED = new Set(['gravity', 'eclipse', 'bounty', 'hill', 'flood', 'rush', 'quake', 'shuffle', 'fog', 'potato', 'blackhole', 'giant', 'lavagolem']);
 const FIREBALL = { id: 0, name: 'a fireball' };
 const FIREBALL_BURN_S = 3;
 const FISSURE = { id: 0, name: 'a fissure' };
@@ -92,6 +92,7 @@ function crowdSpot() {
 function rockSpec(kind) {
   const m = EVENTS.meteor, spit = PLACES.volcano.spit, quake = EVENTS.quake;
   if (kind === 'big') return { r: m.finaleRadius, damage: m.finaleDamage, smash: true, burn: FINALE_BURN_RADIUS, seconds: m.burn, source: METEOR };
+  if (kind === 'lava') return { r: EVENTS.lavagolem.bomb.radius, damage: EVENTS.lavagolem.bomb.damage, smash: false, burn: EVENTS.lavagolem.bomb.radius, seconds: EVENTS.lavagolem.bomb.burn, source: LAVA_GOLEM, fire: { source: LAVA_GOLEM } };
   if (kind === 'fire') return { r: spit.radius, damage: spit.damage, smash: false, burn: spit.radius, seconds: FIREBALL_BURN_S, source: FIREBALL };
   if (kind === 'crack') return { r: quake.burst, damage: quake.damage, smash: false, burn: quake.width, seconds: quake.burn, source: FISSURE, jumpable: true, dps: quake.burnDps };
   return { r: m.radius, damage: m.damage, smash: true, burn: m.radius, seconds: m.burn, source: METEOR };
@@ -115,7 +116,7 @@ function meteorImpact(rock, now) {
     node.respawnAt = regrowAt(node, now);
     broadcast({ t: 'n', id: node.id, hp: 0, by: 0 });
   }
-  addZone(rock.p, spec.burn, now, spec.seconds, rock.q && { q: rock.q, dps: spec.dps, source: spec.source });
+  addZone(rock.p, spec.burn, now, spec.seconds, rock.q ? { q: rock.q, dps: spec.dps, source: spec.source } : spec.fire);
 }
 
 function landRocks(now) {
@@ -237,9 +238,9 @@ function startRush() {
   }
 }
 
-const TIMED_TICK = { hill: tickHill, flood: tickFlood, quake: tickQuake, shuffle: tickShuffle };
+const TIMED_TICK = { hill: tickHill, flood: tickFlood, quake: tickQuake, shuffle: tickShuffle, lavagolem: tickLava };
 export const timedIs = (k) => state.timed !== null && state.timed.k === k;
-const TIMED_END = { flood: () => { state.sea = 0; }, potato: endPotato, giant: endGiant };
+const TIMED_END = { flood: () => { state.sea = 0; }, potato: endPotato, giant: endGiant, lavagolem: endLava };
 
 function runTimed(now, dt) {
   state.timed.left -= dt;
@@ -630,7 +631,80 @@ const EVENT_START = {
   potato: startPotato,
   blackhole: () => startTimed('blackhole', null, { p: spawnPointNear(crowdSpot(), EVENTS.blackhole.near).map(r4) }),
   giant: startGiant,
+  lavagolem: startLava,
 };
+
+const LAVA_SHORE = 0.5;
+const LAVA_GOLEM = { id: -1, name: CRITTERS.lavagolem.name };
+
+function craterShore() {
+  for (const turn of shuffled(Array.from({ length: 16 }, (_, i) => (i / 16) * Math.PI * 2))) {
+    const out = rotate(lm.volcano, randomTangent(lm.volcano), turn);
+    for (let d = 1; d < PLACES.volcano.crater * PLACE_SCALE; d += 0.5) {
+      const p = advance(lm.volcano, out, d / R);
+      if (onLand(p) && world.lavaGap(...p) > LAVA_SHORE) return p;
+    }
+  }
+  return null;
+}
+
+function startLava() {
+  const cfg = EVENTS.lavagolem, def = CRITTERS.lavagolem, now = clock.now(), p = craterShore();
+  const hp = Math.round((def.hp * players.size) / POPULATION);
+  const golem = spawnCritter('lavagolem', p, { temp: true, hp, f: tangent(lm.volcano, p), wakeAt: now + cfg.climb * 1000, hits: new Map() });
+  startTimed('lavagolem', golem, { hp, wake: golem.wakeAt });
+  Object.assign(state.timed, { stepFrom: p, side: 1, throwIn: EVENTS.lavagolem.bomb.every });
+}
+
+function hurlLava(golem, now) {
+  const { bomb } = EVENTS.lavagolem;
+  const prey = [...players.values()].filter((pl) => !pl.dead && !untouchable(pl, now) && !spared(golem, pl) && dist(pl.p, golem.p) >= bomb.near && dist(pl.p, golem.p) < bomb.far);
+  if (!prey.length) return;
+  for (let i = 0; i < bomb.count; i++) {
+    const pl = pickOne(prey);
+    dropRock(scatter(unit(pl.p.map((v, k) => v + (pl.vel[k] * bomb.warn) / 2)), bomb.spread), bomb.warn, 'lava', now, { from: golem.p });
+  }
+}
+
+function tickLava(now, dt) {
+  const cfg = EVENTS.lavagolem, golem = critters.get(state.timed.target);
+  if (!golem) {
+    state.timed.left = 0;
+    return;
+  }
+  if (now < golem.wakeAt) return;
+  state.timed.throwIn -= dt;
+  if (state.timed.throwIn <= 0 && !golem.smash) {
+    state.timed.throwIn = cfg.bomb.every;
+    hurlLava(golem, now);
+  }
+  if (golem.smash?.to) {
+    state.timed.stepFrom = golem.smash.to;
+    return;
+  }
+  if (dist(golem.p, state.timed.stepFrom) < cfg.stride) return;
+  const line = tangent(state.timed.stepFrom, golem.p);
+  state.timed.stepFrom = golem.p;
+  state.timed.side = -state.timed.side;
+  const print = line ? advance(golem.p, rotate(golem.p, line, (state.timed.side * Math.PI) / 2), (golem.def.radius * 0.45) / R) : golem.p;
+  addZone(print, cfg.print, now, cfg.burn, { source: LAVA_GOLEM });
+}
+
+function endLava() {
+  const golem = critters.get(state.timed.target);
+  if (!golem) return;
+  removeCritter(golem, 0);
+  broadcast({ t: 'ev', k: 'lavagone', p: golem.p.map(r4) });
+}
+
+export function slayLava(golem) {
+  const { hits } = golem, { hp } = state.timed;
+  const present = [...hits].map(([id, dealt]) => ({ pl: players.get(id), dealt })).filter((entry) => entry.pl);
+  const top = present.reduce((best, entry) => (best && best.dealt >= entry.dealt ? best : entry), null);
+  state.timed.left = 0;
+  broadcast({ t: 'ev', k: 'lavadown', p: golem.p.map(r4), byName: top ? top.pl.name : null });
+  for (const { pl, dealt } of present) gainXp(pl, Math.max(BOSS_XP_FLOOR, (golem.def.xp * dealt) / hp), 'boss');
+}
 
 function startQuake() {
   startTimed('quake', null, { tickIn: EVENTS.quake.delay });

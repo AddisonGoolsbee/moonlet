@@ -395,6 +395,83 @@ function golem() {
   ]);
 }
 
+const LAVA_SCALE = 2.5;
+const CRUST = ['#2c2427', '#3a2f31', '#231d20', '#45383a'];
+const MAGMA = ['#ff5a14', '#ff8a24', '#ffc04a', '#ffe58a'];
+const LAVA_ROCKS = [
+  [[0, 0.62, -0.1], [0.95, 0.5, 0.75]],
+  [[0, 1.72, 0.08], [1.22, 0.72, 0.92]],
+  [[0, 1.86, 0.62], [0.8, 0.5, 0.36]],
+  [[0, 2.42, 0.62], [0.48, 0.38, 0.44]],
+  [[0, 2.62, 0.92], [0.5, 0.11, 0.18]],
+  [[1.22, 2.22, -0.02], [0.62, 0.5, 0.58]],
+  [[-1.22, 2.22, -0.02], [0.62, 0.5, 0.58]],
+  [[1.5, 1.5, 0.18], [0.4, 0.52, 0.42]],
+  [[-1.5, 1.5, 0.18], [0.4, 0.52, 0.42]],
+  [[1.56, 0.62, 0.44], [0.56, 0.52, 0.58]],
+  [[-1.56, 0.62, 0.44], [0.56, 0.52, 0.58]],
+  [[0.58, 0.3, 0.02], [0.48, 0.34, 0.56]],
+  [[-0.58, 0.3, 0.02], [0.48, 0.34, 0.56]],
+];
+const LAVA_SEAMS = [
+  [[0, 1.08, -0.02], [0.97, 0.17, 0.76]],
+  [[0, 2.2, 0.5], [0.46, 0.2, 0.4]],
+  [[1.36, 1.92, 0.08], [0.38, 0.26, 0.38]],
+  [[-1.36, 1.92, 0.08], [0.38, 0.26, 0.38]],
+  [[1.53, 1.02, 0.32], [0.34, 0.22, 0.36]],
+  [[-1.53, 1.02, 0.32], [0.34, 0.22, 0.36]],
+];
+const LAVA_RIFT = [
+  [[0.05, 2.08, 0.93], [0.3, 0, 0.35], [0.07, 0.26, 0.05]],
+  [[-0.04, 1.82, 0.97], [0.1, 0, -0.4], [0.09, 0.22, 0.05]],
+  [[0.06, 1.58, 0.9], [-0.2, 0, 0.3], [0.07, 0.22, 0.05]],
+  [[0.2, 1.86, 0.93], [0.1, 0, 1.2], [0.04, 0.14, 0.04]],
+];
+const LAVA_SPIKES = [
+  [[1.3, 2.66, -0.2], [0.3, 0, -0.5], [0.16, 0.5, 0.16]],
+  [[-1.3, 2.66, -0.2], [0.3, 0, 0.5], [0.16, 0.5, 0.16]],
+  [[0.5, 2.38, -0.55], [-0.6, 0, -0.3], [0.17, 0.55, 0.17]],
+  [[-0.5, 2.38, -0.55], [-0.6, 0, 0.3], [0.17, 0.55, 0.17]],
+  [[0, 2.0, -0.85], [-0.9, 0, 0], [0.18, 0.5, 0.18]],
+  [[0.25, 2.8, 0.45], [-0.3, 0, -0.2], [0.11, 0.32, 0.11]],
+  [[-0.25, 2.8, 0.45], [-0.3, 0, 0.2], [0.11, 0.32, 0.11]],
+];
+
+const vein = (center, radii, azimuth, elevation, twist, length, color) => ({
+  geo: new THREE.OctahedronGeometry(1, 0),
+  color,
+  matrix: new THREE.Matrix4()
+    .makeTranslation(...onBlob(center, radii, azimuth, elevation, 0.97))
+    .multiply(new THREE.Matrix4().makeRotationY(azimuth))
+    .multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2 - elevation))
+    .multiply(new THREE.Matrix4().makeRotationY(twist))
+    .multiply(new THREE.Matrix4().makeScale(0.05, 0.09, length)),
+});
+
+function lavaGolem() {
+  const veins = LAVA_ROCKS.flatMap(([center, radii], i) => Array.from({ length: Math.round(2 + radii[0] * 4) }, (_, j) => {
+    const r = (k) => hash(i, j, k, 31);
+    return vein(center, radii, (r(1) - 0.5) * Math.PI * 1.7, (r(2) - 0.35) * 1.2, r(3) * Math.PI, (0.18 + r(4) * 0.3) * Math.max(radii[0], radii[1]), MAGMA[Math.floor(r(5) * 3)]);
+  }));
+  const body = merge([
+    ...LAVA_ROCKS.map(([center, radii], i) => blob(center, radii, CRUST[i % CRUST.length], 300 + i)),
+    ...LAVA_SPIKES.map(([center, tilt, size], i) => ({ geo: new THREE.ConeGeometry(1, 1, 5), color: CRUST[(i + 2) % CRUST.length], matrix: xf(center, tilt, size) })),
+  ]);
+  const glow = merge([
+    ...LAVA_SEAMS.map(([center, radii], i) => blob(center, radii, MAGMA[i % 2], 330 + i)),
+    ...veins,
+    ...LAVA_RIFT.map(([center, tilt, size], i) => ({ geo: new THREE.OctahedronGeometry(1, 0), color: MAGMA[i % 2 ? 3 : 2], matrix: xf(center, tilt, size) })),
+    ...[1, -1].flatMap((side) => [
+      { geo: new THREE.OctahedronGeometry(0.11, 0), color: MAGMA[3], matrix: xf([side * 0.2, 2.5, 1.04], [0, 0, side * 0.35], [1.4, 0.7, 0.6]) },
+      ...LAVA_SPIKES.slice(0, 2).map(([center, tilt]) => ({ geo: new THREE.ConeGeometry(0.06, 0.16, 5), color: MAGMA[2], matrix: xf([center[0] * side * Math.sign(center[0]), center[1] + 0.2, center[2]], [tilt[0], 0, tilt[2] * side * Math.sign(center[0])]) })),
+      ball(0.16, MAGMA[1], [side * 1.6, 0.36, 0.86]),
+    ]),
+    { geo: new THREE.BoxGeometry(0.4, 0.05, 0.08), color: MAGMA[2], matrix: xf([0, 2.3, 1.02]) },
+  ]);
+  for (const geo of [body, glow]) geo.scale(LAVA_SCALE, LAVA_SCALE, LAVA_SCALE);
+  return { body, glow };
+}
+
 const SPITTER_BODY = [[0, 0.5, 0], [0.55, 0.6, 0.5]];
 const SPITTER_HEAD = [[0, 0.86, 0.06], [0.46, 0.42, 0.44]];
 const SPITTER_BODY_QUILLS = [[0.9, 0.2], [1.8, 0.2], [2.7, 0.2], [-0.9, 0.2], [-1.8, 0.2], [-2.7, 0.2], [Math.PI, 0.55]];
@@ -552,6 +629,7 @@ function charger() {
 }
 
 export function buildCritterGeometries() {
+  const lava = lavaGolem();
   return {
     blob: jelly(),
     hopper: hopper('#ff8fc4', '#9b6bff', false),
@@ -563,6 +641,8 @@ export function buildCritterGeometries() {
     warden: warden(),
     popper: popper(),
     charger: charger(),
+    lavagolem: lava.body,
+    lavagolemGlow: lava.glow,
   };
 }
 

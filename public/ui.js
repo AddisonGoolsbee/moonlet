@@ -43,6 +43,7 @@ export function initGuides() {
   makeGuide('hill', '#6dff9a', '▲');
   makeGuide('blackhole', '#a26bff', '◉');
   makeGuide('giant', '#ff4d6d', '◆');
+  makeGuide('lava', '#ff8a24', '▼');
   makeGuide('prey', '#ff5a4f', '◎');
   beam = new THREE.Mesh(
     new THREE.CylinderGeometry(0.35, 0.9, 70, 12, 1, true),
@@ -169,7 +170,7 @@ export function updateHud(now) {
   const { label, ready } = abilityState(now);
   hud.setAbility(label, ready);
   sound.setMusic(!me.playing && !tour.on ? 'menu' : boss.state === 1 || boss.state === 2 ? 'boss' : eventOn('ship') ? 'ship' : eventOn('eclipse') ? 'eclipse'
-    : meteors.size > 0 || eventOn('swarm') || eventOn('quake') || eventOn('flood') || eventOn('blackhole') || eventOn('giant') || reign.mine ? 'danger' : sky.material.uniforms.uDay.value > 0.5 ? 'day' : 'night');
+    : meteors.size > 0 || eventOn('swarm') || eventOn('quake') || eventOn('flood') || eventOn('blackhole') || eventOn('giant') || eventOn('lavagolem') || reign.mine ? 'danger' : sky.material.uniforms.uDay.value > 0.5 ? 'day' : 'night');
   const wait = me.stats.regenDelay - (now - me.hurtAt) / 1000;
   const soaking = me.playing && inSprings();
   hud.setRegen(!me.playing || me.dead || me.hp >= me.maxHp ? null : me.healing || soaking ? 'heal' : 'wait', clamp(1 - wait / me.stats.regenDelay, 0, 1));
@@ -180,6 +181,7 @@ export function updateHud(now) {
     gravity: () => 'Low gravity', eclipse: () => 'Eclipse', bounty: (n) => `Bounty on ${n}`, ship: (n) => `${n} is flying the UFO`,
     hill: () => 'King of the hill', flood: () => 'Flood', rush: () => 'Gold rush', quake: () => 'Earthquake', ascend: (n) => `${n} is the Moon`,
     shuffle: () => 'Shuffle', fog: () => 'Fog', potato: (n) => `Hot potato: ${n}`, blackhole: () => 'Black hole', giant: (n) => `Giant: ${n}`,
+    lavagolem: () => 'Lava golem',
   };
   const list = [];
   for (const [k, e] of timed) {

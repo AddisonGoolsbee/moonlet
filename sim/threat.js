@@ -1,6 +1,6 @@
 import { EVENTS, TICK_MS } from '../shared/world.js';
 import { option } from '../server/config.js';
-import { clock, players, state, tally } from '../server/state.js';
+import { clock, players, state, tally, critters } from '../server/state.js';
 import { populateCritters } from '../server/critters.js';
 import { events, becomeMoon } from '../server/events.js';
 import { HOUSE_BRAIN, addBot } from '../server/bots.js';
@@ -49,7 +49,7 @@ function trial(name, skill) {
   for (const bot of bots) level += bot.level;
   scenario.start(pilot);
   const flying = () => pilot.piloting;
-  let flew = 0, moonLeft = null, giant = null, giantKos = 0, giantFell = false;
+  let flew = 0, moonLeft = null, giant = null, giantKos = 0, giantFell = false, lava = null, lavaHp = 0;
   while (scenario.running((clock.ms - start) / 1000) && clock.ms - start < LIMIT_S * 1000) {
     const wasFlying = flying();
     if (state.boss) moonLeft = state.boss.hp / state.boss.maxHp;
@@ -59,6 +59,10 @@ function trial(name, skill) {
       giantKos = giant.kos;
     }
     if (giant && giant.dead && state.timed?.k === 'giant') giantFell = true;
+    if (!lava && state.timed?.k === 'lavagolem') {
+      lava = critters.get(state.timed.target);
+      lavaHp = state.timed.hp;
+    }
     if (wasFlying) flew += TICK_MS / 1000;
     for (const pl of players.values()) {
       for (const hit of pl.hits) {
@@ -83,7 +87,8 @@ function trial(name, skill) {
     deaths[GIANT] = giant.kos - giantKos;
     deaths['a player'] -= deaths[GIANT];
   }
-  return { seconds, harm, deaths, level: level / BOTS, flew, hurt: hurtBy.size, moonLeft, giantFell };
+  const lavaFell = lava !== null && lavaHp - [...lava.hits.values()].reduce((sum, n) => sum + n, 0) < 1;
+  return { seconds, harm, deaths, level: level / BOTS, flew, hurt: hurtBy.size, moonLeft, giantFell, lavaFell };
 }
 
 const fixed = (n, d = 2) => n.toFixed(d);
@@ -103,7 +108,7 @@ export function runThreat() {
       sum.flew += r.flew;
       sum.hurt += r.hurt;
       if (r.moonLeft !== null && r.moonLeft < 0.02) sum.downed++;
-      if (r.giantFell) sum.fell++;
+      if (r.giantFell || r.lavaFell) sum.fell++;
       for (const key of ['harm', 'deaths']) for (const [cause, n] of Object.entries(r[key])) sum[key][cause] = (sum[key][cause] || 0) + n;
     }
     const causes = [...new Set([...Object.keys(sum.harm), ...Object.keys(sum.deaths)])]
@@ -114,6 +119,7 @@ export function runThreat() {
       name === 'ufo' || name === 'ascend' ? `, flew ${fixed(sum.flew / runs, 1)} s, pilot hurt ${fixed(sum.hurt / runs, 1)} bots` : '',
       name === 'ascend' || name === 'moon' ? `, players brought the moon down in ${sum.downed} of ${runs} runs` : '',
       name === 'giant' ? `, the giant fell in ${sum.fell} of ${runs} runs` : '',
+      name === 'lavagolem' ? `, players brought the lava golem down in ${sum.fell} of ${runs} runs` : '',
     ].join('');
     console.log(`\n${name}: ${fixed(sum.seconds / runs, 1)} s, mean level ${fixed(sum.level / runs, 1)}${extra}`);
     for (const [cause, d, h] of causes) console.log(`  ${cause.padEnd(18)} deaths ${fixed(d).padStart(6)}   bars ${fixed(h).padStart(6)}   deaths/min ${fixed((d * 60) / (sum.seconds / runs)).padStart(6)}`);

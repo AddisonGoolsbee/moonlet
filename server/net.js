@@ -213,7 +213,7 @@ const critterView = (c) => [c.id, c.ti, r4(c.p[0]), r4(c.p[1]), r4(c.p[2]), r4(c
 const bossView = () => state.boss && [state.boss.state, r4(state.boss.p[0]), r4(state.boss.p[1]), r4(state.boss.p[2]), Math.ceil(state.boss.hp), state.boss.maxHp, state.boss.pilot];
 const shipView = () => state.ship && [state.ship.state, r4(state.ship.p[0]), r4(state.ship.p[1]), r4(state.ship.p[2]), state.ship.pilot, Math.ceil(state.ship.fuel)];
 export const zoneView = ({ id, p, q, r, until, kind }) => ({ id, p, q, r, until, kind });
-export const rockView = ({ id, p, q, at, open, kind }) => ({ id, p: p.map(r4), q: q && q.map(r4), at, o: open, big: kind === 'big' ? 1 : undefined, fire: kind === 'fire' ? 1 : undefined });
+export const rockView = ({ id, p, q, at, open, kind, from }) => ({ id, p: p.map(r4), q: q && q.map(r4), at, o: open, big: kind === 'big' ? 1 : undefined, fire: kind === 'fire' ? 1 : undefined, from: from?.map(r4) });
 
 function roster() {
   return [...players.values()].map((pl) => {
@@ -239,7 +239,7 @@ function helloMessage() {
     zones: [...zones.values()].map(zoneView),
     geysers: geyserRest,
     rocks: falling.map(rockView),
-    ev: state.timed && { k: state.timed.k, id: state.timed.target, name: state.timed.name, p: state.timed.p, until: Math.round(now + state.timed.left * 1000) },
+    ev: state.timed && { k: state.timed.k, id: state.timed.target, name: state.timed.name, p: state.timed.p, hp: state.timed.hp, until: Math.round(now + state.timed.left * 1000) },
     flights: [state.ship?.pilot && flight('ship', state.ship.pilot, state.ship.fuel, now), state.boss?.pilot && flight('ascend', state.boss.pilot, state.boss.left, now)].filter(Boolean),
   };
 }
