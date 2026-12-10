@@ -666,7 +666,7 @@ function portal() {
 function geyser() {
   return merge([
     prism(0.36, 0.8, 0.72, 9, '#b9aa98', [0, 0.36, 0]),
-    prism(0.27, 0.27, 0.02, 9, '#3fbfd9', [0, 0.73, 0]),
+    prism(0.29, 0.29, 0.02, 9, '#21495a', [0, 0.73, 0]),
     ...around(6, (a, i) =>
       blob([Math.sin(a) * 0.36, 0.72, Math.cos(a) * 0.36], [0.15, 0.1, 0.15], i % 2 ? '#e8e0d2' : '#cfc4b3', 160 + i)),
     ...around(5, (a, i) => blob([Math.sin(a) * 0.66, 0.05, Math.cos(a) * 0.66], [0.17, 0.15, 0.17], '#a39582', 170 + i)),

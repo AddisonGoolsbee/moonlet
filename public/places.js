@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { R, PLACE_SCALE, PLACES } from '../shared/world.js';
 import { state } from './state.js';
-import { scene, Y_AXIS, tmpA, anyTangent, hash, tmpB, tmpD, tmpQ, tmpColor, tmpC, tmpM, tmpS, tmpQ2, serverNow, ground } from './scene.js';
+import { scene, camera, clamp, Y_AXIS, tmpA, anyTangent, hash, tmpB, tmpD, tmpQ, tmpColor, tmpC, tmpM, tmpS, tmpQ2, serverNow, ground } from './scene.js';
+import { toonMaterial } from './models.js';
 import { propMaterial, WHITE, luckyNodes } from './planet.js';
 import { ringMark, RING_RED, dropMark } from './marks.js';
-import { discGeo, burst } from './effects.js';
+import { discGeo, burst, ringEffect } from './effects.js';
 import { ship } from './events.js';
 import { nearness, tour, saucer, eye } from './camera.js';
 import { me } from './motion.js';
@@ -22,12 +23,29 @@ let spatterIn = 1, spatterNext = 0;
 
 const FLAME_MAX = 1600;
 
-let sprayGeo, sprayMaterial, swirlMaterial, rechargeMaterial, lavaMaterial, smokeMesh, emberMesh, spatterMesh, bubbleMesh, embers, bubbles, flameGeo, flameCore, flameBody;
+const DROPS = 240, DROP_FALL = 19, VENT = 0.72, GEYSER_VIEW = 70;
+const DROP_TINTS = ['#8fe2ff', '#c9f4ff', '#ffffff'].map((hex) => new THREE.Color(hex));
+const drops = Array.from({ length: DROPS }, () => ({ pos: new THREE.Vector3(), vel: new THREE.Vector3(), g: null, life: 0, size: 0 }));
+let dropNext = 0, dropMesh, dropsAlive = false;
+
+let sprayGeo, sprayMaterial, jetGeo, jetMaterial, waterGeo, waterMaterial, swirlMaterial, rechargeMaterial, lavaMaterial, smokeMesh, emberMesh, spatterMesh, bubbleMesh, embers, bubbles, flameGeo, flameCore, flameBody;
 export let veil;
 
 export function initPlaces() {
-  sprayGeo = new THREE.CylinderGeometry(0.16, 0.3, 1, 10, 1, true).translate(0, 0.5, 0);
-  sprayMaterial = new THREE.MeshBasicMaterial({ color: '#a8ecff', transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide });
+  sprayGeo = new THREE.CylinderGeometry(0.62, 0.36, 1, 9, 1, true).translate(0, 0.5, 0);
+  sprayMaterial = new THREE.MeshBasicMaterial({ color: '#8fe2ff', transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide });
+  jetGeo = new THREE.CylinderGeometry(0.34, 0.22, 1, 7, 1).translate(0, 0.5, 0);
+  jetMaterial = toonMaterial({ color: '#d8f7ff', emissive: '#3f8fa8', flatShading: true });
+  waterGeo = new THREE.SphereGeometry(0.3, 9, 3, 0, Math.PI * 2, 0, Math.PI / 2);
+  waterMaterial = toonMaterial({ color: '#4fd0f7', emissive: '#0b3f58', flatShading: true });
+  dropMesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), toonMaterial({ emissive: '#1d5a70', flatShading: true }), DROPS);
+  dropMesh.frustumCulled = false;
+  dropMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  for (let i = 0; i < DROPS; i++) {
+    dropMesh.setMatrixAt(i, tmpM.makeScale(0, 0, 0));
+    dropMesh.setColorAt(i, DROP_TINTS[0]);
+  }
+  scene.add(dropMesh);
   swirlMaterial = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -352,10 +370,11 @@ export function buildPlaces() {
     places.holeGlows.push(glow);
   }
   for (const p of L.geysers) {
-    const dir = vec(p);
+    const dir = vec(p), u = anyTangent(dir, new THREE.Vector3());
     placeOn(new THREE.Mesh(geos.geyser, propMaterial), dir, -0.05);
-    const spray = placeOn(new THREE.Mesh(sprayGeo, sprayMaterial), dir, 0.68);
-    places.geysers.push({ dir, spray, until: 0, blast: -Infinity, h: 0 });
+    const spray = placeOn(new THREE.Mesh(sprayGeo, sprayMaterial), dir, VENT - 0.05), jet = placeOn(new THREE.Mesh(jetGeo, jetMaterial), dir, VENT - 0.05);
+    const water = placeOn(new THREE.Mesh(waterGeo, waterMaterial), dir, VENT - 0.06);
+    places.geysers.push({ dir, u, v: new THREE.Vector3().crossVectors(dir, u), base: R + state.world.height(p[0], p[1], p[2]) - 0.05, spray, jet, water, until: 0, blast: -Infinity, h: 0, swell: 1, pulse: 0, hopIn: 0, spitIn: Math.random(), sprayIn: 0 });
   }
 }
 const flameMesh = (color, opacity, order) => {
@@ -413,29 +432,97 @@ function updateFlames(server) {
   flameBody.instanceMatrix.needsUpdate = flameCore.instanceMatrix.needsUpdate = true;
 }
 
+// Water bubbles and spits droplets from a ready geyser, sinks into the vent when it fires and wells back up as it recharges.
+function spout(g, n, lift, spread, up, upSpread, out, size, sizeSpread) {
+  for (let k = 0; k < n; k++) {
+    const d = drops[dropNext], a = Math.random() * Math.PI * 2, r = spread * Math.sqrt(Math.random()), b = a + (Math.random() - 0.5) * 1.4, push = out * (0.25 + 0.75 * Math.random());
+    d.g = g;
+    d.pos.copy(g.dir).multiplyScalar(g.base + lift).addScaledVector(g.u, Math.cos(a) * r).addScaledVector(g.v, Math.sin(a) * r);
+    d.vel.copy(g.dir).multiplyScalar(up + Math.random() * upSpread).addScaledVector(g.u, Math.cos(b) * push).addScaledVector(g.v, Math.sin(b) * push);
+    d.life = 3;
+    d.size = size + Math.random() * sizeSpread;
+    const roll = Math.random();
+    dropMesh.setColorAt(dropNext, DROP_TINTS[roll < 0.55 ? 0 : roll < 0.85 ? 1 : 2]);
+    dropNext = (dropNext + 1) % DROPS;
+  }
+  dropMesh.instanceColor.needsUpdate = true;
+  dropsAlive = true;
+}
+
+function updateDrops(dt) {
+  if (!dropsAlive) return;
+  dropsAlive = false;
+  for (let i = 0; i < DROPS; i++) {
+    const d = drops[i];
+    if (d.life <= 0) continue;
+    d.life -= dt;
+    d.vel.addScaledVector(d.g.dir, -DROP_FALL * dt);
+    d.pos.addScaledVector(d.vel, dt);
+    const along = d.pos.dot(d.g.dir), off = tmpA.copy(d.pos).addScaledVector(d.g.dir, -along).length();
+    const floor = off < 0.36 ? VENT : off < 0.8 ? (VENT * (0.8 - off)) / 0.44 : 0;
+    if (d.vel.dot(d.g.dir) < 0 && along - d.g.base < floor) d.life = 0;
+    if (d.life <= 0) {
+      dropMesh.setMatrixAt(i, tmpM.makeScale(0, 0, 0));
+      continue;
+    }
+    dropsAlive = true;
+    const speed = d.vel.length(), stretch = 1 + Math.min(0.45, speed * 0.05);
+    tmpQ.setFromUnitVectors(Y_AXIS, tmpB.copy(d.vel).divideScalar(speed || 1));
+    dropMesh.setMatrixAt(i, tmpM.compose(d.pos, tmpQ, tmpS.set(d.size / Math.sqrt(stretch), d.size * stretch, d.size / Math.sqrt(stretch))));
+  }
+  dropMesh.instanceMatrix.needsUpdate = true;
+}
+
 function updateGeysers(now, server) {
   const dt = Math.min(0.1, (now - places.sprayAt) / 1000);
   places.sprayAt = now;
   const t = now / 1000;
   places.geysers.forEach((g, i) => {
-    const blasting = now - g.blast < 700;
-    const flowing = server >= g.until;
-    const target = blasting ? 11 : flowing ? 2.3 + 0.35 * Math.sin(t * 9 + i) + 0.2 * Math.sin(t * 23 + i * 2) : 0;
-    g.h += (target - g.h) * (1 - Math.exp(-dt * (blasting ? 30 : flowing ? 6 : 4)));
-    g.spray.visible = g.h > 0.03;
-    if (!g.spray.visible) return;
-    const wide = (blasting ? 1.6 : 1) * (1 + 0.1 * Math.sin(t * 13 + i));
-    g.spray.scale.set(wide, g.h, wide);
-    if (!me.playing || eye.distanceTo(g.dir) * R > 45) return;
-    const top = tmpA.copy(g.dir).multiplyScalar(R + state.world.height(g.dir.x, g.dir.y, g.dir.z) + 0.68 + g.h);
-    if (blasting) burst(top, g.dir, Math.random() < 0.5 ? '#bff3ff' : '#ffffff', 4, 7, 0.8);
-    else if (Math.random() < dt * 14) burst(top, g.dir, Math.random() < 0.6 ? '#bff3ff' : '#ffffff', 1, 2.6, 0.6);
+    const blasting = now - g.blast < 700, ready = server >= g.until;
+    const fill = ready ? 1 : clamp(1 - (g.until - server) / (PLACES.geyser.rest * 1000), 0, 1);
+    const near = camera.position.distanceTo(tmpC.copy(g.dir).multiplyScalar(g.base)) < GEYSER_VIEW;
+    g.h += ((blasting ? 12 : 0) - g.h) * (1 - Math.exp(-dt * (blasting ? 26 : 5)));
+    g.spray.visible = g.jet.visible = g.h > 0.05;
+    if (g.spray.visible) {
+      const wide = (0.55 + 0.75 * Math.min(1, g.h / 5)) * (1 + 0.08 * Math.sin(t * 31 + i));
+      g.spray.scale.set(wide, g.h, wide);
+      g.jet.scale.set(wide, g.h * 0.96, wide);
+    }
+    g.pulse = Math.max(0, g.pulse - dt * 3.5);
+    const swell = blasting ? 0.05 : ready ? 0.8 + 0.12 * Math.sin(t * 7 + i) + 0.07 * Math.sin(t * 17 + i * 3) + g.pulse : 0.05 + 0.6 * fill * fill;
+    g.swell += (swell - g.swell) * (1 - Math.exp(-dt * 14));
+    const wideWater = 0.75 + 0.25 * fill + 0.15 * g.pulse;
+    g.water.scale.set(wideWater, g.swell, wideWater);
+    if (!near) return;
+    const top = VENT + 0.25 * g.swell;
+    if (blasting) {
+      for (g.sprayIn -= dt; g.sprayIn < 0; g.sprayIn += 1 / 90) spout(g, 1, VENT + g.h * 0.85, 0.25, 1, 4, 4.5, 0.1, 0.09);
+      return;
+    }
+    g.hopIn -= dt;
+    if (g.hopIn <= 0 && (ready || fill > 0.75)) {
+      g.hopIn = ready ? 0.07 + Math.random() * 0.18 : 0.12 + 0.4 * (1 - fill);
+      spout(g, Math.random() < 0.3 ? 2 : 1, top - 0.04, 0.17, 2, 1.8, 0.9, 0.055, 0.035);
+    }
+    if (!ready) return;
+    g.spitIn -= dt;
+    if (g.spitIn <= 0) {
+      g.spitIn = 0.5 + Math.random() * 0.75;
+      g.pulse = 0.55;
+      spout(g, 4 + Math.floor(Math.random() * 4), top - 0.04, 0.12, 6.5, 3.5, 1.8, 0.1, 0.07);
+    }
   });
+  updateDrops(dt);
 }
 
 export function eruptGeyser(g, now) {
   g.blast = now;
-  burst(tmpA.copy(g.dir).multiplyScalar(R + state.world.height(g.dir.x, g.dir.y, g.dir.z) + 0.8), g.dir, '#bff3ff', 30, 10);
+  g.pulse = 0;
+  g.sprayIn = 0;
+  if (camera.position.distanceTo(tmpC.copy(g.dir).multiplyScalar(g.base)) > GEYSER_VIEW * 1.5) return;
+  spout(g, 34, VENT, 0.22, 9, 8, 3.2, 0.11, 0.09);
+  spout(g, 16, VENT * 0.6, 0.5, 2, 2.5, 4.5, 0.08, 0.05);
+  ringEffect(g.dir, g.base + 0.12, 0.6, 3.2, 0.45, '#c9f4ff', false);
 }
 
 export function updatePlaces(now) {
