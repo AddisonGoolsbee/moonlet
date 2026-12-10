@@ -585,10 +585,7 @@ function descend(now, survived) {
   broadcast({ t: 'ev', k: 'descend', name, byName: top ? top.pl.name : null, survived: survived ? 1 : undefined });
   for (const { pl, dealt } of present) gainXp(pl, (ASCEND.xp * dealt) / maxHp, 'boss');
   if (!pilot) return;
-  Object.assign(pilot, {
-    piloting: false, level: 1, xp: 0, cls: 'sprout', cards: [], offer: null, pending: [], evo: null,
-    stars: Math.min(ASCEND.maxStars, pilot.stars + (survived ? ASCEND.surviveStars : 1)),
-  });
+  Object.assign(pilot, { piloting: false, stars: Math.min(ASCEND.maxStars, pilot.stars + (survived ? ASCEND.surviveStars : 1)) });
   refreshStats(pilot);
   setProgress(pilot);
   respawn(pilot, now);
