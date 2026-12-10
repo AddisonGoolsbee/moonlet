@@ -2,7 +2,7 @@ import {
   R, TICK_MS, JUMP_DODGE, PLAYER_RADIUS, EVOLVE_LEVELS, PROTECT_MS, RESPAWN_MS,
   DEATH_LEVEL_KEEP, UNDERDOG, REIGN, ASCEND, STOMP_RADIUS, STOMP_FALLOFF, STOMP_HOP, SWIM, SPAWN_CLEARANCE, LUCKY, maxHpAt, bounty, sizeOf, paceAt, overgrowth,
   ABILITY, PLACES, PLACE_SCALE, EVENTS, SHOT_KIND, CLASSES, evolutionsOf,
-  classForLevel, deriveStats, MEND, MAX_ELEVATION, PLAYER_HEIGHT, JUMP_GRAVITY, GRAVITY, JUMP_COOLDOWN,
+  classForLevel, deriveStats, lineage, MEND, MAX_ELEVATION, PLAYER_HEIGHT, JUMP_GRAVITY, GRAVITY, JUMP_COOLDOWN,
   WARP, arc, arcY, arcV, arcLeft, diveY, noSlows, diveScale,
 } from './shared/world.js';
 import { CLI, ROOM } from './server/config.js';
@@ -11,9 +11,9 @@ import {
   lm, spawnPoints, dist, unit, tangent, advance, cellOf, r4, heightAt, pickOne, nodes, PLAIN_NODES, rollLucky,
   world, gapTo,
 } from './server/planet.js';
-import { broadcast, send, broadcastRoster, shotView, zoneView, snapshot, flushMe, upkeep, startRoom, startServer } from './server/net.js';
-import { refreshStats, scoreOf, gainXp, lineage, setProgress, refreshEvo, openOffer } from './server/progression.js';
-import { slowed, shipPace, nodeGrid, fire, MAX_SHOTS, launch, SHOT_LEAD, shipRay, SHELL_CEILING, smoulder, sweepShots } from './server/shots.js';
+import { broadcast, send, broadcastRoster, shotView, zoneView, snapshot, flushMe, upkeep, startRoom, startServer, logHealth } from './server/net.js';
+import { refreshStats, scoreOf, gainXp, setProgress, refreshEvo, openOffer } from './server/progression.js';
+import { slowed, shipPace, nodeGrid, fire, MAX_SHOTS, launch, SHOT_LEAD, shipRay, SHELL_CEILING, smoulder, ignite, sweepShots } from './server/shots.js';
 import {
   removeCritter, hurtCritter, spawnCritter, refillCritters, tickCritters, populateCritters,
 } from './server/critters.js';
@@ -503,10 +503,10 @@ export function respawn(pl, now) {
   broadcast({ t: 'spawn', id: pl.id, p: pl.p.map(r4) });
 }
 
-function stomp(pl, now) {
+function stomp(pl, now, force = pl.stats.stomp) {
   if (pl.piloting) return;
   if (isGiant(pl)) broadcast({ t: 'thud', p: pl.p.map(r4) });
-  const power = pl.stats.stomp * pl.stats.stompBoost;
+  const power = force * pl.stats.stompBoost;
   if (power <= 0 || now - pl.lastStomp < STOMP_GAP_MS) return;
   pl.lastStomp = now;
   broadcast({ t: 'stomp', id: pl.id, p: pl.p.map(r4), r: STOMP_RADIUS });
@@ -523,6 +523,17 @@ function stomp(pl, now) {
   for (const node of nodes) {
     if (node.hp > 0 && dist(pl.p, node.p) <= STOMP_RADIUS + node.def.radius) hurtNode(node, power, pl, now);
   }
+}
+
+function sear(pl, now) {
+  const { sear: power, reach, burn } = ABILITY.dash, hit = power * pl.stats.stompBoost;
+  const touched = (target, radius) => !pl.seared.has(target) && dist(pl.p, target.p) <= pl.radius + reach + radius && pl.seared.add(target);
+  for (const critter of critters.values()) if (critter.owner !== pl.id && touched(critter, critter.def.radius)) ignite(pl, critter, hurtCritter(critter, hit, pl) * burn);
+  for (const other of players.values()) {
+    if (other === pl || other.dead || untouchable(other, now) || other.y > STOMP_HOP || !touched(other, other.radius)) continue;
+    ignite(pl, other, hurtPlayer(other, hit * (shielded(other, now) ? STOMP_GUARD : 1), pl, now) * burn);
+  }
+  for (const node of nodes) if (node.hp > 0 && touched(node, node.def.radius)) hurtNode(node, hit, pl, now);
 }
 
 export function nearestFoe(owner, p, range, now) {
@@ -572,7 +583,7 @@ function droneTick(pl, now, dt) {
     if (!aim || shots.size >= MAX_SHOTS) continue;
     const shot = launch(pl.p, aim, SHOT_LEAD, {
       owner: pl.id, sp: cfg.speed, rg: cfg.range + 4, r: cfg.radius, t0: now,
-      kind: SHOT_KIND.ember, flags: 0, damage: cfg.damage * (1 + cfg.perLevel * (pl.level - 1)), pierce: cfg.pierce, splash: 0,
+      kind: SHOT_KIND.ember, flags: 0, damage: cfg.damage * (1 + cfg.perLevel * (pl.level - 1)), pierce: cfg.pierce, splash: 0, split: pl.stats.split > 0,
     });
     broadcast({ t: 'sh', s: [shotView(shot)] });
   }
@@ -592,6 +603,7 @@ export function act(pl, now, at) {
   if (stats.dash > 0) {
     pl.dashUntil = now + ABILITY.dash.time * 1000;
     pl.dashing = true;
+    pl.seared = new Set();
     cd = ABILITY.dash.cooldown;
   } else if (stats.stasis > 0) {
     pl.stasisUntil = now + ABILITY.stasis.seconds * 1000;
@@ -794,8 +806,8 @@ export function simulate(now, dt) {
     if (pl.bot && (CLI || conns.size)) botTick(pl, now, dt);
     if (pl.dashing && now >= pl.dashUntil) {
       pl.dashing = false;
-      if (!pl.air) stomp(pl, now);
-    }
+      if (!pl.air) stomp(pl, now, ABILITY.dash.slam);
+    } else if (pl.dashing && !pl.piloting) sear(pl, now);
     if (pl.drones.length) droneTick(pl, now, dt);
   }
   if (arena.world && (CLI || conns.size)) {
@@ -814,15 +826,34 @@ export function simulate(now, dt) {
   flushMe(now);
 }
 
+let lastStart = 0, nextHealth = 0, nextStall = 0, worstGap = 0, worstTick = 0;
 function tick() {
   const now = clock.now();
-  const dt = Math.min(0.25, (now - lastTick) / 1000);
+  const start = performance.now(), gap = start - lastStart;
+  lastStart = start;
+  const dt = Math.max(0, Math.min(0.25, (now - lastTick) / 1000));
   lastTick = now;
   // ws has no public cork, so batch each tick's sends into one write per socket through its underlying socket.
   const sockets = [...conns].map((conn) => conn.ws._socket);
   for (const socket of sockets) socket.cork();
-  simulate(now, dt);
-  for (const socket of sockets) socket.uncork();
+  try {
+    simulate(now, dt);
+  } finally {
+    for (const socket of sockets) socket.uncork();
+  }
+  if (!sockets.length) return;
+  const cost = Math.round(performance.now() - start);
+  worstGap = Math.max(worstGap, Math.round(gap));
+  worstTick = Math.max(worstTick, cost);
+  if (start >= nextStall && Math.max(gap, cost) >= 500) {
+    logHealth('tick-stall', { gapMs: Math.round(gap), tickMs: cost });
+    nextStall = start + 15000;
+  }
+  if (start >= nextHealth) {
+    logHealth('world-health', { maxGapMs: worstGap, maxTickMs: worstTick, rssMiB: Math.round(process.memoryUsage.rss() / 1048576) });
+    nextHealth = start + 60000;
+    worstGap = worstTick = 0;
+  }
 }
 
 export function startWorld() {
@@ -830,6 +861,9 @@ export function startWorld() {
   const firstBot = players.values().next().value;
   if (firstBot) botSense(firstBot, clock.now());
   populateCritters();
+  lastTick = clock.now();
+  lastStart = performance.now();
+  process.on('uncaughtExceptionMonitor', (_error, origin) => logHealth('world-crash', { origin }));
   setInterval(tick, TICK_MS);
   setInterval(upkeep, 1000);
 }

@@ -135,6 +135,8 @@ export function enterRoom(code, req, socket, head) {
   if (!room || !room.live || !room.child.connected) return false;
   // The room reports visitors once a second, so give an arrival a full idle period before an empty room can close under it.
   if (!room.here) idle(room);
-  room.child.send({ t: 'upgrade', url: req.url, headers: req.headers, head: head.toString('base64') }, socket);
+  room.child.send({ t: 'upgrade', url: req.url, headers: req.headers, head: head.toString('base64') }, socket, (err) => {
+    if (err) socket.destroy();
+  });
   return true;
 }

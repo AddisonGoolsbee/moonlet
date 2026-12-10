@@ -73,6 +73,9 @@ export function duelist({ cls, level, cards = true, deck = [], ideal = false, br
 
 const RAISE_MIX = Object.entries(CRITTERS).filter(([type, def]) => RAISABLE.has(type) && def.count > 0);
 
+// A Shepherd can hold 20, but it walks into a fight with the handful it raised lately.
+const IDEAL_HERD = 6;
+
 function prepare(bot) {
   const { stats } = bot, near = () => {
     for (;;) {
@@ -80,7 +83,7 @@ function prepare(bot) {
       if (onLand(p) && dist(p, bot.p) > 1.5) return p;
     }
   };
-  for (let i = 0; i < stats.raise; i++) {
+  for (let i = 0; i < Math.min(stats.raise, IDEAL_HERD); i++) {
     let roll = Math.random() * RAISE_MIX.reduce((sum, [, def]) => sum + def.count, 0), type = RAISE_MIX[0][0];
     for (const [id, def] of RAISE_MIX) {
       roll -= def.count;

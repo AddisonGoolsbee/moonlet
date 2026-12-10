@@ -126,10 +126,26 @@ const FISTS = ['armR', 'armL'].flatMap((arm) => [
   [arm, 'tube', 'shell', [0, -0.14, 0], [0.12, 0.12, 0.06], [HALF, 0, 0]],
 ]);
 const STAFF = [['held', 'rod', 'wood', [0, -0.36, 0], [0.035, 1.3, 0.035]]];
-const QUILLS = around(8, (a) => a + Math.PI / 8).flatMap((a) => [
-  ['body', 'tube', 'metal', [Math.sin(a) * 0.6, 0.74, Math.cos(a) * 0.6], [0.06, 0.06, 0.24], [0, a, 0]],
-  ['body', 'ring', 'accent', [Math.sin(a) * 0.72, 0.74, Math.cos(a) * 0.72], [0.06, 0.06, 0.06], [0, a, 0]],
-]);
+const GIRTH = [0.6, 0.57, 0.58];
+// A quill stands on the body's surface at an azimuth and elevation, dark with a pale tip. Sweep leans it toward the back.
+const quill = (azimuth, elevation, length, width, sweep = 0) => {
+  const flat = Math.cos(elevation), dir = [Math.sin(azimuth) * flat, Math.sin(elevation), Math.cos(azimuth) * flat];
+  const lean = [dir[0], dir[1] + sweep * 0.3, dir[2] - sweep], size = Math.hypot(...lean), axis = lean.map((v) => v / size);
+  const turn = [-Math.asin(axis[1]), Math.atan2(axis[0], axis[2]), 0, 'YXZ'], root = dir.map((v, i) => v * GIRTH[i] * 0.88);
+  return [
+    ['head', 'cone', 'dark', root, [width, width, length], turn],
+    ['head', 'cone', 'shell', root.map((v, i) => v + axis[i] * length * 0.46), [width * 0.56, width * 0.56, length * 0.56], turn],
+  ];
+};
+const QUILLS = [
+  ...around(8, (a) => a).slice(1).flatMap((a) => quill(a, 0.3, 0.46, 0.11)),
+  ...[1.25, 1.9, 2.55, Math.PI, -2.55, -1.9, -1.25].flatMap((a) => quill(a, -0.2, 0.3, 0.09, 0.5)),
+  ...[0.95, 1.75, 2.6, -2.6, -1.75, -0.95].flatMap((a) => quill(a, 0.78, 0.34, 0.095, 0.5)),
+  ...[0.45, 1.6, 2.75, -2.75, -1.6, -0.45].flatMap((a) => quill(a, 1.15, 0.32, 0.09, 0.5)),
+  ...quill(0, Math.PI / 2, 0.34, 0.095, 0.5),
+  ['head', 'cone', 'suit', [0, -0.1, GIRTH[2] * 0.9], [0.15, 0.13, 0.24]],
+  ['head', 'ball', 'dark', [0, -0.1, GIRTH[2] * 0.9 + 0.24], [0.065, 0.055, 0.055]],
+];
 const BARRELS = around(6, (a) => ['spin', 'tube', 'metal', [Math.sin(a) * 0.07, Math.cos(a) * 0.07, 0.32], [0.026, 0.026, 0.5]]);
 const ROCKETS = [1, -1].flatMap((side) => [
   ['body', 'tube', 'shell', [side * 0.22, 0.52, -0.62], [0.1, 0.1, 0.4], [HALF, 0, 0]],
@@ -380,7 +396,6 @@ const GEAR = {
 const HIP = 0.3;
 const WAIST = 0.5;
 const BELLY = 0.47;
-const GIRTH = [0.6, 0.57, 0.58];
 const ARM_LENGTH = 0.27;
 const EYE_YAW = 0.4;
 const EYE_PITCH = -0.08;

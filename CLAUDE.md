@@ -2,12 +2,13 @@
 
 ## Always work in a worktree
 
-Several Claude sessions work on this repo at once, all landing on `main`. Never edit files or commit in the main checkout (`~/Documents/coding/moonlet`). It stays on a clean `main`, and is only used to land finished work.
+Several Claude sessions work on this repo at once, all landing on `main`. Never edit files or commit in the main checkout (`~/Documents/coding/moonlet`). It stays on a clean `main` and is only used to land finished work.
 
 1. Start every change in its own worktree: `git worktree add -b <branch> .worktrees/<branch> main`, then `ln -s ../../node_modules .worktrees/<branch>/node_modules`. Subagents get `isolation: "worktree"`. Run `tools/port` in the new worktree before starting any server (see Ports).
 2. Commit on the branch. When it is done and verified, `git rebase main` in the worktree and verify again.
-3. Land from the main checkout with `git merge --ff-only <branch>`, then `git push origin main`. If the fast-forward fails because `main` moved, rebase and retry. Never force push.
-4. Remove the worktree and branch after landing (`git worktree remove .worktrees/<branch>`, `git branch -d <branch>`).
+3. Land from the main checkout with `git merge --ff-only <branch>`. If the fast-forward fails because `main` moved, rebase and retry.
+4. Push only when Addison says to: `main` is production, and iad0 deploys every push within about 10 seconds. Before every push, run `npm test` and the five-player browser replay locally on the exact commit you are pushing, and push only if both pass: `CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" sh tools/smoke` (about 15 seconds). A worktree whose `node_modules` is the shared symlink may lack new dev dependencies such as eslint; run `npm ci` in the worktree instead. Then `git push origin main`, never with force. GitHub's Game checks run the same tests after the push; check that run for the pushed SHA.
+5. Remove the worktree and branch after landing (`git worktree remove .worktrees/<branch>`, `git branch -d <branch>`).
 
 A subagent in an isolated worktree cannot run git in the main checkout, so the session that spawned it does step 3.
 
@@ -40,7 +41,7 @@ Addison playtests on that server while other sessions work on this Mac, and a st
 
 `node tools/sound-player/build.js` bundles a page that plays every effect in `public/audio.js` through the game's audio engine and prints its path to open. It opens from disk, so the recordings in `public/sounds` (CC0, sources in `sources.txt`) stay silent there; they load when the page is served over http, as the game is.
 
-Judge world or model art from player height on several sides before landing it, not from one overhead capture.
+Judge world or model art from player height on several sides before landing it, not from one overhead capture. `node tools/model-view/shot.js hedgehog,sprayer` renders player models from six sides into one image, a row per class, with no server.
 
 Sound effects are very short and start immediately: the first sound lands within a few milliseconds of the trigger, with no lead-in or slow attack, and most are over in well under half a second. Judge them in `tools/sound-player`, never by reading the code.
 
@@ -54,3 +55,13 @@ https://moonlet.csroom.org runs on iad0, CS Room's primary host (`ssh root@iad0.
 - `moonlet-pull.timer` runs `/usr/local/bin/moonlet-pull` every 10 seconds: it fetches `origin/main`, and when it moved, hard resets to it, runs `npm ci --omit=dev` if `package-lock.json` changed, and restarts `moonlet`. Its output is in `journalctl -u moonlet-pull`.
 - So every push to `main` is live within about 10 seconds, and each deploy restarts the server, which disconnects everyone playing.
 - Caddy on iad0 proxies `moonlet.csroom.org` to port 8787. That site is a `caddy_extra_sites` entry in the csroom repo's `infra/inventory/hosts.yml`; a hand edit to the live Caddyfile is lost on the next Ansible run. The two systemd units and the pull script are hand installed on iad0 and are not in any repo.
+
+For a freeze, read the game and deploy journals over the same time window. For example, for 12:50 PM Seattle time on December 9:
+
+```sh
+journalctl --utc -u moonlet -u moonlet-pull --since '2026-12-09 20:45 UTC' --until '2026-12-09 20:55 UTC'
+```
+
+Use the process ID and world seed to group records. An occupied world writes `world-health` once a minute with its player count, longest tick gap, longest simulation tick and memory use. A gap or tick of at least 500 ms writes `tick-stall` when the server can run again. `world-crash` precedes Node's fatal stack trace. A browser with a working socket can report a frame or message exception, graphics loss, or a long gap between frames or snapshots. `client-fault` records have a visitor number and, for exceptions in the bundle, the filename, line and column. Match these to the same build in `build/maps`. Client reports are rate limited and omit player names, room codes, URLs and error text. A killed or disconnected browser cannot guarantee a final report.
+
+For a shell impact regression, run a local worktree with `TEST_CLASS=lobber npm run dev`. Join from two tabs and fire until a shell lands. Both tabs must keep drawing. Repeat with `TEST_CLASS=gloop` to exercise the other impact sound. `npm test` checks for undefined identifiers across the game and exercises frame recovery and the journal field limits. Set `CHROME` to a local Chrome executable and run `npm run test:multiplayer` to check both shell impacts, subsequent draws and keyboard input with four WebSocket clients and one browser. CI runs this on the minified production bundle, skipping only HTTP precompression. The smoke test has a 30 second deadline and uses at most two CPUs on Linux.

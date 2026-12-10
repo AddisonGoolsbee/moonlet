@@ -6,7 +6,9 @@ import './coach.js';
 import './lobby.js';
 import './audio.js';
 import { state } from './state.js';
-import { connect, send } from './net.js';
+import { connect, send, reportFault } from './net.js';
+import { runFrames } from './frames.js';
+import { recovery } from './recovery.js';
 import { clamp, nodeViews, avatars, roster, shots, critters, render } from './scene.js';
 import { initSky, updateClouds, updateSky } from './sky.js';
 import { initGhosts, updateNodes, fadeOccluders } from './planet.js';
@@ -47,7 +49,19 @@ initInput();
 initGrapple();
 
 let last = performance.now();
+document.addEventListener('visibilitychange', () => { last = performance.now(); });
+const canvas = document.getElementById('game');
+canvas.addEventListener('webglcontextlost', (event) => {
+  event.preventDefault();
+  reportFault('graphics-lost');
+  recovery('graphics', 'Waiting for graphics to recover.');
+});
+canvas.addEventListener('webglcontextrestored', () => {
+  recovery('graphics', null);
+  reportFault('graphics-restored');
+});
 function tick(now) {
+  if (me.playing && !document.hidden && now - last > 1500) reportFault('frame-gap', null, now - last);
   const dt = clamp((now - last) / 1000, 0, 0.1);
   last = now;
   if (!state.world) return;
@@ -91,10 +105,6 @@ function tick(now) {
   sendPosition(now);
   render();
 }
-function frame(now) {
-  tick(now);
-  requestAnimationFrame(frame);
-}
-requestAnimationFrame(frame);
+runFrames(tick, (error) => reportFault('frame-error', error), (paused) => recovery('frame', paused ? 'Trying to restore the game.' : null));
 
 window.__moonlet = { me, avatars, nodeViews, roster, shots, critters, boss, ship, keys, tour, places, tick, send, get R() { return R; } };

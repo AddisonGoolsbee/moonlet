@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import {
-  sizeOf, CLASSES, R, PROTECT_MS, CARD_BY_ID, cardText, configureWorld, makeWorld, RESPAWN_MS, DEATH_LEVEL_KEEP, GRAVITY, CRITTERS, CRITTER_KEYS, REIGN, PLAYER_RADIUS, SWIM, EVENTS, LUCKY, ASCEND, ABILITY,
+  sizeOf, CLASSES, classStats, R, PROTECT_MS, CARD_BY_ID, cardText, configureWorld, makeWorld, RESPAWN_MS, DEATH_LEVEL_KEEP, GRAVITY, CRITTERS, CRITTER_KEYS, REIGN, PLAYER_RADIUS, SWIM, EVENTS, LUCKY, ASCEND, ABILITY,
 } from '../shared/world.js';
 import { PLAYER_ROW, decodeFlags, PLAYER_FLAG } from '../shared/protocol.js';
 import { ROOM_CODE } from '../shared/rooms.js';
+import { faultFields } from '../shared/diagnostics.js';
+import { recovery } from './recovery.js';
 import { hud } from './hud.js';
 import { coach } from './coach.js';
 import { lobby } from './lobby.js';
@@ -67,7 +69,6 @@ function healStart(a) {
 
 function applySnapshot(m) {
   state.serverOffset = Math.max(m.now - performance.now(), state.serverOffset - 0.25);
-  state.snapAt = performance.now();
   for (const r of m.p) {
     const id = r[PLAYER_ROW.id];
     let a = avatars.get(id);
@@ -86,13 +87,14 @@ function applySnapshot(m) {
     const surging = flags.surging && !dead;
     a.gliding = flags.gliding && !dead;
     a.burning = flags.burning && !dead;
+    a.dashing = flags.dashing && !dead;
     if (surging && !a.surging && id !== me.id) surgeBurst(a);
     a.surging = surging;
     if (shield !== a.shield) {
       a.shield = shield;
       a.av.setShield(shield);
     }
-    const stasis = flags.stasis && info ? CLASSES[info.cls].mods.stasis : 0;
+    const stasis = flags.stasis && info ? classStats(info.cls).stasis : 0;
     if (stasis !== a.stasis) {
       a.stasis = stasis;
       a.av.setStasis(stasis);
@@ -136,6 +138,7 @@ function applySnapshot(m) {
   applyBoss(m.b);
   applyShip(m.ship);
   applyVisitors(m.v);
+  state.snapAt = performance.now();
 }
 
 function countCards(ids) {
@@ -192,6 +195,7 @@ const handlers = {
     }
     applyRoster(m.roster);
     for (const r of m.shots) addShot(r);
+    for (const [id, hp] of m.worn) shots.get(id).hp = hp;
     applyCritters(m.critters);
     applyBoss(m.boss);
     for (const z of m.zones) addZone(z);
@@ -240,19 +244,19 @@ const handlers = {
     if (volley) state.rtt += (performance.now() - volley.at - state.rtt) * 0.2;
     for (const v of volleys.splice(0, at + 1)) for (const id of v.ids) shots.delete(id);
     const now = serverNow();
-    const skipped = m.skip && (m.skip[0] === 'p' ? avatars.get(m.skip[1]) : m.skip[0] === 'c' ? critters.get(m.skip[1]) : nodeViews[m.skip[1]]);
+    const skipped = (m.skip ?? []).map(([kind, id]) => (kind === 'p' ? avatars.get(id) : kind === 'c' ? critters.get(id) : nodeViews[id])).filter(Boolean);
     m.s.forEach((r, k) => {
       const shift = volley ? volley.t0 - r[11] : bounced ? shifts.get(m.from) || 0 : 0, g = ghosts[k];
       r[11] += shift;
       const s = addShot(r, Boolean(volley));
-      if (skipped) s.skip.add(skipped);
+      for (const target of skipped) s.skip.add(target);
       s.shift = shift;
       if (shift) shifts.set(s.id, shift);
       if (shifts.size > 512) shifts.delete(shifts.keys().next().value);
       const dist = Math.min(s.rg, (s.sp * (now - s.t0)) / 1000);
       if (g) {
-        Object.assign(s, { checked: g.checked, stop: g.stop, held: g.held, stopAt: g.stopAt, shown: g.shown, target: g.target, skip: g.skip, passed: g.passed, ct: g.ct });
-        s.damage -= g.damage0 - g.damage;
+        Object.assign(s, { checked: g.checked, stop: g.stop, held: g.held, stopAt: g.stopAt, shown: g.shown, target: g.target, skip: g.skip, passed: g.passed, ct: g.ct, ring: g.ring });
+        s.hp -= g.damage - g.hp;
         if (dist > 0) {
           s.fix = shotAt(g, dist, new THREE.Vector3()).sub(shotAt(s, dist, tmpA));
           s.fixAt = performance.now();
@@ -266,7 +270,7 @@ const handlers = {
   },
   sx(m) {
     const s = shots.get(m.id), by = m.by !== undefined && shots.get(m.by);
-    if (by) by.damage = m.left;
+    if (by) by.hp = m.left;
     if (!s) return;
     s.end = m.dist;
     s.hit = m.hit;
@@ -799,20 +803,56 @@ const handlers = {
 };
 
 let ws;
+const lastReport = new Map();
+export function reportFault(kind, error, ms) {
+  const now = performance.now();
+  if (now - (lastReport.get(kind) ?? -Infinity) < 15000) return;
+  lastReport.set(kind, now);
+  if (error) console.error(`Moonlet ${kind}`, error);
+  if (ws?.readyState !== WebSocket.OPEN || ws.bufferedAmount > 32768) return;
+  const match = typeof error?.stack === 'string' && error.stack.match(/\/build\/((?:main|chunk)(?:-[A-Z0-9]{8})?\.js):(\d+):(\d+)/);
+  const fault = faultFields({ kind, error: error?.name, ms: Math.round(ms), file: match?.[1], line: Number(match?.[2]), col: Number(match?.[3]) });
+  if (fault) ws.send(JSON.stringify({ t: 'client-fault', ...fault }));
+}
 
 export function connect() {
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws${roomCode ? `?room=${encodeURIComponent(roomCode)}` : ''}`);
   hud.setStatus('Connecting…');
+  const gameError = (error) => {
+    if (typeof error?.stack === 'string' && error.stack.includes(`${location.origin}/build/`)) reportFault('runtime-error', error);
+  };
+  window.addEventListener('error', (e) => gameError(e.error));
+  window.addEventListener('unhandledrejection', (e) => gameError(e.reason));
+  let visibleAt = performance.now(), stale = false;
+  const visibility = () => { visibleAt = performance.now(); };
+  document.addEventListener('visibilitychange', visibility);
+  const watch = setInterval(() => {
+    const gap = performance.now() - Math.max(state.snapAt, visibleAt);
+    const waiting = !document.hidden && me.playing && gap > 5000;
+    if (waiting === stale) return;
+    stale = waiting;
+    recovery('connection', waiting ? 'Waiting for world updates.' : null);
+    if (waiting) reportFault('snapshot-gap', null, gap);
+  }, 1000);
   ws.onmessage = (e) => {
-    const m = JSON.parse(e.data);
-    handlers[m.t](m);
+    let m;
+    try {
+      m = JSON.parse(e.data);
+      handlers[m.t](m);
+    } catch (error) {
+      reportFault('message-error', error);
+      if (m?.t === 'hello' || m?.t === 'you') recovery('startup', 'Could not load the game.');
+    }
   };
   ws.onclose = () => {
+    clearInterval(watch);
+    document.removeEventListener('visibilitychange', visibility);
+    recovery('connection', null);
     me.playing = false;
     tour.on = false;
     hud.setTouring(false);
     stopKillcam();
-    document.exitPointerLock();
+    if (document.pointerLockElement) document.exitPointerLock();
     hud.setPlaying(false);
     hud.hideDeath();
     hud.hideCards();

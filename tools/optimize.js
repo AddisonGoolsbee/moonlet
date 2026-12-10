@@ -26,7 +26,7 @@ const FFAS = Number(flag('ffas', 240));
 const AUDIT_GAMES = Number(flag('audit-games', 192));
 const AUDIT_EVERY = 6;
 const LEVELS = [10, 20];
-const FFA_WEIGHT = 1;
+const FFA_WEIGHT = Number(flag('ffa-weight', 4));
 const OUTSIDE = 0.1;
 const OUTSIDE_WEIGHT = 3;
 const REACH = 1.5;
@@ -35,31 +35,31 @@ const DELTA = { start: 0.12, min: 0.04, shrink: 0.7 };
 const PRUNE_SLACK = 0.1;
 const MULTIPLIED = new Set(['damage', 'fireRate', 'shotSpeed', 'range', 'shotRadius', 'maxHp', 'moveSpeed', 'jump', 'view']);
 
-// Every tunable number, its bounds and the classes it touches. Bounds keep each line's identity: Longshot line slow and far, Sprayer line fast and short,
-// Bruiser line close and tanky, Keeper line pet-driven, Mirror line shield-driven, Lobber line heavy and arcing.
-const mod = (cls, key, lo, hi) => ({ key: `classes.${cls}.mods.${key}`, affects: [cls], lo, hi });
+// Every tunable number, its bounds and the classes it touches. A first class's numbers carry into its two evolutions, whose own numbers multiply them,
+// so an evolution's bounds start at 1 (it never has less than the class it grew from) except where its card text names the trade.
+const KIDS = { longshot: ['skywire', 'orbiter'], sprayer: ['hedgehog', 'gatling'], bruiser: ['comet', 'pogo'], keeper: ['shepherd', 'gardener'], mirror: ['prism', 'stasis'], lobber: ['gloop', 'bertha'] };
+const mod = (cls, key, lo, hi, affects = [cls, ...(KIDS[cls] ?? [])]) => ({ key: `classes.${cls}.mods.${key}`, affects, lo, hi });
 const shared = (key, affects, lo, hi) => ({ key, affects, lo, hi });
 const SPEC = [
   mod('longshot', 'damage', 2, 3.2), mod('longshot', 'fireRate', 0.28, 0.45), mod('longshot', 'maxHp', 0.85, 1.3), mod('longshot', 'range', 1.8, 2.6),
-  mod('sprayer', 'damage', 0.5, 0.85), mod('sprayer', 'fireRate', 1.9, 3.2), mod('sprayer', 'maxHp', 0.85, 1.2), mod('sprayer', 'spread', 0.04, 0.14),
-  mod('bruiser', 'maxHp', 1.2, 1.5), mod('bruiser', 'moveSpeed', 1.05, 1.25), mod('bruiser', 'damage', 0.25, 0.8), mod('bruiser', 'stomp', 15, 90),
+  mod('sprayer', 'damage', 0.5, 0.95), mod('sprayer', 'fireRate', 1.9, 3.2), mod('sprayer', 'maxHp', 0.85, 1.3), mod('sprayer', 'spread', 0.04, 0.14, ['sprayer']),
+  mod('bruiser', 'maxHp', 1.1, 1.5), mod('bruiser', 'moveSpeed', 1.05, 1.25), mod('bruiser', 'damage', 0.25, 0.8), mod('bruiser', 'stomp', 30, 72, ['bruiser', 'comet']),
   mod('keeper', 'damage', 0.75, 1.1), mod('keeper', 'maxHp', 0.85, 1.2), shared('ability.drone.damage', ['keeper', 'shepherd', 'gardener'], 8, 30),
   mod('mirror', 'damage', 0.8, 1.3), mod('mirror', 'maxHp', 1, 1.5), mod('mirror', 'reflect', 1.5, 3),
-  mod('lobber', 'damage', 2.4, 3.6), mod('lobber', 'fireRate', 0.2, 0.36), mod('lobber', 'splash', 2, 3.2), mod('lobber', 'maxHp', 0.8, 1.2),
-  mod('skywire', 'damage', 1.9, 3.2), mod('skywire', 'fireRate', 0.3, 0.46), mod('skywire', 'maxHp', 0.85, 1.4), shared('ability.grapple.cooldown', ['skywire'], 4, 12),
-  mod('orbiter', 'damage', 2.6, 4), mod('orbiter', 'fireRate', 0.16, 0.32), mod('orbiter', 'maxHp', 0.85, 1.3),
-  mod('hedgehog', 'damage', 0.9, 1.4), mod('hedgehog', 'fireRate', 1, 1.6), mod('hedgehog', 'maxHp', 0.9, 1.45), mod('hedgehog', 'range', 0.55, 0.85),
-  mod('gatling', 'damage', 0.45, 0.8), mod('gatling', 'fireRate', 1.6, 2.4), mod('gatling', 'maxHp', 0.85, 1.4), mod('gatling', 'fireSlow', 0.4, 0.9),
-  mod('comet', 'maxHp', 1.25, 1.6), mod('comet', 'moveSpeed', 1.05, 1.25), mod('comet', 'stomp', 20, 100), mod('comet', 'damage', 0.25, 0.7), shared('ability.dash.cooldown', ['comet'], 2.5, 9),
-  mod('pogo', 'maxHp', 1.1, 1.6), mod('pogo', 'stomp', 55, 110), mod('pogo', 'damage', 0.45, 0.8), mod('pogo', 'jump', 1.8, 2.6),
-  mod('shepherd', 'damage', 0.7, 1.25), mod('shepherd', 'maxHp', 0.9, 1.3), shared('ability.minion.life', ['shepherd'], 35, 80),
-  mod('gardener', 'damage', 0.65, 1.15), mod('gardener', 'maxHp', 0.8, 1.3), shared('critters.turret.shoot.damage', ['gardener'], 0.22, 0.55), shared('critters.turret.hp', ['gardener'], 70, 180),
-  mod('prism', 'damage', 0.85, 1.45), mod('prism', 'maxHp', 1, 1.5), mod('prism', 'reflect', 2, 3.4),
-  mod('stasis', 'damage', 0.95, 1.45), mod('stasis', 'maxHp', 1, 1.55), mod('stasis', 'stasis', 6, 10), shared('ability.stasis.cooldown', ['stasis'], 4.5, 10),
-  mod('gloop', 'damage', 1.2, 2.2), mod('gloop', 'fireRate', 0.3, 0.5), shared('ability.goo.dps', ['gloop'], 8, 18), shared('ability.goo.slow', ['gloop'], 0.35, 0.5),
-  mod('bertha', 'damage', 2.4, 4.6), mod('bertha', 'fireRate', 0.16, 0.36), mod('bertha', 'maxHp', 0.85, 1.3), mod('bertha', 'shotSpeed', 0.45, 0.7), mod('bertha', 'shotRadius', 4, 7),
+  mod('lobber', 'damage', 2, 3.6), mod('lobber', 'fireRate', 0.2, 0.4), mod('lobber', 'splash', 2, 3.2, ['lobber']), mod('lobber', 'maxHp', 0.8, 1.2),
+  mod('skywire', 'maxHp', 1, 1.5), mod('skywire', 'fireRate', 1, 1.25), shared('ability.grapple.cooldown', ['skywire'], 4, 12),
+  mod('orbiter', 'damage', 1.1, 1.7), mod('orbiter', 'maxHp', 1, 1.4),
+  mod('hedgehog', 'damage', 1, 1.9), mod('hedgehog', 'fireRate', 0.35, 0.75), mod('hedgehog', 'maxHp', 1, 1.45), mod('hedgehog', 'shotSpeed', 0.55, 0.9),
+  mod('gatling', 'damage', 0.5, 0.9), mod('gatling', 'fireRate', 0.6, 0.95), mod('gatling', 'maxHp', 1, 1.4),
+  mod('comet', 'maxHp', 1, 1.4), mod('comet', 'damage', 1, 1.8), shared('ability.dash.cooldown', ['comet'], 2.5, 7), shared('ability.dash.slam', ['comet'], 20, 100), shared('ability.dash.sear', ['comet'], 10, 60),
+  mod('pogo', 'maxHp', 1, 1.4), mod('pogo', 'stomp', 75, 130), mod('pogo', 'damage', 1, 1.8), mod('pogo', 'jump', 1.4, 2),
+  mod('shepherd', 'damage', 1, 1.4), mod('shepherd', 'maxHp', 1, 1.3), shared('ability.minion.life', ['shepherd'], 20, 80),
+  mod('gardener', 'damage', 1, 1.4), mod('gardener', 'maxHp', 1, 1.3), shared('critters.turret.shoot.damage', ['gardener'], 0.15, 0.55), shared('critters.turret.hp', ['gardener'], 50, 180),
+  mod('prism', 'damage', 1, 1.4), mod('prism', 'maxHp', 1, 1.4),
+  mod('stasis', 'damage', 1, 1.4), mod('stasis', 'maxHp', 1, 1.5), mod('stasis', 'stasis', 6, 10), shared('ability.stasis.cooldown', ['stasis'], 4.5, 10),
+  mod('gloop', 'maxHp', 1, 1.4), shared('ability.goo.dps', ['gloop'], 3, 18), shared('ability.goo.slow', ['gloop'], 0.25, 0.5),
+  mod('bertha', 'damage', 1.2, 2.2), mod('bertha', 'fireRate', 0.4, 0.95), mod('bertha', 'maxHp', 1, 1.5), mod('bertha', 'shotSpeed', 0.45, 0.7), mod('bertha', 'shotRadius', 4, 7),
 ];
-
 
 const ROOTS = { classes: CLASSES, ability: ABILITY, critters: CRITTERS };
 function initial(key) {
