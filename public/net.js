@@ -815,7 +815,7 @@ export function reportFault(kind, error, ms) {
 }
 
 export function connect() {
-  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws${roomCode ? `?room=${encodeURIComponent(roomCode)}` : ''}`);
+  ws = window.moonletSocket;
   hud.setStatus('Connecting…');
   const gameError = (error) => {
     if (typeof error?.stack === 'string' && error.stack.includes(`${location.origin}/build/`)) reportFault('runtime-error', error);
@@ -833,7 +833,7 @@ export function connect() {
     recovery('connection', waiting ? 'Waiting for world updates.' : null);
     if (waiting) reportFault('snapshot-gap', null, gap);
   }, 1000);
-  ws.onmessage = (e) => {
+  const receive = (e) => {
     let m;
     try {
       m = JSON.parse(e.data);
@@ -843,6 +843,10 @@ export function connect() {
       if (m?.t === 'hello' || m?.t === 'you') recovery('startup', 'Could not load the game.');
     }
   };
+  queueMicrotask(() => {
+    ws.early.forEach(receive);
+    ws.onmessage = receive;
+  });
   ws.onclose = () => {
     clearInterval(watch);
     document.removeEventListener('visibilitychange', visibility);
@@ -868,6 +872,7 @@ export function connect() {
     const poll = setInterval(check, 2000);
     if (roomCode) check();
   };
+  if (ws.readyState === WebSocket.CLOSED) ws.onclose();
 }
 
 export const send = (m) => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m)); };

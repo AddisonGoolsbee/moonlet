@@ -64,7 +64,13 @@ function tick(now) {
   if (me.playing && !document.hidden && now - last > 1500) reportFault('frame-gap', null, now - last);
   const dt = clamp((now - last) / 1000, 0, 0.1);
   last = now;
-  if (!state.world) return;
+  if (!state.world) {
+    updateClouds(dt, now);
+    updateCamera(dt);
+    updateSky(dt);
+    render();
+    return;
+  }
   if (me.playing && now - state.snapAt > LAG_MS && now - lagToldAt > LAG_TOLD_MS) {
     lagToldAt = now;
     hud.toast('Slow connection');

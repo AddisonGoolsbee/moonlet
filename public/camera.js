@@ -20,7 +20,7 @@ export const tour = {
 const visitors = new Map();
 
 export const focus = new THREE.Vector3(), camPos = new THREE.Vector3(), eye = new THREE.Vector3(0, 1, 0);
-let attract = 0;
+let attract = Math.random() * Math.PI * 2;
 
 export const killcam = { id: 0, critter: null, watched: null, t: 0, home: new THREE.Vector3(), dir: new THREE.Vector3(), fwd: new THREE.Vector3(), spin: new THREE.Vector3(), lift: 0, dist: 0, pitch: 0 };
 const watching = document.getElementById('watching');
