@@ -12,13 +12,13 @@ export const world = makeWorld(SEED);
 export const lm = world.landmarks;
 export const nodes = world.nodes.map((n) => ({
   id: n.id, type: n.type, def: NODE_TYPES[n.type], p: [n.x, n.y, n.z], hp: NODE_TYPES[n.type].hp, respawnAt: 0,
-  top: NODE_TYPES[n.type].height * n.scale, solid: NODE_TYPES[n.type].radius * n.scale + NODE_PAD, lucky: false, fuse: null,
+  top: NODE_TYPES[n.type].height * n.scale, solid: NODE_TYPES[n.type].radius * n.scale + NODE_PAD, lucky: false,
 }));
-export const PLAIN_NODES = new Set(['boom', 'mega', 'obsidian', 'core', 'spire']);
+export const PLAIN_NODES = new Set(['mega', 'obsidian', 'core', 'spire']);
 export const rollLucky = (node) => !PLAIN_NODES.has(node.type) && Math.random() < LUCKY.chance;
 for (const node of nodes) node.lucky = rollLucky(node);
 export const NODE_AT = Float64Array.from(nodes.flatMap((n) => n.p));
-export const NODE_RATE = Float64Array.from(nodes, (n) => (n.def.blast ? -1 : n.def.xp / n.def.hp));
+export const NODE_RATE = Float64Array.from(nodes, (n) => n.def.xp / n.def.hp);
 
 export const SENTINEL_SENSE = CRITTERS.sentinel.sense * Math.min(1, PLACE_SCALE);
 const CROWN_KEEPOUT = (PLACES.crown.sentinelRing[1] + 3) * PLACE_SCALE + SENTINEL_SENSE;

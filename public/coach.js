@@ -25,7 +25,6 @@ const TIPS = [
   ['wormhole', 'A wormhole drops you through the planet to the far side. A clean getaway.'],
   ['golden', `Golden trees and rocks pay ${LUCKY.xp} times as much.`],
   ['springs', 'Hot springs heal you fast, but you cannot shoot while you soak.'],
-  ['pod', 'Shoot a red pod next to an enemy. The blast hurts them, never you.'],
   ['big', 'Big trees and big rocks pay several times what small ones do.'],
   ['underdog', 'Your hits do more damage to explorers above your level.'],
   ['regen', `You heal after ${BASE_STATS.regenDelay} seconds without taking a hit. Break off and come back.`],

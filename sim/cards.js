@@ -664,7 +664,7 @@ const TESTS = {
 
 // A place to stand and shoot one node whose nearest neighbour is inside spark range, with nothing else in the line of fire.
 function sparkLane(range) {
-  const plain = nodes.filter((n) => n.hp > 0 && !n.def.blast && awayFromPlaces(n.p));
+  const plain = nodes.filter((n) => n.hp > 0 && awayFromPlaces(n.p));
   for (const a of plain) {
     for (const b of plain) {
       if (a === b || gap(a.p, b.p) > range + 3) continue;

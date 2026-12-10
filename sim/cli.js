@@ -6,7 +6,7 @@ import { clock, bump, tally, arena, players, shots, critters, zones, state, fall
 import { tangent, scatter, dist, pickOne, spawnPoints, r2, heightAt, nodes, lm, rollLucky } from '../server/planet.js';
 import {
   simulate,
-  REWARD, fuses, geyserRest,
+  REWARD, geyserRest,
 } from '../server.js';
 import { scoreOf, outfit, classesAt } from '../server/progression.js';
 import { RAISABLE, onLand, spawnCritter, populateCritters, critterQueue, posts, slams } from '../server/critters.js';
@@ -38,10 +38,9 @@ export function resetArena() {
   critters.clear();
   slams.clear();
   zones.clear();
-  fuses.clear();
   critterQueue.length = 0;
   for (const post of posts) Object.assign(post, { critter: null, left: 0 });
-  for (const node of nodes) Object.assign(node, { hp: node.def.hp, lucky: arena.world && rollLucky(node), fuse: null, respawnAt: 0 });
+  for (const node of nodes) Object.assign(node, { hp: node.def.hp, lucky: arena.world && rollLucky(node), respawnAt: 0 });
   state.boss = null;
   state.moonFreeAt = 0;
   state.ship = null;

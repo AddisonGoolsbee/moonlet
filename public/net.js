@@ -554,17 +554,6 @@ const handlers = {
   push(m) {
     me.push = { d: new THREE.Vector3(m.d[0], m.d[1], m.d[2]), left: m.n };
   },
-  boom(m) {
-    tmpB.set(m.p[0], m.p[1], m.p[2]).normalize();
-    tmpA.copy(tmpB).multiplyScalar(R + ground(tmpB) + 0.8);
-    burst(tmpA, tmpB, '#ff7a2e', 44, 12, 2);
-    burst(tmpA, tmpB, '#ffe066', 24, 8, 1.4);
-    burst(tmpA, tmpB, '#57505c', 14, 6, 1.8);
-    ringEffect(tmpB, R + ground(tmpB) + 0.35, 0.8, m.r, 0.4, '#ff7a2e', false);
-    const v = nearness(tmpB);
-    play('boomPod', v);
-    me.shake = Math.max(me.shake, v * 2.6);
-  },
   stomp(m) {
     tmpB.set(m.p[0], m.p[1], m.p[2]).normalize();
     ringEffect(tmpB, R + ground(tmpB) + 0.35, 0.6, m.r, 0.4, '#fff2a8', false);

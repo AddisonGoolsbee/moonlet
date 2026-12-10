@@ -9,7 +9,7 @@ import { tour, focus, eye, nearness } from './camera.js';
 import { me } from './motion.js';
 import { buildNodeGeometries } from './geometry.js';
 
-const NODE_COLOR = { pine: '#3f9d4f', oak: '#6cc24a', elder: '#4fa844', palm: '#58b85a', rock: '#9aa3ad', crag: '#8d96a1', crystal: '#6fe9ff', mega: '#8ff3ff', core: '#ff7a1f', obsidian: '#6a4a8c', boom: '#ff5a2e' };
+const NODE_COLOR = { pine: '#3f9d4f', oak: '#6cc24a', elder: '#4fa844', palm: '#58b85a', rock: '#9aa3ad', crag: '#8d96a1', crystal: '#6fe9ff', mega: '#8ff3ff', core: '#ff7a1f', obsidian: '#6a4a8c' };
 const CONFETTI = ['#ff4d6d', '#ffd84a', '#5ff2d6', '#a26bff', '#6cc24a', '#ffffff'];
 const BIOME_COLOR = { sand: '#f3e2a4', meadow: '#93d65c', forest: '#5cb04a', high: '#a59f93', snow: '#f6fbff', ash: '#4a424f', scorch: '#2b2430', cinder: '#66584c', ember: '#5c2422' };
 
@@ -224,7 +224,7 @@ function breakNode(v) {
     burst(at, v.dir, '#ffffff', 12, 6);
     ringEffect(v.dir, R + v.node.h + 0.3, 0.5, type === 'mega' ? 6 : 3, 0.35, '#bff6ff', false);
   } else {
-    burst(at, v.dir, type === 'boom' ? '#ff5a2e' : '#4fae4a', 14, 5);
+    burst(at, v.dir, '#4fae4a', 14, 5);
     burst(at, v.dir, '#ff4d6d', 7, 6, 0.8);
   }
   if (v.lucky) {

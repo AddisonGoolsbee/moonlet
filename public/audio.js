@@ -280,25 +280,12 @@ const FX = {
   breakCrystal(v) {
     sample(v, 'break-crystal');
   },
-  breakPod(v) {
-    for (let i = 0; i < 4; i++) {
-      noise(v, 'bandpass', [3000 + v.rand() * 1500, 5200], 0.1, 0.55 - i * 0.1, { at: i * 0.07, atk: 0.025, q: 1.2 });
-    }
-    noise(v, 'lowpass', 500, 0.08, 0.25);
-  },
   luckyBreak(v) {
     noise(v, 'bandpass', 3000, 0.015, 0.8, { atk: 0.001, q: 3 });
     tone(v, 'triangle', hz(88), 0.12, 0.2, { atk: 0.001, lp: 4000 });
     tone(v, 'triangle', hz(93), 0.5, 0.22, { at: 0.08, atk: 0.001, lp: 4500 });
     tone(v, 'sine', hz(105), 0.25, 0.04, { at: 0.08, atk: 0.001 });
     sparkles(v, 4, 0.15, 0.3, 0.04);
-  },
-  boomPod(v) {
-    tone(v, 'triangle', [900, 100], 0.06, 0.3);
-    tone(v, 'sine', [165, 32], 0.6, 0.7);
-    tone(v, 'sawtooth', [90, 30], 0.5, 0.3, { lp: [800, 80] });
-    tone(v, 'sine', [230, 110], 0.42, 0.12, { at: 0.08, vib: [14, 0.2] });
-    noise(v, 'lowpass', [4200, 120], 0.55, 0.6);
   },
   knockedOut(v) {
     noise(v, 'bandpass', [1800, 800], 0.05, 0.4, { atk: 0.001, q: 1.5 });
@@ -664,9 +651,9 @@ const LEVEL_DB = {
   // Hits
   hit: 0.0, hitTree: 1.7, hitRock: 0.8, hitCrystal: -2.4, clash: 1.8, pop: -0.8, laserHit: 4.2,
   // Breaks
-  breakTree: -1.3, breakRock: -0.7, breakCrystal: 0.7, breakPod: 2.6, crackOpen: 1.6,
+  breakTree: -1.3, breakRock: -0.7, breakCrystal: 0.7, crackOpen: 1.6,
   // Blasts and landings
-  shellLand: 0.4, gloopSplat: 0.6, boomPod: -1.7, meteorImpact: -1.1, stomp: 0.9, stompCrash: 2.0, potatoBlast: 5.3,
+  shellLand: 0.4, gloopSplat: 0.6, meteorImpact: -1.1, stomp: 0.9, stompCrash: 2.0, potatoBlast: 5.3,
   shipCrash: 5.2, lavaBurst: 3.1, lavaStep: 2.4, lavaStomp: -1.0,
   // Movement and water
   jump: 2.4, land: 1.5, dash: 4.7, grapple: 2.1, swimEnter: 1.9, dive: -0.6, surface: 1.0, splash: 1.4, warpIn: -2.6,
@@ -686,7 +673,7 @@ const LEVEL_DB = {
 for (const name in FX) if (!(name in LEVEL_DB)) throw new Error(`audio: ${name} has no LEVEL_DB entry`);
 
 const BIG = new Set([
-  'luckyBreak', 'boomPod', 'knockedOut', 'respawn', 'levelUp', 'cardOffer', 'evolveOffer', 'evolve', 'meteorWarn',
+  'luckyBreak', 'knockedOut', 'respawn', 'levelUp', 'cardOffer', 'evolveOffer', 'evolve', 'meteorWarn',
   'meteorImpact', 'meteorFinale', 'eclipseStart', 'swarmStart', 'gravityStart', 'bountyStart', 'moonWake', 'moonDown',
   'shipLand', 'shipBoard', 'deathRay', 'shipCrash', 'joinGame', 'potatoBlast', 'quakeRumble', 'lavaBurst', 'lavaRise', 'lavaFall', 'lavaStomp',
 ]);

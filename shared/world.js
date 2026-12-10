@@ -93,7 +93,6 @@ export const NODE_TYPES = {
   crystal: { hp: 160, xp: 50, respawn: 80, radius: 1.05, height: 2.55 },
   mega: { hp: 600, xp: 130, respawn: 120, radius: 1.5, height: 4.0 },
   spire: { hp: 2400, xp: 900, respawn: 180, radius: 1.6, height: 9.0 },
-  boom: { hp: 26, xp: 10, respawn: 40, radius: 0.9, height: 1.65, blast: { radius: 5, damage: 110, chain: 150 } },
   obsidian: { hp: 150, xp: 90, respawn: 90, radius: 1.5, height: 2.4 },
   core: { hp: 450, xp: 320, respawn: 150, radius: 1.7, height: 3.8 },
 };
@@ -836,12 +835,6 @@ export function makeWorld(seed) {
     for (const p of spots) special(type, p, between(sizes, rand));
     return spots;
   };
-  for (let attempt = 0, made = 0; attempt < 4000 * density && made < 26 * density; attempt++) {
-    const p = randomUnit(), [x, y, z] = p, h = height(x, y, z);
-    if (h < 0.3 || !clear(p) || crowded(x, y, z)) continue;
-    keep({ id: nodes.length, type: 'boom', snowy: false, x, y, z, h, yaw: rng() * Math.PI * 2, scale: 0.9 + rng() * 0.3 });
-    made++;
-  }
   const crowd = (n) => Math.round(n * S * S);
   const megas = scatter('mega', crown, PLACES.crown.megaRing, crowd(PLACES.crown.megas), 4.2, [0.8, 1.25], peak, (p) => [...sentinels, crown].every((q) => units(p, q) > 3.5));
   scatter('crystal', crown, [3.5, 14], crowd(PLACES.crown.crystals), 3, [0.8, 1.3], peak, (p) => [...megas, ...sentinels, crown].every((q) => units(p, q) > 3.4));

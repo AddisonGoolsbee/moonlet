@@ -249,27 +249,6 @@ function obsidian() {
   ]);
 }
 
-const BOOM = [[0, 0.46, 0], [0.46, 0.44, 0.46]];
-const BOOM_SPOTS = [[0.3, 0.2], [1.5, 0.45], [2.7, 0.1], [3.9, 0.5], [5.1, 0.15], [0.9, 0.95], [3.3, 1.0], [5.6, 0.8], [2.1, -0.35], [4.6, -0.3]];
-const BOOM_LEAVES = [
-  [[0.42, 0.05, 0.16], [0, 0.4, -1.35], [0.11, 0.24, 0.05], '#4fae4c'],
-  [[-0.38, 0.05, 0.25], [0, -0.6, 1.35], [0.11, 0.24, 0.05], '#66c659'],
-  [[0.08, 0.05, -0.45], [-1.35, 0, 0], [0.11, 0.24, 0.05], '#4fae4c'],
-  [[0.07, 1.01, 0], [0, 0, -0.7], [0.05, 0.12, 0.025], '#66c659'],
-  [[-0.07, 1.01, 0.02], [0, 0, 0.7], [0.05, 0.12, 0.025], '#4fae4c'],
-  [[0, 1.08, 0], [0, 0.5, 0], [0.035, 0.07, 0.035], glow('#fff3a6', 1.8)],
-];
-
-function boom() {
-  return merge([
-    blob([0, 0, 0], [0.45, 0.08, 0.45], '#3f8f3f', 86),
-    ball(1, '#ff4a26', BOOM[0], BOOM[1]),
-    ...BOOM_SPOTS.map(([azimuth, elevation]) => ball(0.11, '#ffd91f', onBlob(...BOOM, azimuth, elevation, 0.95))),
-    prism(0.05, 0.08, 0.16, 6, '#4fae4c', [0, 0.95, 0]),
-    ...spikes(BOOM_LEAVES),
-  ]);
-}
-
 function stump() {
   return merge([
     trunk(0.19, 0.23, 0.38, '#7a5030'),
@@ -291,7 +270,6 @@ export function buildNodeGeometries() {
     crystal: crystal(),
     stump: stump(),
     obsidian: obsidian(),
-    boom: boom(),
   };
   for (const geo of Object.values(geos)) geo.scale(RESOURCE_SCALE, RESOURCE_SCALE, RESOURCE_SCALE);
   return { ...geos, shard: shard(), mega: mega(), spire: crownSpire(), core: obsidian().scale(2.4, 2.4, 2.4) };

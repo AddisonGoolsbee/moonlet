@@ -13,12 +13,12 @@ import {
 } from './server/planet.js';
 import { broadcast, send, broadcastRoster, shotView, zoneView, snapshot, flushMe, upkeep, startRoom, startServer, logHealth } from './server/net.js';
 import { refreshStats, scoreOf, gainXp, setProgress, refreshEvo, openOffer } from './server/progression.js';
-import { slowed, shipPace, nodeGrid, fire, MAX_SHOTS, launch, SHOT_LEAD, shipRay, SHELL_CEILING, smoulder, ignite, sweepShots } from './server/shots.js';
+import { slowed, shipPace, nodeGrid, fire, MAX_SHOTS, launch, SHOT_LEAD, shipRay, smoulder, ignite, sweepShots } from './server/shots.js';
 import {
   removeCritter, hurtCritter, spawnCritter, refillCritters, tickCritters, populateCritters,
 } from './server/critters.js';
 import {
-  timedIs, holeStrength, becomeMoon, startShip, events, passPotato, endReign, fellGiant, moonStorm, hurtBoss, tickReign, tickEvents, spitLava,
+  timedIs, holeStrength, becomeMoon, startShip, events, passPotato, endReign, fellGiant, moonStorm, tickReign, tickEvents, spitLava,
 } from './server/events.js';
 import { rebalanceBots, fairGame, botClose, botTick, botSense } from './server/bots.js';
 
@@ -54,8 +54,6 @@ const HOLE = { id: 0, name: 'the black hole' };
 const DEV_SHIP_GAP = 12;
 const FIRING_MS = 300;
 export const REWARD = { xp: 1, xpCap: 3, dealt: 1, taken: 0.5, ko: 3, bully: 0.5, death: 1.5, deathLevel: 0.25, stall: 5 };
-
-export const fuses = new Set();
 
 const mending = new Set();
 export let devBots = Infinity;
@@ -561,7 +559,7 @@ export function nearestFoe(owner, p, range, now) {
 function nearestNode(p, range) {
   let best = null, bestGap = range;
   for (const node of nodes) {
-    if (node.hp <= 0 || node.def.blast) continue;
+    if (node.hp <= 0) continue;
     const gap = dist(p, node.p);
     if (gap < bestGap) {
       best = node;
@@ -655,45 +653,12 @@ export function hurtNode(node, damage, owner, now) {
   node.respawnAt = regrowAt(node, now);
   gainXp(owner, node.def.xp * (node.lucky ? LUCKY.xp : 1), 'node');
   node.lucky = false;
-  if (node.def.blast) detonate(node, owner, now);
 }
 
 function mendNodes(now, dt) {
   for (const node of mending) {
     if (node.hp <= 0 || node.hp >= node.def.hp) mending.delete(node);
     else if (now - node.hurtAt >= MEND.delay * 1000) node.hp = Math.min(node.def.hp, node.hp + MEND.rate * node.def.hp * dt);
-  }
-}
-
-function detonate(pod, owner, now) {
-  const { radius, damage, chain } = pod.def.blast;
-  broadcast({ t: 'boom', id: pod.id, p: pod.p.map(r4), r: radius });
-  for (const node of nodes) {
-    if (node.hp <= 0 || dist(pod.p, node.p) > radius) continue;
-    if (!node.def.blast) {
-      hurtNode(node, damage, owner, now);
-    } else if (!node.fuse) {
-      node.fuse = { by: owner.id, at: now + chain };
-      fuses.add(node);
-    }
-  }
-  for (const critter of critters.values()) {
-    if (critter.owner !== owner.id && dist(pod.p, critter.p) <= radius) hurtCritter(critter, damage, owner);
-  }
-  if (moonFoe(owner.id) && dist(pod.p, state.boss.p) <= radius + EVENTS.moon.radius) hurtBoss(damage, owner, now);
-  for (const pl of players.values()) {
-    if (pl === owner || pl.y >= SHELL_CEILING || dist(pod.p, pl.p) > radius) continue;
-    hurtPlayer(pl, damage, owner, now);
-  }
-}
-
-function burnFuses(now) {
-  for (const node of fuses) {
-    if (now < node.fuse.at) continue;
-    const owner = players.get(node.fuse.by);
-    fuses.delete(node);
-    node.fuse = null;
-    if (owner && node.hp > 0) hurtNode(node, node.hp, owner, now);
   }
 }
 
@@ -790,7 +755,6 @@ export function zipStep(pl, now) {
 export function simulate(now, dt) {
   respawnNodes(now);
   mendNodes(now, dt);
-  burnFuses(now);
   for (const pl of players.values()) {
     if (pl.dead && pl.bot && now >= pl.respawnAt) {
       respawn(pl, now);

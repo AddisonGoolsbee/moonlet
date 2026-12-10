@@ -242,7 +242,7 @@ function sparkTarget(from, owner, skip, now) {
   for (const pl of players.values()) if (pl !== owner && !pl.dead && pl.y <= AIR_DODGE && !pl.dashing && !untouchable(pl, now) && !shielded(pl, now)) consider(pl, pl.radius);
   if (moonFoe(owner.id)) consider(state.boss, EVENTS.moon.radius);
   if (best) return best;
-  for (const node of nodes) if (node.hp > 0 && !node.def.blast) consider(node, node.def.radius);
+  for (const node of nodes) if (node.hp > 0) consider(node, node.def.radius);
   return best;
 }
 

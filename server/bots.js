@@ -229,7 +229,6 @@ function botFarms(bot) {
   };
   for (let i = 0; i < nodes.length; i++) {
     const rate = NODE_RATE[i];
-    if (rate < 0) continue;
     if (best.length === 4) {
       const floor = best[3][0] * 0.9999, spare = rate - 6 * floor;
       if (spare <= 0) continue;
