@@ -374,9 +374,10 @@ export function blast(pos, reach, damage, owner, now, powered, spared, top = SHE
     if (push) afflict(owner, critter, dealt, push, now);
     struck.push(critter);
   }
-  if (state.boss !== spared && moonFoe(owner.id) && dist(pos, state.boss.p) < reach + EVENTS.moon.radius) {
+  const boss = state.boss;
+  if (boss !== spared && moonFoe(owner.id) && dist(pos, boss.p) < reach + EVENTS.moon.radius) {
     leech(owner, hurtBoss(damage, owner, now));
-    struck.push(state.boss);
+    struck.push(boss);
   }
   for (const pl of players.values()) {
     if (pl === owner || pl === spared || pl.dead || pl.y >= top || dist(pos, pl.p) >= reach + pl.radius) continue;
