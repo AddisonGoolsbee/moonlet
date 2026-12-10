@@ -19,7 +19,6 @@ const PACK_SPREAD = 2.5;
 export const TOUCH_GAP_S = 0.8;
 const JINK_S = 0.3;
 const BURST_GAP_S = 0.15;
-const SPIT_BAND = [10, 16];
 const CHARGER_GAP = 0.6;
 const MINION_LEASH = 8;
 const ROOKIE_LEVEL = 3;
@@ -28,7 +27,7 @@ export const RAISABLE = new Set(['blob', 'hopper', 'spitter', 'golem', 'sentinel
 const CRITTER_HABITS = {
   blob: { pace: 0.4, go: [2, 4], rest: [0.5, 2], turn: 1.2, jink: 0 },
   hopper: { pace: 0.75, go: [0.3, 0.7], rest: [0.6, 2.2], turn: Math.PI, jink: 1.15 },
-  spitter: { pace: 0.5, go: [2, 4], rest: [1, 2], turn: 1.2, jink: 0 },
+  spitter: { pace: 0.5, go: [2, 4], rest: [1, 2], turn: 1.2, jink: 0, band: [10, 16] },
   golem: { pace: 0.5, go: [3, 6], rest: [1, 3], turn: 1, jink: 0 },
   warden: { pace: 0.4, go: [2, 4], rest: [1, 2], turn: 1.2, jink: 0 },
   golden: { pace: 0.35, go: [1, 3], rest: [0.5, 1.5], turn: 1.5, jink: 0.35 },
@@ -317,6 +316,7 @@ function preyOf(critter, sense, now) {
 }
 
 const radiusOf = (target) => (target.def ? target.def.radius : target === state.boss ? EVENTS.moon.radius : target.radius);
+const reach = (critter, prey) => dist(critter.p, prey.p) - critter.def.radius - radiusOf(prey);
 
 function bite(critter, prey, power, now) {
   if (critter.touchIn > 0 || prey.y >= JUMP_DODGE) return;
@@ -373,6 +373,7 @@ function critterTick(critter, now, dt) {
   critter.phaseLeft -= dt;
   const prey = preyOf(critter, critter.prey ? Infinity : critter.sense * (mad ? ENRAGE.sense : 1), now);
   if (def.shoot) shootTick(critter, prey, now, dt);
+  if (prey && def.touch > 0 && !critter.rush && !critter.smash && reach(critter, prey) < 0) bite(critter, prey, def.touch * (mad ? ENRAGE.touch : 1) * critter.harm, now);
   if (def.speed === 0) return;
   const habits = CRITTER_HABITS[critter.type];
   const line = prey && tangent(critter.p, prey.p);
@@ -383,22 +384,18 @@ function critterTick(critter, now, dt) {
     critter.f = line;
     return;
   }
-  if (line && (def.touch > 0 || def.charge)) {
-    const gap = dist(critter.p, prey.p) - def.radius - radiusOf(prey);
-    if (def.touch > 0 && gap < 0) {
-      critter.f = line;
-      return bite(critter, prey, def.touch * (mad ? ENRAGE.touch : 1) * critter.harm, now);
-    }
-    if (def.charge && gap < CHARGER_GAP) {
-      critter.f = line;
-      if (gap >= 0) return;
-    }
-    dir = def.charge && gap < 0 ? flip(line) : steer(critter, prey, line, now);
-  } else if (line && def.shoot) {
+  if (line && habits.band) {
     const gap = dist(critter.p, prey.p);
     critter.f = line;
-    if (gap >= SPIT_BAND[0] && gap <= SPIT_BAND[1]) return;
-    dir = gap < SPIT_BAND[0] ? flip(line) : steer(critter, prey, line, now);
+    if (gap >= habits.band[0] && gap <= habits.band[1]) return;
+    dir = gap < habits.band[0] ? flip(line) : steer(critter, prey, line, now);
+  } else if (line && (def.touch > 0 || def.charge)) {
+    const gap = reach(critter, prey);
+    if (gap < (def.charge ? CHARGER_GAP : 0)) {
+      critter.f = line;
+      if (!def.charge || gap >= 0) return;
+    }
+    dir = gap < 0 ? flip(line) : steer(critter, prey, line, now);
   } else if (line) {
     if (critter.phaseLeft <= 0) {
       critter.jink = (Math.random() * 2 - 1) * habits.jink;

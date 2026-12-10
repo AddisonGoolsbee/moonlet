@@ -100,14 +100,14 @@ export const NODE_TYPES = {
 export const CRITTERS = {
   blob: { hp: 68, speed: 4.4, radius: 0.8, height: 1.3, touch: 8, xp: 20, sense: 13, count: 24 },
   hopper: { hp: 30, speed: 9.5, radius: 0.4, height: 1.0, touch: 0, xp: 200, sense: 15, count: 14 },
-  spitter: { hp: 82, speed: 2.6, radius: 0.7, height: 1.6, touch: 0, xp: 27, sense: 20, count: 6, shoot: { every: 1.6, damage: 24, speed: 13, range: 17, radius: 0.45, burst: 1 } },
+  spitter: { hp: 82, speed: 2.6, radius: 0.7, height: 1.6, touch: 10, xp: 27, sense: 20, count: 6, shoot: { every: 1.6, damage: 24, speed: 13, range: 17, radius: 0.45, burst: 1 } },
   golem: { hp: 480, speed: 4.6, radius: 1.5, height: 2.9, touch: 45, xp: 190, sense: 18, count: 6, slam: { reach: 4.5, wind: 0.6, radius: 5.5, damage: 66, knock: 6, every: 2.4, leap: { near: 7, far: 16, span: 10, wind: 0.45, seconds: 0.6, every: 3.5 } } },
-  sentinel: { hp: 400, speed: 0, radius: 1.0, height: 3.3, lift: 0.9, touch: 0, xp: 250, sense: 26, count: 0, respawn: 90, shoot: { every: 1.2, damage: 32, speed: 22, range: 28, radius: 0.5, burst: 3 } },
+  sentinel: { hp: 400, speed: 0, radius: 1.0, height: 3.3, lift: 0.9, touch: 20, xp: 250, sense: 26, count: 0, respawn: 90, shoot: { every: 1.2, damage: 32, speed: 22, range: 28, radius: 0.5, burst: 3 } },
   golden: { hp: 120, speed: 10, radius: 0.45, height: 1.1, touch: 0, xp: 400, sense: 18, count: 0 },
   shard: { hp: 60, speed: 0, radius: 0.75, height: 1.6, lift: 0.15, touch: 0, xp: 150, sense: 0, count: 0 },
   warden: { hp: 650, speed: 3.4, radius: 1.7, height: 3.3, touch: 45, xp: 650, sense: 22, count: 0, shoot: { every: 1.2, damage: 38, speed: 20, range: 24, radius: 0.6, burst: 3 } },
   turret: { hp: 65, speed: 0, radius: 0.4, height: 1.0, touch: 0, xp: 20, sense: 16, count: 0, shoot: { every: 0.7, damage: 0.265, speed: 26, range: 16, radius: 0.35, burst: 1 } },
-  charger: { hp: 150, speed: 3.6, radius: 1.0, height: 1.3, touch: 0, xp: 55, sense: 18, count: 6, charge: { range: 14, wind: 0.5, speed: 22, seconds: 0.8, damage: 90, knock: 6, every: 2.2 } },
+  charger: { hp: 150, speed: 3.6, radius: 1.0, height: 1.3, touch: 15, xp: 55, sense: 18, count: 6, charge: { range: 14, wind: 0.5, speed: 22, seconds: 0.8, damage: 90, knock: 6, every: 2.2 } },
   lavagolem: { name: 'the lava golem', hp: 4200, speed: 7.5, radius: 3.2, height: 7.6, touch: 80, xp: 1200, sense: 400, count: 0, slam: { reach: 6.5, wind: 0.8, radius: 8, damage: 110, knock: 9, every: 2.8, leap: { near: 10, far: 22, span: 13, wind: 0.8, seconds: 0.9, every: 4 } } },
 };
 export const CRITTER_KEYS = Object.keys(CRITTERS);
