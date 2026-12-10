@@ -1,0 +1,53 @@
+name: Deploy to spotflop
+on:
+  workflow_run:
+    workflows: [Game checks]
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: deploy-spotflop
+jobs:
+  deploy:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      API: https://spotflop.org/v1/vms/${{ secrets.SPOTFLOP_VM }}
+      TOKEN: ${{ secrets.SPOTFLOP_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: Upload, swap in and restart
+        run: |
+          run() {
+            jq -n --arg c "$1" '{command: $c, timeout: 300}' |
+              curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' -d @- "$API/exec" |
+              tee /dev/stderr | jq -e '.exit_code == 0' > /dev/null
+          }
+          run 'rm -rf /app.next && mkdir /app.next'
+          git archive --format=tar.gz HEAD |
+            curl -fsS -X PUT -H "Authorization: Bearer $TOKEN" --data-binary @- "$API/files?path=/app.next&untar=true"
+          # start.sh is the VM's own, not the repo's. Packages are reinstalled
+          # only when the lockfile changed.
+          run '
+            set -e
+            export PATH=/opt/node/bin:$PATH
+            cd /app
+            same=
+            cmp -s /app.next/package-lock.json package-lock.json && [ -d node_modules ] && same=1
+            find /app -mindepth 1 -maxdepth 1 ! -name node_modules ! -name start.sh -exec rm -rf {} +
+            cp -a /app.next/. /app/
+            rm -rf /app.next
+            [ -n "$same" ] || npm ci --omit=dev --no-audit --no-fund
+          '
+          curl -fsS -X POST -H "Authorization: Bearer $TOKEN" "$API/restart-app"
+          for i in $(seq 30); do
+            curl -fsS -o /dev/null https://moonlet.spotflop.org/ && exit 0
+            sleep 2
+          done
+          echo "moonlet.spotflop.org did not come back" >&2
+          exit 1
