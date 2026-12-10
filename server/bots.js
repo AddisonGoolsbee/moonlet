@@ -133,7 +133,7 @@ const botCanDive = (bot, now) => swimming(bot) && !bot.bot.diving && !hotHands(b
 const botClears = (bot, threat) => bot.stats.jump * threat.tau - (JUMP_GRAVITY * threat.tau * threat.tau) / 2 > threat.alt + threat.r + BOT_CLEARANCE;
 const powers = new WeakMap();
 const critterPower = (def) => {
-  if (!powers.has(def)) powers.set(def, Math.max(def.touch, def.shoot?.damage ?? 0, def.fuse?.damage ?? 0, def.charge?.damage ?? 0, def.slam?.damage ?? 0));
+  if (!powers.has(def)) powers.set(def, Math.max(def.touch, def.shoot?.damage ?? 0, def.charge?.damage ?? 0, def.slam?.damage ?? 0));
   return powers.get(def);
 };
 

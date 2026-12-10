@@ -425,14 +425,6 @@ const FX = {
     tone(v, 'sine', f / 2, 0.28, 0.18, { atk: 0.003 });
     noise(v, 'lowpass', 2000, 0.015, 0.25, { atk: 0.001 });
   },
-  popperFuse(v) {
-    noise(v, 'bandpass', [350, 1600], 0.4, 0.17, { atk: 0.002, hold: 0.25, q: 2 });
-    tone(v, 'sine', [110, 220], 0.4, 0.06, { atk: 0.002, hold: 0.25, vib: [24, 0.1] });
-    for (let i = 0; i < 14; i++) {
-      const x = i / 14;
-      noise(v, 'bandpass', (700 + x * 1600) * (0.8 + v.rand() * 0.4), 0.02, 0.35 + x * 0.35, { at: 0.36 * (1 - (1 - x) ** 1.8), atk: 0.001, q: 6 });
-    }
-  },
   zap(v) {
     const f = hz(choose(v, SHOT_NOTES));
     tone(v, 'sawtooth', f, 0.18, 0.13, { atk: 0.001, det: -10, vib: [75, 0.015], lp: [3200, 500] });
@@ -680,7 +672,7 @@ const LEVEL_DB = {
   jump: 2.4, land: 1.5, dash: 4.7, grapple: 2.1, swimEnter: 1.9, dive: -0.6, surface: 1.0, splash: 1.4, warpIn: -2.6,
   warpOut: -9.1, geyser: -9.7,
   // Critters
-  blobSquish: 0.0, critterDie: 2.0, popperFuse: 4.3, zap: 1.8, raise: 0.5, lavaRoar: -4.8,
+  blobSquish: 0.0, critterDie: 2.0, zap: 1.8, raise: 0.5, lavaRoar: -4.8,
   // Rewards and UI
   xp: 5.5, luckyBreak: -3.8, goldenChime: -2.9, cardOffer: 0.0, cardPick: -2.9, uiDeny: -3.7, countdownTick: 3.3,
   potatoTick: 7.5, potatoToss: 0.8, joinGame: 2.7, plantTurret: -0.2,

@@ -1,6 +1,6 @@
-import { CRITTERS, PLACES, R, PLACE_SCALE, CRITTER_KEYS, noSlows, ABILITY, EVENTS, JUMP_DODGE, SHOT_KIND, ENRAGE } from '../shared/world.js';
+import { CRITTERS, PLACES, R, PLACE_SCALE, CRITTER_KEYS, noSlows, ABILITY, EVENTS, JUMP_DODGE, SHOT_KIND, ENRAGE, CRITTER_MEND } from '../shared/world.js';
 import { SETTINGS } from './config.js';
-import { critters, state, players, shots } from './state.js';
+import { critters, state, players, shots, clock } from './state.js';
 import {
   spawnPoints, highPoints, lm, NO_NODES, bucket, heightAt, world, LAND_MIN, unit, advance, dist, tangent, rotate, cellOf, randomTangent, scatter, between, flip, CRITTER_BODY, r4, SENTINEL_SENSE,
 } from './planet.js';
@@ -24,7 +24,7 @@ const CHARGER_GAP = 0.6;
 const MINION_LEASH = 8;
 const ROOKIE_LEVEL = 3;
 const WARDEN_LEASH = 12;
-export const RAISABLE = new Set(['blob', 'hopper', 'spitter', 'golem', 'sentinel', 'warden', 'popper', 'charger']);
+export const RAISABLE = new Set(['blob', 'hopper', 'spitter', 'golem', 'sentinel', 'warden', 'charger']);
 const CRITTER_HABITS = {
   blob: { pace: 0.4, go: [2, 4], rest: [0.5, 2], turn: 1.2, jink: 0 },
   hopper: { pace: 0.75, go: [0.3, 0.7], rest: [0.6, 2.2], turn: Math.PI, jink: 1.15 },
@@ -32,7 +32,6 @@ const CRITTER_HABITS = {
   golem: { pace: 0.5, go: [3, 6], rest: [1, 3], turn: 1, jink: 0 },
   warden: { pace: 0.4, go: [2, 4], rest: [1, 2], turn: 1.2, jink: 0 },
   golden: { pace: 0.35, go: [1, 3], rest: [0.5, 1.5], turn: 1.5, jink: 0.35 },
-  popper: { pace: 0.5, go: [1, 3], rest: [0.5, 1.5], turn: 1.5, jink: 0 },
   charger: { pace: 0.4, go: [2, 4], rest: [1, 2], turn: 1, jink: 0 },
   lavagolem: { pace: 0.5, go: [3, 6], rest: [1, 2], turn: 1, jink: 0 },
 };
@@ -49,7 +48,7 @@ const critterCount = (def) => Math.round(def.count * CRITTER_SHARE);
 export const WORLD_CRITTERS = Object.values(CRITTERS).reduce((n, def) => n + critterCount(def), 0);
 let nextCritterId = 1;
 
-const CRITTER_HOME = { blob: spawnPoints, hopper: spawnPoints, spitter: spawnPoints, golem: highPoints, popper: spawnPoints, charger: spawnPoints };
+const CRITTER_HOME = { blob: spawnPoints, hopper: spawnPoints, spitter: spawnPoints, golem: highPoints, charger: spawnPoints };
 export const posts = [
   ...lm.sentinels.map((p) => ({ type: 'sentinel', p, wait: CRITTERS.sentinel.respawn, extra: { sense: SENTINEL_SENSE }, left: 0, critter: null })),
   ...lm.lair.map((p, i) => ({ type: i < PLACES.volcano.lair.chargers ? 'charger' : 'golem', p, wait: PLACES.volcano.lair.respawn, extra: { temp: true, anchor: lm.volcano, leash: WARDEN_LEASH * PLACE_SCALE }, left: 0, critter: null })),
@@ -222,7 +221,7 @@ export function spawnCritter(type, p, extra) {
   const critter = {
     id: nextCritterId++, type, ti: CRITTER_KEYS.indexOf(type), def, p, f: randomTangent(p), hp: def.hp,
     owner: 0, minion: false, temp: false, frenzy: false, prey: 0, post: null, anchor: null, leash: WARDEN_LEASH, sense: def.sense, life: Infinity, rage: 0, harm: 1,
-    walker: newWalker(), trail: null, moving: false, phaseLeft: 0, fuseAt: 0, rush: null, rushAt: 0, smash: null, slamAt: 0, leapAt: 0, wakeAt: 0, hits: null, jink: 0, touchIn: 0, burn: null, slows: noSlows(), hunt: false,
+    walker: newWalker(), trail: null, moving: false, phaseLeft: 0, rush: null, rushAt: 0, smash: null, slamAt: 0, leapAt: 0, wakeAt: 0, hurtAt: clock.now(), hits: null, jink: 0, touchIn: 0, burn: null, slows: noSlows(), hunt: false,
     vel: [0, 0, 0], was: p,
     shootIn: def.shoot ? Math.random() * def.shoot.every : 0, burstLeft: 0, burstIn: 0,
     ...extra,
@@ -272,6 +271,7 @@ export function hurtCritter(critter, damage, owner) {
   if (owner?.stats?.execute && critter.hp < ABILITY.execute.below * critter.def.hp) damage *= 1 + owner.stats.execute;
   const dealt = Math.min(critter.hp, damage);
   critter.hp -= dealt;
+  critter.hurtAt = clock.now();
   if (owner?.level < ROOKIE_LEVEL) (critter.foes ??= new Set()).add(owner.id);
   if (critter.hits) critter.hits.set(owner.id, (critter.hits.get(owner.id) || 0) + dealt);
   if (critter.hp > 0) return dealt;
@@ -290,7 +290,7 @@ export function hurtCritter(critter, damage, owner) {
 }
 
 const foeOf = (critter) => ({ id: -1, name: critter.def.name ?? `a ${critter.type}` });
-const hostile = (def) => def.touch > 0 || Boolean(def.shoot || def.slam || def.fuse || def.charge);
+const hostile = (def) => def.touch > 0 || Boolean(def.shoot || def.slam || def.charge);
 export const spared = (critter, pl) => pl.level < ROOKIE_LEVEL && hostile(critter.def) && !critter.foes?.has(pl.id);
 
 function nearestPlayer(critter, range, now) {
@@ -363,6 +363,7 @@ function critterTick(critter, now, dt) {
   if (critter.life <= 0 || (critter.owner > 0 && !players.has(critter.owner))) return removeCritter(critter, 0);
   if (critter.burn) smoulder(critter, dt, (owner, n) => hurtCritter(critter, n, owner));
   if (critter.hp <= 0) return;
+  mend(critter, now, dt);
   if (critter.rage > 0 && (critter.rage -= dt) <= 0) Object.assign(critter, { frenzy: false, prey: 0, harm: 1 });
   if (timedIs('blackhole') && drawIn(critter, now, dt)) return;
   const { def } = critter;
@@ -376,14 +377,13 @@ function critterTick(critter, now, dt) {
   const habits = CRITTER_HABITS[critter.type];
   const line = prey && tangent(critter.p, prey.p);
   let dir = critter.f, speed = def.speed * (mad ? ENRAGE.speed : 1) * (critter.rage > 0 ? EVENTS.swarm.haste : 1) * slowed(critter, now);
-  if (def.fuse && fuse(critter, prey, now)) return;
   if (def.charge && rush(critter, prey, now, dt)) return;
   if (def.slam && smash(critter, prey, now)) return;
   if (line && !onLand(prey.p) && !onLand(advance(critter.p, line, (speed * dt) / R))) {
     critter.f = line;
     return;
   }
-  if (line && (def.touch > 0 || def.fuse || def.charge)) {
+  if (line && (def.touch > 0 || def.charge)) {
     const gap = dist(critter.p, prey.p) - def.radius - radiusOf(prey);
     if (def.touch > 0 && gap < 0) {
       critter.f = line;
@@ -429,6 +429,13 @@ function critterTick(critter, now, dt) {
   critter.f = tangent(critter.p, step.dir);
 }
 
+// Event bosses keep their own health pool and share their experience by hits, so they never heal.
+function mend(critter, now, dt) {
+  const max = critter.def.hp;
+  if (critter.hits || critter.hp >= max || now - critter.hurtAt < CRITTER_MEND.delay * 1000) return;
+  critter.hp = Math.min(max, critter.hp + CRITTER_MEND.rate * max * dt);
+}
+
 function drawIn(critter, now, dt) {
   if (dist(critter.p, state.timed.p) <= EVENTS.blackhole.core) {
     removeCritter(critter, -1);
@@ -438,29 +445,6 @@ function drawIn(critter, now, dt) {
   const to = holePull(critter.p, critter.def.speed * slowed(critter, now), dt);
   if (onLand(to)) critter.p = to;
   return false;
-}
-
-function fuse(critter, prey, now) {
-  const cfg = critter.def.fuse;
-  if (critter.fuseAt) {
-    if (now >= critter.fuseAt) explode(critter, now);
-    return true;
-  }
-  if (!prey || dist(critter.p, prey.p) > cfg.range) return false;
-  critter.fuseAt = now + cfg.seconds * 1000;
-  broadcast({ t: 'warn', id: critter.id, ms: cfg.seconds * 1000 });
-  return true;
-}
-
-function explode(critter, now) {
-  const cfg = critter.def.fuse, owner = players.get(critter.owner);
-  broadcast({ t: 'pop', p: critter.p.map(r4), r: cfg.radius });
-  removeCritter(critter, 0);
-  if (owner) return blast(critter.p, cfg.radius, cfg.damage, owner, now, 0, null, JUMP_DODGE);
-  const source = { id: -1, name: 'a popper' };
-  for (const pl of players.values()) {
-    if (!pl.dead && pl.y < JUMP_DODGE && dist(pl.p, critter.p) <= cfg.radius + pl.radius) hurtPlayer(pl, cfg.damage * critter.harm, source, now);
-  }
 }
 
 function rush(critter, prey, now, dt) {

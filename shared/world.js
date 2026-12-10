@@ -15,7 +15,7 @@ export const UNDERDOG = { perLevel: 0.015, max: 1.5, min: 0.8 };
 export const REIGN = {
   steps: [4000, 6000, 9000, 13000],
   stages: 4,
-  hunters: { every: 18, blobs: [0, 4, 5, 6, 8], poppers: [0, 2, 3, 4, 5], spitters: [0, 2, 3, 4, 5], chargers: [0, 0, 1, 2, 3], golems: [0, 0, 0, 1, 2], near: 22 },
+  hunters: { every: 18, blobs: [0, 4, 5, 6, 8], spitters: [0, 2, 3, 4, 5], chargers: [0, 0, 1, 2, 3], golems: [0, 0, 0, 1, 2], near: 22 },
   barrage: { every: 4, rocks: [0, 0, 1, 2, 3], spread: 7, escape: 1.5 },
   pods: { every: 30, count: [0, 0, 0, 1, 2], gap: [14, 20], life: 40 },
   giant: 0.15,
@@ -81,6 +81,7 @@ export function sunDirection(ms, out) {
 }
 
 export const MEND = { delay: 8, rate: 0.08 };
+export const CRITTER_MEND = { delay: 15, rate: 0.08 };
 
 export const NODE_TYPES = {
   pine: { hp: 30, xp: 9, respawn: 25, radius: 0.75, height: 5.25 },
@@ -98,17 +99,16 @@ export const NODE_TYPES = {
 };
 
 export const CRITTERS = {
-  blob: { hp: 68, speed: 4.4, radius: 0.8, height: 1.3, touch: 8, xp: 12, sense: 13, count: 24 },
-  hopper: { hp: 30, speed: 9.5, radius: 0.4, height: 1.0, touch: 0, xp: 100, sense: 15, count: 14 },
-  spitter: { hp: 82, speed: 2.6, radius: 0.7, height: 1.6, touch: 0, xp: 24, sense: 20, count: 6, shoot: { every: 1.6, damage: 24, speed: 13, range: 17, radius: 0.45, burst: 1 } },
-  golem: { hp: 480, speed: 3.4, radius: 1.5, height: 2.9, touch: 36, xp: 220, sense: 18, count: 6, slam: { reach: 4.5, wind: 0.75, radius: 5, damage: 57, knock: 6, every: 3.2, leap: { near: 7, far: 12, span: 8, wind: 0.75, seconds: 0.75, every: 9 } } },
-  sentinel: { hp: 1050, speed: 0, radius: 1.0, height: 3.3, lift: 0.9, touch: 0, xp: 300, sense: 26, count: 0, respawn: 90, shoot: { every: 1.3, damage: 25, speed: 22, range: 28, radius: 0.5, burst: 3 } },
+  blob: { hp: 68, speed: 4.4, radius: 0.8, height: 1.3, touch: 8, xp: 20, sense: 13, count: 24 },
+  hopper: { hp: 30, speed: 9.5, radius: 0.4, height: 1.0, touch: 0, xp: 200, sense: 15, count: 14 },
+  spitter: { hp: 82, speed: 2.6, radius: 0.7, height: 1.6, touch: 0, xp: 27, sense: 20, count: 6, shoot: { every: 1.6, damage: 24, speed: 13, range: 17, radius: 0.45, burst: 1 } },
+  golem: { hp: 480, speed: 4.6, radius: 1.5, height: 2.9, touch: 45, xp: 190, sense: 18, count: 6, slam: { reach: 4.5, wind: 0.6, radius: 5.5, damage: 66, knock: 6, every: 2.4, leap: { near: 7, far: 16, span: 10, wind: 0.45, seconds: 0.6, every: 3.5 } } },
+  sentinel: { hp: 400, speed: 0, radius: 1.0, height: 3.3, lift: 0.9, touch: 0, xp: 250, sense: 26, count: 0, respawn: 90, shoot: { every: 1.2, damage: 32, speed: 22, range: 28, radius: 0.5, burst: 3 } },
   golden: { hp: 120, speed: 10, radius: 0.45, height: 1.1, touch: 0, xp: 400, sense: 18, count: 0 },
   shard: { hp: 60, speed: 0, radius: 0.75, height: 1.6, lift: 0.15, touch: 0, xp: 150, sense: 0, count: 0 },
   warden: { hp: 650, speed: 3.4, radius: 1.7, height: 3.3, touch: 45, xp: 400, sense: 22, count: 0, shoot: { every: 1.2, damage: 38, speed: 20, range: 24, radius: 0.6, burst: 3 } },
   turret: { hp: 65, speed: 0, radius: 0.4, height: 1.0, touch: 0, xp: 20, sense: 16, count: 0, shoot: { every: 0.7, damage: 0.265, speed: 26, range: 16, radius: 0.35, burst: 1 } },
-  popper: { hp: 40, speed: 6, radius: 0.6, height: 1.1, touch: 0, xp: 18, sense: 16, count: 8, fuse: { range: 2.4, seconds: 0.8, radius: 3.6, damage: 60 } },
-  charger: { hp: 180, speed: 3, radius: 1.0, height: 1.3, touch: 0, xp: 45, sense: 18, count: 6, charge: { range: 11, wind: 0.7, speed: 18, seconds: 0.75, damage: 55, knock: 6, every: 3.5 } },
+  charger: { hp: 240, speed: 3.6, radius: 1.0, height: 1.3, touch: 0, xp: 95, sense: 18, count: 6, charge: { range: 14, wind: 0.5, speed: 22, seconds: 0.8, damage: 60, knock: 6, every: 2.2 } },
   lavagolem: { name: 'the lava golem', hp: 4200, speed: 7.5, radius: 3.2, height: 7.6, touch: 80, xp: 1200, sense: 400, count: 0, slam: { reach: 6.5, wind: 0.8, radius: 8, damage: 110, knock: 9, every: 2.8, leap: { near: 10, far: 22, span: 13, wind: 0.8, seconds: 0.9, every: 4 } } },
 };
 export const CRITTER_KEYS = Object.keys(CRITTERS);
@@ -187,7 +187,7 @@ export const EVENTS = {
   lavagolem: { duration: 75, climb: 3.5, stride: 3.4, print: 2.4, burn: 6, bomb: { every: 1.6, count: 3, spread: 2.5, near: 6, far: 32, warn: 1.4, radius: 4.5, damage: 90, burn: 2.5 } },
   giant: { duration: 40, scale: 2.5, damage: 3, hp: 1.75, xp: 700, survive: 900, camera: 1.6 },
   meteor: { duration: 22, every: 0.2, warn: 1.3, radius: 5.5, damage: 130, burn: 10, burnDps: 45, finaleWarn: 6, finaleRadius: 13, finaleDamage: 700, gentle: { below: 5, share: 0.3 } },
-  swarm: { power: 34, near: [4, 8], rage: 15, haste: 1.5, fury: 1.6, life: 90, mix: { popper: [0.3, 1], spitter: [0.3, 1.5], charger: [0.3, 2.5], golem: [0.08, 6] } },
+  swarm: { power: 34, near: [4, 8], rage: 15, haste: 1.5, fury: 1.6, life: 90, mix: { blob: [0.3, 1], spitter: [0.3, 1.5], charger: [0.3, 2.5], golem: [0.08, 6] } },
   gold: { life: 45 },
   gravity: { duration: 30, scale: 0.35 },
   moon: { duration: 110, descend: 6, radius: 5, hp: 3700, hpPerPlayer: 800, ringEvery: 4, ringShots: 16, shotSpeed: 15, shotRange: 70, shotDamage: 45, shotRadius: 0.75, rockEvery: 3, storm: { every: 18, near: 7, rocks: 2, reach: 40 }, speed: 1.6, xp: 1500 },

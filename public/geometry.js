@@ -600,7 +600,7 @@ function warden() {
   ]);
 }
 
-function popper() {
+export function potatoGeometry() {
   return merge([
     ball(0.5, '#3b3446', [0, 0.5, 0]),
     ball(0.5, '#ff6a2b', [0, 0.52, 0.04], [0.92, 0.6, 0.92]),
@@ -639,7 +639,6 @@ export function buildCritterGeometries() {
     golden: hopper('#ffcf33', '#ff9f1c', true),
     turret: turret(),
     warden: warden(),
-    popper: popper(),
     charger: charger(),
     lavagolem: lava.body,
     lavagolemGlow: lava.glow,

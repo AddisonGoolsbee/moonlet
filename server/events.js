@@ -292,8 +292,8 @@ export function endReign() {
 
 function huntPack(top, stage) {
   const { near } = REIGN.hunters, clump = spawnPointNear(top.p, near);
-  const { blobs, poppers, spitters, chargers, golems } = REIGN.hunters;
-  const pack = [['blob', blobs[stage]], ['popper', poppers[stage]], ['spitter', spitters[stage]], ['charger', chargers[stage]], ['golem', golems[stage]]];
+  const { blobs, spitters, chargers, golems } = REIGN.hunters;
+  const pack = [['blob', blobs[stage]], ['spitter', spitters[stage]], ['charger', chargers[stage]], ['golem', golems[stage]]];
   const size = pack.reduce((n, [, count]) => n + count, 0);
   let out = 0;
   for (const critter of critters.values()) if (critter.hunt) out++;

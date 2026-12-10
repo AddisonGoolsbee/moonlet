@@ -192,9 +192,6 @@ export function updateCritters(dt) {
       sy = 0.9 + Math.abs(Math.sin(c.t * 2)) * 0.18;
     } else if (c.key === 'lavagolem') {
       ({ hop, pitch, roll, sy } = lumber(c, lastP.distanceTo(c.p) * R));
-    } else if (c.key === 'popper') {
-      hop = air * 0.45;
-      sy = 0.8 + air * 0.4;
     } else if (c.key === 'charger') {
       hop = Math.abs(Math.sin(c.t * 3)) * 0.18;
       sy = 0.92 + Math.abs(Math.sin(c.t * 3)) * 0.12;
@@ -221,14 +218,10 @@ export function updateCritters(dt) {
     }
     if (c.dying) sy *= 1 - c.dying * 0.8;
     const warn = performance.now() < c.warnAt + c.warnMs ? clamp((performance.now() - c.warnAt) / c.warnMs, 0, 1) : 0;
-    let swell = 1;
     if (warn > 0) {
       c.flash = Math.max(c.flash, Math.sin(warn * warn * 40) > 0 ? 0.7 : 0);
-      if (c.key === 'popper') swell = 1 + warn * 0.7;
-      else {
-        sy *= 0.8;
-        hop = 0;
-      }
+      sy *= 0.8;
+      hop = 0;
       if (c.key === 'charger') pitch = 0.4 * warn;
     }
     tmpC.copy(c.p).multiplyScalar(R + ground(c.p) + hop);
@@ -238,7 +231,7 @@ export function updateCritters(dt) {
     if (pitch || turn || roll) tmpQ.multiply(tmpQ2.setFromEuler(tmpE.set(-pitch, turn, roll, 'YXZ')));
     const pop = c.grow < 1 ? 1 + 3.4 * Math.pow(c.grow - 1, 3) + 2.4 * Math.pow(c.grow - 1, 2) : 1;
     const kick = c.flash * Math.min(1, (HEFT / CRITTERS[c.key].radius) ** 2);
-    const g = pop * swell * (1 + kick * 0.25) * (1 + c.dying * 0.7);
+    const g = pop * (1 + kick * 0.25) * (1 + c.dying * 0.7);
     tmpS.set(g * (2 - sy), g * sy, g * (2 - sy));
     const mesh = critterMeshes[c.key];
     mesh.setMatrixAt(i, tmpM.compose(tmpC, tmpQ, tmpS));

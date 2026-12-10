@@ -26,7 +26,6 @@ function attacks(def) {
   if (def.shoot) out.push({ hit: def.shoot.damage, every: def.shoot.every, burst: def.shoot.burst });
   if (def.slam) out.push({ hit: def.slam.damage, every: def.slam.every + def.slam.wind });
   if (def.charge) out.push({ hit: def.charge.damage, every: def.charge.every + def.charge.wind + def.charge.seconds });
-  if (def.fuse) out.push({ hit: def.fuse.damage, every: Infinity });
   return out;
 }
 const biggestHit = (def) => Math.max(0, ...attacks(def).map((a) => a.hit));
@@ -48,7 +47,7 @@ function fight(type, level, skill, gap) {
   const critter = spawnCritter(type, there, SETUP[type]?.(there) ?? {}), start = clock.ms;
   while (!bot.dead && critters.has(critter.id) && clock.ms - start < FIGHT_LIMIT_S * 1000) step();
   return {
-    died: bot.dead, killed: critter.by === bot.id, popped: critter.by === 0 && critter.fuseAt > 0,
+    died: bot.dead, killed: critter.by === bot.id,
     seconds: (clock.ms - start) / 1000, bars: tally.harm[`a ${type}`] || 0, xp: CRITTERS[type].xp * bot.stats.xpGain,
   };
 }
@@ -58,18 +57,17 @@ function headToHead(types, levels, runs, skill, gap) {
   for (const type of types) {
     out[type] = {};
     for (const level of levels) {
-      const sum = { died: 0, killed: 0, popped: 0, bars: 0, killSeconds: 0, xp: 0 };
+      const sum = { died: 0, killed: 0, bars: 0, killSeconds: 0, xp: 0 };
       for (let run = 0; run < runs; run++) {
         const r = fight(type, level, skill, gap);
         sum.died += r.died;
         sum.killed += r.killed;
-        sum.popped += r.popped;
         sum.bars += r.bars;
         sum.xp += r.xp;
         if (r.killed) sum.killSeconds += r.seconds;
       }
       out[type][level] = {
-        died: sum.died / runs, killed: sum.killed / runs, popped: sum.popped / runs, bars: sum.bars / runs,
+        died: sum.died / runs, killed: sum.killed / runs, bars: sum.bars / runs,
         killSeconds: sum.killed ? sum.killSeconds / sum.killed : NaN, xp: sum.xp / runs, share: sum.xp / runs / xpNeed(level),
       };
     }
@@ -82,7 +80,7 @@ function worldRun(minutes, skill, total) {
   arena.world = true;
   populateCritters();
   const bots = Array.from({ length: WORLD_BOTS }, () => addBot(clock.ms, HOUSE_BRAIN, skill));
-  const live = new Map(), start = clock.ms, dt = TICK_MS / 1000, row = (type) => (total.types[type] ??= { spawned: 0, minutes: 0, killed: 0, popped: 0, gone: 0 });
+  const live = new Map(), start = clock.ms, dt = TICK_MS / 1000, row = (type) => (total.types[type] ??= { spawned: 0, minutes: 0, killed: 0, gone: 0 });
   let levelMinutes = 0;
   while (clock.ms - start < minutes * 60000) {
     step();
@@ -99,7 +97,6 @@ function worldRun(minutes, skill, total) {
       live.delete(id);
       const r = row(critter.type);
       if (critter.by > 0 && players.has(critter.by)) r.killed++;
-      else if (critter.by === 0 && critter.fuseAt > 0) r.popped++;
       else r.gone++;
     }
     for (const bot of bots) levelMinutes += (bot.level * dt) / 60;
@@ -132,12 +129,12 @@ export function runCritters() {
     h2h = headToHead(types, levels, runs, skill, gap);
     console.log(`\nhead to head: one bot at ${skillName} skill, random legal class and cards, against one critter ${gap} units away on open ground (trees and rocks cleared), ${runs} fights per cell, ${FIGHT_LIMIT_S} s limit`);
     console.log('died: the critter knocked the bot out; killed: the bot killed it; bars: health bars the bot lost per fight; ttk: mean seconds to kill when it did; xp: share of a level the kill pays');
-    const w = [9, 5, 6, 7, 7, 6, 6, 6];
-    console.log(cols(['critter', 'level', 'died', 'killed', 'popped', 'bars', 'ttk', 'xp'], w));
+    const w = [9, 5, 6, 7, 6, 6, 6];
+    console.log(cols(['critter', 'level', 'died', 'killed', 'bars', 'ttk', 'xp'], w));
     for (const type of types) {
       for (const level of levels) {
         const c = h2h[type][level];
-        console.log(cols([type, level, pct(c.died), pct(c.killed), CRITTERS[type].fuse ? pct(c.popped) : '', fixed(c.bars), fixed(c.killSeconds, 1), pct(c.share)], w));
+        console.log(cols([type, level, pct(c.died), pct(c.killed), fixed(c.bars), fixed(c.killSeconds, 1), pct(c.share)], w));
       }
     }
   }
@@ -150,18 +147,18 @@ export function runCritters() {
     console.log(`all causes: ${fixed((world.allDeaths * 10) / world.botMinutes)} deaths and ${fixed((world.allHarm * 10) / world.botMinutes)} health bars lost per 10 bot minutes`);
     console.log('per critter: spawned per run, mean minutes alive, health bars dealt per critter minute and per critter, player deaths per 100 spawned, and how they left');
     console.log('xp/bar: base experience players took from killing it per health bar it dealt; bars/10m and kos/10m: health bars and deaths it costs each bot per 10 minutes');
-    const w = [9, 8, 6, 9, 8, 9, 7, 7, 7, 8, 9, 8];
-    console.log(cols(['critter', 'spawned', 'life', 'bars/min', 'bars/ea', 'kos/100', 'killed', 'popped', 'gone', 'xp/bar', 'bars/10m', 'kos/10m'], w));
+    const w = [9, 8, 6, 9, 8, 9, 7, 7, 8, 9, 8];
+    console.log(cols(['critter', 'spawned', 'life', 'bars/min', 'bars/ea', 'kos/100', 'killed', 'gone', 'xp/bar', 'bars/10m', 'kos/10m'], w));
     for (const type of types) {
       const r = world.types[type];
       if (!r) {
         console.log(cols([type, 0, '-', '-', '-', '-', '-', '-', '-', '-'], w));
         continue;
       }
-      const left = r.killed + r.popped + r.gone;
+      const left = r.killed + r.gone;
       console.log(cols([
         type, fixed(r.spawned / worlds, 1), fixed(r.minutes / r.spawned, 1), fixed(world.harm[type] / r.minutes, 3), fixed(world.harm[type] / r.spawned, 3),
-        fixed((100 * world.deaths[type]) / r.spawned), pct(r.killed / left), CRITTERS[type].fuse ? pct(r.popped / left) : '', pct(r.gone / left),
+        fixed((100 * world.deaths[type]) / r.spawned), pct(r.killed / left), pct(r.gone / left),
         world.harm[type] > 0.005 ? Math.round((r.killed * CRITTERS[type].xp) / world.harm[type]) : '-', fixed((world.harm[type] * 10) / world.botMinutes, 3), fixed((world.deaths[type] * 10) / world.botMinutes, 3),
       ], w));
     }

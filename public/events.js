@@ -12,7 +12,7 @@ import { LASER } from './shots.js';
 import { nearness, eye } from './camera.js';
 import { guide } from './ui.js';
 import { me } from './motion.js';
-import { buildCritterGeometries } from './geometry.js';
+import { potatoGeometry } from './geometry.js';
 import { addCrack } from './quake.js';
 
 export const meteors = new Map();
@@ -343,7 +343,7 @@ export function updateGiant() {
 
 export function updatePotato(dt, now) {
   if (!potato.mesh) {
-    potato.mesh = new THREE.Mesh(buildCritterGeometries().popper, propMaterial);
+    potato.mesh = new THREE.Mesh(potatoGeometry(), propMaterial);
     potato.halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTexture([[64, 64, 64, 1]]), color: '#ff3b2e', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
     scene.add(potato.mesh, potato.halo);
   }

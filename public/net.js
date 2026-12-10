@@ -436,10 +436,9 @@ const handlers = {
     if (!c) return;
     c.warnAt = performance.now();
     c.warnMs = m.ms;
-    if (c.key === 'popper') telegraph(c, ringMark(c.p, CRITTERS.popper.fuse.radius + PLAYER_RADIUS, ringFor(c.owner)), 0);
     if (CRITTERS[c.key].slam) telegraph(c, ringMark(m.to ? new THREE.Vector3(m.to[0], m.to[1], m.to[2]).normalize() : c.p, CRITTERS[c.key].slam.radius + PLAYER_RADIUS, ringFor(c.owner)), m.air || 0, Boolean(m.to));
     if (c.key === 'charger') telegraph(c, laneMark(CRITTERS.charger.radius + PLAYER_RADIUS, CRITTERS.charger.charge.speed * CRITTERS.charger.charge.seconds, ringFor(c.owner)), CRITTERS.charger.charge.seconds * 1000);
-    play(c.key === 'popper' ? 'popperFuse' : c.key === 'lavagolem' ? 'lavaRoar' : 'stomp', nearness(c.p) * (c.key === 'lavagolem' ? 1 : 0.6));
+    play(c.key === 'lavagolem' ? 'lavaRoar' : 'stomp', nearness(c.p) * (c.key === 'lavagolem' ? 1 : 0.6));
   },
   zap(m) {
     const pts = m.p.map((p) => tmpB.set(p[0], p[1], p[2]).normalize().clone());
