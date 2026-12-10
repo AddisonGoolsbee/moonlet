@@ -56,6 +56,8 @@ https://moonlet.csroom.org runs on iad0, CS Room's primary host (`ssh root@iad0.
 - So every push to `main` is live within about 10 seconds, and each deploy restarts the server, which disconnects everyone playing.
 - Caddy on iad0 proxies `moonlet.csroom.org` to port 8787. That site is a `caddy_extra_sites` entry in the csroom repo's `infra/inventory/hosts.yml`; a hand edit to the live Caddyfile is lost on the next Ansible run. The two systemd units and the pull script are hand installed on iad0 and are not in any repo.
 
+https://moonlet.spotflop.org runs on a spotflop VM (`SPOTFLOP_VM`, with its token in `SPOTFLOP_TOKEN`, both repo secrets). After Game checks pass on a push to `main`, `.github/workflows/spotflop.yml` uploads the commit to `/app/releases/<sha>` and runs `tools/spotflop/deploy.sh`, which points `/app/current` at it and sends SIGHUP to `run.js`. `run.js` holds the port and starts the new release beside the old one, which keeps answering until the new one is listening, so no request fails during a deploy; players on the old world reconnect into the new one. A release that crashes on start is logged as `reload-failed` and the old one keeps serving. The VM's log is `/var/log/app.log`. When the VM is replaced, move the name with `PUT /v1/vms/<new id>/domains/moonlet.spotflop.org` and update both secrets.
+
 For a freeze, read the game and deploy journals over the same time window. For example, for 12:50 PM Seattle time on December 9:
 
 ```sh

@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "eslint public shared server sim server.js rooms.js brain.js && node --test test/*.test.js",
+    "test": "eslint public shared server sim server.js rooms.js run.js brain.js && node --test test/*.test.js",
     "test:multiplayer": "sh tools/smoke",
     "start": "node --max-semi-space-size=2 server.js",
     "dev": "PORT=${PORT:-$(tools/port)} MOONLET_DEV=1 node server.js"
