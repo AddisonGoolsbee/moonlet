@@ -1119,86 +1119,124 @@ export class Avatar {
 }
 
 const MOON_RADIUS = 5;
-const MOON_CRATERS = [
-  [0.3, 0.9, 0.25, 0.3],
-  [-0.7, 0.55, 0.4, 0.22],
-  [0.85, 0.15, -0.5, 0.26],
-  [-0.2, -0.25, -0.95, 0.3],
-  [-0.85, -0.5, -0.1, 0.2],
-  [0.9, -0.4, 0.2, 0.17],
-  [0.2, -0.6, -0.8, 0.19],
-  [0.7, 0.45, 0.6, 0.15],
-  [-0.5, 0.25, 0.85, 0.16],
-  [0.1, 0.5, -0.85, 0.2],
-];
+const FACE_TILT = 0.35;
+const FORWARD = new THREE.Vector3(0, 0, 1);
+const WHITE = new THREE.Color(1, 1, 1);
+
+const onFace = (u, e, r, out = new THREE.Vector3()) => out.set(r * Math.sin(u) * Math.cos(e), r * Math.sin(e), r * Math.cos(u) * Math.cos(e));
+const faceAngle = (a, b) => Math.acos(clamp(a.dot(b), -1, 1));
+
+const EYE_U = 0.36, EYE_E = 0.17, EYE_R = 1.15, EYE_SUNK = 3.95, EYE_OUT = 4.2, SOCKET = 0.3;
+const EYES = [1, -1].map((side) => ({ side, dir: onFace(side * EYE_U, EYE_E, 1) }));
+const CHEEKS = [1, -1].map((side) => onFace(side * 0.62, -0.2, 1));
+
+const MOUTH_E = -0.4, MOUTH_U = 0.6, MOUTH_STEPS = 16, MOUTH_ROWS = 4, MOUTH_WIDEST = 0.4;
+const grin = (u) => MOUTH_E + 0.16 * u * u + 0.55 * u ** 4 + 0.07 * u;
+const gape = (u) => 1 - (u / MOUTH_U) ** 4;
+const inMouth = (u, e) => Math.abs(u) < MOUTH_U + 0.06 && e < grin(u) + 0.05 && e > grin(u) - MOUTH_WIDEST * gape(u) - 0.06;
+
+const MOON_CRATERS = [];
+for (let i = 0; MOON_CRATERS.length < 16; i++) {
+  const y = 1 - (2 * (i + 0.5)) / 40, ring = Math.sqrt(1 - y * y), a = i * 2.39996 + hash(i, 4, 1, 7);
+  const dir = new THREE.Vector3(Math.cos(a) * ring, y, Math.sin(a) * ring).normalize();
+  if (faceAngle(dir, FORWARD) < 1.15 || hash(i, 9, 2, 5) < 0.35) continue;
+  MOON_CRATERS.push({ dir, size: 0.18 + 0.22 * hash(i, 5, 5, 1) ** 2 });
+}
+for (const [u, e, size] of [[-0.62, 0.78, 0.2], [0.95, 0.6, 0.17], [-1.02, -0.25, 0.18], [0.25, 1.02, 0.15], [0.98, -0.5, 0.12]]) {
+  MOON_CRATERS.push({ dir: onFace(u, e, 1), size });
+}
+
+const PALE = new THREE.Color('#dfe2f2'), DUSK = new THREE.Color('#b0b5d1'), HOLLOW = new THREE.Color('#c6cae2');
+
+function relief(dir) {
+  let radius = MOON_RADIUS * (1 + 0.012 * Math.sin(dir.x * 9 + 1) * Math.sin(dir.y * 8 + 2) * Math.sin(dir.z * 10 + 3));
+  let tone = PALE;
+  for (const { dir: c, size } of MOON_CRATERS) {
+    const d = faceAngle(dir, c) / size;
+    if (d < 1) {
+      radius -= 0.16 * (1 - d * d);
+      tone = DUSK;
+    }
+  }
+  for (const cheek of CHEEKS) radius += 0.2 * Math.exp(-(faceAngle(dir, cheek) ** 2) / 0.04);
+  for (const { dir: eye } of EYES) {
+    const d = faceAngle(dir, eye) / SOCKET;
+    if (d < 1) {
+      radius = Math.min(radius, MOON_RADIUS) - 0.22 * (1 - d * d);
+      tone = HOLLOW;
+    }
+  }
+  const e = Math.asin(clamp(dir.y, -1, 1)), u = Math.atan2(dir.x, dir.z);
+  if (dir.z > 0 && inMouth(u, e)) radius = Math.min(radius, MOON_RADIUS + 0.02);
+  return { radius, tone };
+}
 
 function moonGeometry() {
-  const geo = new THREE.IcosahedronGeometry(1, 7);
+  const geo = new THREE.IcosahedronGeometry(1, 12);
   const pos = geo.attributes.position;
-  const craters = MOON_CRATERS.map(([x, y, z, size]) => ({ dir: new THREE.Vector3(x, y, z).normalize(), size }));
-  const pale = new THREE.Color('#dfe2f2');
-  const dusk = new THREE.Color('#b0b5d1');
   const v = new THREE.Vector3();
   const centroid = new THREE.Vector3();
   const color = [];
   for (let i = 0; i < pos.count; i += 3) {
     centroid.set(0, 0, 0);
     for (let j = i; j < i + 3; j++) centroid.add(v.fromBufferAttribute(pos, j));
-    centroid.normalize();
-    const base = craters.some((crater) => centroid.angleTo(crater.dir) < crater.size) ? dusk : pale;
+    const { tone } = relief(centroid.normalize());
     const k = 0.97 + 0.06 * hash(i, 3, 5, 9);
-    for (let j = 0; j < 3; j++) color.push(base.r * k, base.g * k, base.b * k);
+    for (let j = 0; j < 3; j++) color.push(tone.r * k, tone.g * k, tone.b * k);
   }
   for (let i = 0; i < pos.count; i++) {
     v.fromBufferAttribute(pos, i);
-    let radius = MOON_RADIUS * (1 + 0.012 * Math.sin(v.x * 9 + 1) * Math.sin(v.y * 8 + 2) * Math.sin(v.z * 10 + 3));
-    for (const crater of craters) {
-      const d = v.angleTo(crater.dir) / crater.size;
-      if (d < 1) radius -= 0.14 * (1 - d * d);
-    }
-    v.multiplyScalar(radius);
+    v.multiplyScalar(relief(v).radius);
     pos.setXYZ(i, v.x, v.y, v.z);
   }
+  geo.deleteAttribute('uv');
   geo.computeVertexNormals();
   geo.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
   return geo;
 }
 
-const MOUTH_STEPS = 12;
+const mouthPoint = new THREE.Vector3();
+
+function mouthGeometry() {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute((MOUTH_STEPS + 1) * (MOUTH_ROWS + 1) * 3, 3));
+  const index = [];
+  for (let i = 0; i < MOUTH_STEPS; i++) {
+    for (let j = 0; j < MOUTH_ROWS; j++) {
+      const k = i * (MOUTH_ROWS + 1) + j, n = k + MOUTH_ROWS + 1;
+      index.push(k, k + 1, n + 1, k, n + 1, n);
+    }
+  }
+  geo.setIndex(index);
+  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), MOON_RADIUS + 1);
+  return geo;
+}
 
 function shapeMouth(geometry, open) {
   const pos = geometry.attributes.position;
-  const radius = MOON_RADIUS + 0.12;
-  const rim = [];
   for (let i = 0; i <= MOUTH_STEPS; i++) {
-    const u = (i / MOUTH_STEPS) * 2 - 1;
-    const middle = (i % 2 ? 0.05 : -0.05) - 0.07 * u * u;
-    const half = (0.012 + 0.055 * Math.sqrt(1 - u * u)) * open;
-    rim.push([middle + half, middle - half].map((elevation) => [
-      radius * Math.sin(u * 0.42) * Math.cos(elevation),
-      radius * Math.sin(elevation),
-      radius * Math.cos(u * 0.42) * Math.cos(elevation),
-    ]));
-  }
-  for (let i = 0; i < MOUTH_STEPS; i++) {
-    const [a, b] = rim[i];
-    const [c, d] = rim[i + 1];
-    [a, b, d, a, d, c].forEach((p, j) => pos.setXYZ(i * 6 + j, ...p));
+    const u = MOUTH_U * ((i / MOUTH_STEPS) * 2 - 1);
+    for (let j = 0; j <= MOUTH_ROWS; j++) {
+      onFace(u, grin(u) - (open * gape(u) * j) / MOUTH_ROWS, MOON_RADIUS + 0.06, mouthPoint);
+      pos.setXYZ(i * (MOUTH_ROWS + 1) + j, mouthPoint.x, mouthPoint.y, mouthPoint.z);
+    }
   }
   pos.needsUpdate = true;
 }
 
-const EYE_RADIUS = 2.1;
-const EYE_SUNK = 2.55;
-const EYE_OUT = 3.6;
+function browGeometry(seed) {
+  const geo = lumpy(seed).scale(1.5, 0.55, 0.6);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) pos.setZ(i, pos.getZ(i) - (pos.getX(i) ** 2) / (2 * MOON_RADIUS));
+  return faceted(geo);
+}
+
 const LID_ARC = 1.14;
-const FORWARD = new THREE.Vector3(0, 0, 1);
-const WHITE = new THREE.Color(1, 1, 1);
-const tilt = new THREE.Quaternion();
-const IRIS = new THREE.Color('#ff5a1f');
-const IRIS_GLOW = new THREE.Color('#c43a00');
+const IRIS = new THREE.Color('#ffa01c');
+const IRIS_GLOW = new THREE.Color('#d24f00');
 const PILOT_IRIS = new THREE.Color('#3fe6ff');
 const PILOT_GLOW = new THREE.Color('#0aa6d6');
+const tilt = new THREE.Quaternion();
 
 const faceted = (geometry) => {
   geometry.computeVertexNormals();
@@ -1232,51 +1270,55 @@ export class MoonBoss {
       return material;
     };
     const mesh = (parent, geometry, material) => {
-      this.geometries.push(geometry);
+      if (!this.geometries.includes(geometry)) this.geometries.push(geometry);
       const m = new THREE.Mesh(geometry, material);
       parent.add(m);
       return m;
     };
-    const cap = (lift, angle) =>
-      new THREE.SphereGeometry(EYE_RADIUS + lift, 28, 6, 0, Math.PI * 2, 0, angle).rotateX(Math.PI / 2);
+    const cap = (lift, angle, rings) =>
+      new THREE.SphereGeometry(EYE_R + lift, 24, rings, 0, Math.PI * 2, 0, angle).rotateX(Math.PI / 2);
     const lid = (phiStart) =>
-      faceted(new THREE.SphereGeometry(EYE_RADIUS + 0.1, 5, 10, phiStart, LID_ARC).rotateZ(-Math.PI / 2).toNonIndexed());
-
-    mesh(this.group, moonGeometry(), lit({ vertexColors: true }));
+      faceted(new THREE.SphereGeometry(EYE_R + 0.1, 6, 10, phiStart, LID_ARC).rotateZ(-Math.PI / 2).toNonIndexed());
 
     this.face = new THREE.Group();
-    this.face.rotation.x = Math.PI / 4;
+    this.face.rotation.x = FACE_TILT;
     this.group.add(this.face);
 
-    this.eye = new THREE.Group();
-    this.face.add(this.eye);
-    mesh(this.eye, new THREE.SphereGeometry(EYE_RADIUS, 32, 20), lit({ color: '#fdf8ee' }));
+    mesh(this.face, moonGeometry(), lit({ vertexColors: true }));
+    const ink = flat('#2a2140');
+    this.gap = mesh(this.face, mouthGeometry(), ink);
 
-    this.gaze = new THREE.Group();
-    this.eye.add(this.gaze);
-    mesh(this.gaze, cap(0.02, 0.56), lit({ color: '#8f1d0a' }));
-    mesh(this.gaze, cap(0.04, 0.47), lit({ color: IRIS }, IRIS_GLOW));
+    const ball = new THREE.SphereGeometry(EYE_R, 24, 14);
+    const white = lit({ color: '#fbfbff' }, '#3c4058');
+    const ring = lit({ color: '#7a1c08' });
+    const iris = lit({ color: IRIS }, IRIS_GLOW);
     this.iris = this.toon[this.toon.length - 1];
-    this.pupil = mesh(this.gaze, cap(0.06, 0.2), flat('#190c12'));
-    mesh(this.gaze, cap(0.08, 0.06), flat('#ffffff')).rotation.set(-0.15, 0.17, 0);
-
-    const lidSkin = lit({ color: '#cdd1e6' });
-    this.lidUp = mesh(this.eye, lid(Math.PI / 2 - LID_ARC), lidSkin);
-    this.lidDown = mesh(this.eye, lid(Math.PI / 2), lidSkin);
-
-    const browRock = lit({ color: '#b0b5d1' });
-    this.brows = [1, -1].map((side) => {
-      const brow = mesh(this.face, faceted(lumpy(90 + side)), browRock);
-      brow.scale.set(1.35, 0.4, 0.55);
-      return brow;
+    const pupil = flat('#1a1226');
+    const glint = flat('#ffffff');
+    const lidSkin = lit({ color: '#c3c8e2' });
+    const lash = new THREE.TorusGeometry(EYE_R + 0.1, 0.08, 4, 18, Math.PI).rotateX(Math.PI / 2);
+    const shapes = { ring: cap(0.02, 0.62, 4), iris: cap(0.04, 0.55, 4), pupil: cap(0.06, 0.2, 1), glint: cap(0.08, 0.06, 1), up: lid(Math.PI / 2 - LID_ARC), down: lid(Math.PI / 2) };
+    this.eyes = EYES.map(({ side, dir }) => {
+      const eye = new THREE.Group();
+      eye.quaternion.setFromUnitVectors(FORWARD, dir);
+      this.face.add(eye);
+      mesh(eye, ball, white);
+      const gaze = new THREE.Group();
+      eye.add(gaze);
+      mesh(gaze, shapes.ring, ring);
+      mesh(gaze, shapes.iris, iris);
+      const dot = mesh(gaze, shapes.pupil, pupil);
+      mesh(gaze, shapes.glint, glint).rotation.set(-0.2, 0.2, 0);
+      const lids = new THREE.Group();
+      lids.rotation.z = side * 0.4;
+      eye.add(lids);
+      const up = mesh(lids, shapes.up, lidSkin);
+      mesh(up, lash, ink);
+      return { side, dir, eye, gaze, pupil: dot, up, down: mesh(lids, shapes.down, lidSkin) };
     });
 
-    const jaw = new THREE.Group();
-    jaw.rotation.x = 0.66;
-    this.face.add(jaw);
-    const crack = new THREE.BufferGeometry();
-    crack.setAttribute('position', new THREE.Float32BufferAttribute(MOUTH_STEPS * 18, 3));
-    this.mouth = mesh(jaw, crack, flat('#22141f'));
+    const browRock = lit({ color: '#8d93bd' });
+    this.brows = [1, -1].map((side) => mesh(this.face, browGeometry(90 + side), browRock));
 
     this.pose();
   }
@@ -1287,32 +1329,29 @@ export class MoonBoss {
     const rise = smoothstep(a, 0, 0.4);
     const open = smoothstep(a, 0.3, 1) * (1 - Math.sin(Math.PI * this.blink));
 
-    this.face.visible = a > 0;
-    this.eye.position.z = lerp(EYE_SUNK, EYE_OUT, rise);
-    this.lidUp.rotation.x = -(0.62 - 0.22 * this.pilot) * open;
     this.iris.material.color.copy(IRIS).lerp(PILOT_IRIS, this.pilot);
     this.iris.glow.copy(IRIS_GLOW).lerp(PILOT_GLOW, this.pilot);
-    this.lidDown.rotation.x = 0.5 * open;
-    this.gaze.rotation.set(
-      0.1 + 0.16 * Math.sin(t * 0.53 + 2) + 0.06 * Math.sin(t * 1.7),
-      0.3 * Math.sin(t * 0.37) + 0.1 * Math.sin(t * 1.3 + 1),
-      0,
-    );
-    this.pupil.scale.setScalar(1 - 0.45 * this.hit).setZ(1);
+    const gx = 0.08 + 0.12 * Math.sin(t * 0.53 + 2) + 0.05 * Math.sin(t * 1.7);
+    const gy = 0.22 * Math.sin(t * 0.37) + 0.08 * Math.sin(t * 1.3 + 1);
+    for (const eye of this.eyes) {
+      eye.eye.position.copy(eye.dir).multiplyScalar(lerp(EYE_SUNK, EYE_OUT, rise));
+      eye.up.rotation.x = -(0.5 - 0.15 * this.rage + 0.12 * this.pilot) * open;
+      eye.down.rotation.x = 0.78 * open;
+      eye.gaze.rotation.set(gx, gy, 0);
+      eye.pupil.scale.setScalar(1 - 0.4 * this.hit).setZ(1);
+    }
 
     this.brows.forEach((brow, i) => {
       const side = i ? -1 : 1;
-      const elevation = lerp(0.66, 0.57, a) - 0.05 * this.rage + this.pilot * (i ? 0.02 : 0.1);
-      brow.position
-        .set(Math.sin(side * 0.29) * Math.cos(elevation), Math.sin(elevation), Math.cos(side * 0.29) * Math.cos(elevation));
+      onFace(side * 0.33, EYE_E + lerp(0.34, 0.28, a) - 0.05 * this.rage + this.pilot * 0.06, 1, brow.position);
       brow.quaternion
         .setFromUnitVectors(FORWARD, brow.position)
-        .multiply(tilt.setFromAxisAngle(FORWARD, side * lerp(0.3 + 0.3 * a + 0.35 * this.rage, -0.15, this.pilot)));
-      brow.position.multiplyScalar(lerp(4.1, MOON_RADIUS + 0.12, rise));
+        .multiply(tilt.setFromAxisAngle(FORWARD, side * lerp(0.3 + 0.2 * a + 0.25 * this.rage, -0.1, this.pilot)));
+      brow.position.multiplyScalar(lerp(4.75, MOON_RADIUS + 0.05, rise));
     });
 
-    this.mouth.position.z = -0.4 * (1 - rise);
-    shapeMouth(this.mouth.geometry, (0.2 + 0.8 * smoothstep(a, 0.4, 1)) * (1 + 0.15 * Math.sin(t * 2.3)) + 0.6 * this.hit);
+    const chatter = 0.03 * this.rage * (0.5 + 0.5 * Math.sin(t * 31));
+    shapeMouth(this.gap.geometry, lerp(0.035, 0.12, smoothstep(a, 0.3, 1)) + 0.2 * this.hit + chatter);
   }
 
   setAwake(a) {
