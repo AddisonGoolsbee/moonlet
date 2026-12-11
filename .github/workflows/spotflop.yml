@@ -37,4 +37,4 @@ jobs:
           git archive --format=tar.gz HEAD |
             curl -fsS -X PUT -H "Authorization: Bearer $TOKEN" --data-binary @- "$API/files?path=/app/releases/$SHA&untar=true"
           run "sh /app/releases/$SHA/tools/spotflop/deploy.sh $SHA"
-          curl -fsS -o /dev/null https://moonlet.spotflop.org/
+          curl -fsS -o /dev/null https://moonlet.spotflop.dev/
