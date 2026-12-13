@@ -173,7 +173,8 @@ function predictHit(s, to) {
     }
     for (const p of avatars.values()) {
       if (p.id === s.owner || p.dead || p.prot || p.pilot || p.under || spent(p)) continue;
-      if (s.kind !== SHOT_KIND.boulder && ((p.id === me.id ? performance.now() < me.dashUntil : p.dashing) || p.y > AIR_DODGE)) {
+      const dashing = p.id === me.id ? performance.now() < me.dashUntil : p.dashing;
+      if (dashing || (s.kind !== SHOT_KIND.boulder && p.y > AIR_DODGE)) {
         if (p.id === me.id && !s.dodged && overlaps(alt, s.reach, 0, PLAYER_HEIGHT * p.size) && shotPos.distanceTo(p.p) * R < (s.reach + PLAYER_RADIUS * p.size) * SURE) dodge(s, p);
         continue;
       }

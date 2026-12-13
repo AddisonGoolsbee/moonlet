@@ -239,7 +239,7 @@ function sparkTarget(from, owner, skip, now) {
     }
   };
   for (const critter of critters.values()) if (critter.owner !== owner.id) consider(critter, critter.def.radius);
-  for (const pl of players.values()) if (pl !== owner && !pl.dead && pl.y <= AIR_DODGE && !pl.dashing && !untouchable(pl, now) && !shielded(pl, now)) consider(pl, pl.radius);
+  for (const pl of players.values()) if (pl !== owner && !pl.dead && pl.y <= AIR_DODGE && !untouchable(pl, now) && !shielded(pl, now)) consider(pl, pl.radius);
   if (moonFoe(owner.id)) consider(state.boss, EVENTS.moon.radius);
   if (best) return best;
   for (const node of nodes) if (node.hp > 0) consider(node, node.def.radius);
@@ -328,7 +328,7 @@ function firstHit(shot, owner, from, to, now) {
   }
   for (const pl of players.values()) {
     const rock = shot.kind === SHOT_KIND.boulder;
-    if (pl === owner || pl.dead || untouchable(pl, now) || (!rock && (pl.dashing || pl.y > AIR_DODGE)) || !unseen(shot, pl)) continue;
+    if (pl === owner || pl.dead || untouchable(pl, now) || (!rock && pl.y > AIR_DODGE) || !unseen(shot, pl)) continue;
     consider(firstTouch(shot, from, to, pl.p, shot.r + pl.radius, pl.y, pl.y + pl.tall), pl, 'player');
   }
   return hit;

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { R, ASCEND, EVENTS, ABILITY, JUMP_COOLDOWN, slowShare } from '../shared/world.js';
+import { R, ASCEND, EVENTS, ABILITY, JUMP_COOLDOWN, SWIM, slowShare } from '../shared/world.js';
 import { hud } from './hud.js';
 import { coach } from './coach.js';
 import { audio as sound } from './audio.js';
@@ -24,6 +24,7 @@ const hitFrom = { dir: new THREE.Vector3(), until: 0 };
 export const reign = { id: 0, stage: 0, mine: false, resting: false };
 
 const pips = document.getElementById('pips'), pipJump = document.getElementById('pip-jump'), pipJumpFill = document.getElementById('pip-jump-fill');
+const pipDive = document.getElementById('pip-dive'), pipDiveFill = document.getElementById('pip-dive-fill');
 
 const pipAbility = document.getElementById('pip-ability'), pipAbilityLabel = document.getElementById('pip-ability-label');
 let knownAbility = null;
@@ -153,6 +154,11 @@ export function updatePips(now) {
   pipJump.classList.toggle('is-on', grounded && (cooling < 1 || popping));
   pipJump.classList.toggle('is-ready', popping);
   pipSet('dash', `${(clamp(cooling, 0, 1) * 100).toFixed(1)} 100`, (v) => pipJumpFill.setAttribute('stroke-dasharray', v));
+  const afloat = me.swimming && !me.diving && !me.pilot, refill = 1 - (me.diveAt - now) / (SWIM.diveCooldown * 1000);
+  const surfaced = afloat && refill >= 1 && now - me.diveAt < 350;
+  pipDive.classList.toggle('is-on', afloat && (refill < 1 || surfaced));
+  pipDive.classList.toggle('is-ready', surfaced);
+  pipSet('dive', `${(clamp(refill, 0, 1) * 100).toFixed(1)} 100`, (v) => pipDiveFill.setAttribute('stroke-dasharray', v));
   const { label, ready } = abilityState(now);
   pipAbility.classList.toggle('is-on', label !== null);
   if (label === null) return;

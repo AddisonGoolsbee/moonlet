@@ -111,6 +111,22 @@ export function drift(pos, vel, color, size) {
   pNext = (pNext + 1) % P_MAX;
 }
 
+const COMET_RATE = 120;
+const COMET_COLORS = ['#fff6c2', '#ffd23a', '#ff8a1a', '#ff4a0a'];
+
+export function cometTrail(a, dt) {
+  a.cometT = (a.cometT ?? 0) + dt * COMET_RATE;
+  const count = Math.min(12, Math.floor(a.cometT));
+  a.cometT -= count;
+  const size = a.size ?? 1;
+  for (let i = 0; i < count; i++) {
+    tmpA.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(1.4 * size).add(a.av.group.position).addScaledVector(a.p, 0.9 * size);
+    tmpC.copy(a.f).multiplyScalar(-(7 + Math.random() * 7)).addScaledVector(a.p, 1.5 + Math.random() * 3);
+    drift(tmpA, tmpC, COMET_COLORS[Math.floor(Math.random() * COMET_COLORS.length)], (2.4 + Math.random() * 1.6) * size);
+  }
+  if (Math.random() < dt * 14) flashEffect(tmpA.copy(a.av.group.position).addScaledVector(a.p, 0.9 * size), 0.8 * size, 2.2 * size, 0.18, '#ff9a2e');
+}
+
 export function surgeBurst(a) {
   if (!a) return;
   ringEffect(a.p, R + ground(a.p) + 0.25, 0.6, 2.6, 0.35, '#ffe9a0', false);

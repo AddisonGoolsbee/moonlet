@@ -1511,6 +1511,14 @@ body:not(.is-playing) .pointer {
   opacity: 1;
 }
 
+.pip--dive .pip__fill {
+  stroke: #6fd3ff;
+}
+
+.pip--dive.is-ready .pip__track {
+  fill: #6fd3ff;
+}
+
 @keyframes pip-pop {
   from { scale: 1; opacity: 1; }
   40% { scale: 1.35; opacity: 1; }

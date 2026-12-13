@@ -3,7 +3,7 @@ import { SWIM, diveScale, R } from '../shared/world.js';
 import { Avatar } from './models.js';
 import { state } from './state.js';
 import { tmpColor, scene, avatars, tangentize, tmpA, tmpB, tmpC, clamp, camera, ground, roster, orient, Y_AXIS, critters } from './scene.js';
-import { burst, drift, ringEffect, healStreamer } from './effects.js';
+import { burst, drift, ringEffect, healStreamer, cometTrail } from './effects.js';
 import { play } from './sound.js';
 import { hopOf, JUMP_SHOW } from './shots.js';
 import { boss, hill } from './events.js';
@@ -116,7 +116,9 @@ export function updateAvatars(dt) {
     if (mine && me.warp) a.av.group.scale.setScalar(a.size * Math.max(0.03, me.warp === 1 ? 1 - me.warpT / 0.65 : me.warpT / 0.5));
     else if (dying) a.av.group.scale.setScalar(a.shown * (dying < 0.6 ? 1 + dying * 0.6 : 1.36 * (1 - (dying - 0.6) / 0.4) + 0.01));
     else a.av.group.scale.set(a.shown * (1 + 0.1 * q), a.shown * (1 - 0.12 * q), a.shown * (1 + 0.16 * q)).multiplyScalar(1 + JUMP_SHOW.grow * hop);
-    a.av.update(dt, { height: Math.max(0, lift), moving: mine ? me.moving : a.mv === 1, recoil: a.recoil, airborne: up, dash: mine ? performance.now() < me.dashUntil : a.dashing, swim: wet && !under, dive: under, vy: a.vy ?? 0, speed: mine ? me.pace : 1, glide: mine ? me.air?.k === 0 : a.gliding });
+    const dashing = !a.dead && (mine ? performance.now() < me.dashUntil : a.dashing);
+    if (dashing) cometTrail(a, dt);
+    a.av.update(dt, { height: Math.max(0, lift), moving: mine ? me.moving : a.mv === 1, recoil: a.recoil, airborne: up, dash: dashing, swim: wet && !under, dive: under, vy: a.vy ?? 0, speed: mine ? me.pace : 1, glide: mine ? me.air?.k === 0 : a.gliding });
     if (a.id === state.leaderId && !a.dead && !mine && a !== killcam.watched) {
       beam.visible = true;
       beam.position.copy(a.p).multiplyScalar(R + ground(a.p) + 36);

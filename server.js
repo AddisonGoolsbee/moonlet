@@ -161,7 +161,7 @@ function land(pl, now, at = now) {
   pl.air = null;
   pl.y = 0;
   pl.landAt = at;
-  stomp(pl, now);
+  if (!pl.popping) stomp(pl, now);
 }
 
 function hop(pl, was, now) {
@@ -184,7 +184,7 @@ function dive(pl, was, now) {
   tellAir(pl, now);
 }
 
-function surface(pl, now, pop) {
+export function surface(pl, now, pop) {
   Object.assign(pl, { diveUntil: 0, under: false, surfacedAt: now, y: 0 });
   if (!pop) return;
   fly(pl, SWIM.pop, GRAVITY, now);
@@ -289,7 +289,7 @@ export const regrowAt = (node, now) => now + (rushing() ? RUSH_REGROW_MS : node.
 export const isDiving = (pl) => pl.under && !pl.dead;
 export const isProtected = (pl, now) => !pl.dead && now < pl.protectedUntil;
 export const shielded = (pl, now) => !pl.dead && now < pl.shieldUntil;
-export const untouchable = (pl, now) => pl.piloting || isDiving(pl, now) || isProtected(pl, now);
+export const untouchable = (pl, now) => pl.piloting || pl.dashing || isDiving(pl, now) || isProtected(pl, now);
 export const inSprings = (pl) => !pl.air && dist(pl.p, lm.springs) <= PLACES.springs.radius * PLACE_SCALE;
 export const eclipsed = () => state.timed !== null && state.timed.k === 'eclipse';
 export const moonFoe = (id) => state.boss !== null && state.boss.state === 2 && state.boss.pilot !== id;

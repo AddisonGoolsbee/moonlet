@@ -13,7 +13,7 @@ import {
 import {
   addPlayer, devBots, removePlayer, REWARD, untouchable, swimming, hotHands, runSpeed, firingPace,
   shielded, isProtected, inSprings, isGiant, eclipsed,
-  sizeFor, act, zipStep, fly, fall, canAscend, moonFoe,
+  sizeFor, act, zipStep, fly, fall, canAscend, moonFoe, surface,
 } from '../server.js';
 import { uniqueName } from './net.js';
 import { scoreOf, evolve, takeCard, outfit, classesAt } from './progression.js';
@@ -128,7 +128,7 @@ const targetable = (pl, now) => !pl.dead && !untouchable(pl, now);
 const quarry = (bot) => (timedIs('giant') && state.timed.target !== bot.id ? players.get(state.timed.target) : timedIs('lavagolem') ? critters.get(state.timed.target) : null);
 const bossFight = () => timedIs('giant') || timedIs('lavagolem');
 const botLive = (thing, now) => (thing.def ? thing.hp > 0 : targetable(thing, now));
-const botCanJump = (bot, now) => bot.y === 0 && !bot.air && !bot.bot.diving && now - bot.landAt >= JUMP_COOLDOWN * 1000;
+const botCanJump = (bot, now) => bot.y === 0 && !bot.air && !bot.bot.diving && !swimming(bot) && now - bot.landAt >= JUMP_COOLDOWN * 1000;
 const botCanDive = (bot, now) => swimming(bot) && !bot.bot.diving && !hotHands(bot) && now - bot.surfacedAt >= SWIM.diveCooldown * 1000;
 const botClears = (bot, threat) => bot.stats.jump * threat.tau - (JUMP_GRAVITY * threat.tau * threat.tau) / 2 > threat.alt + threat.r + BOT_CLEARANCE;
 const powers = new WeakMap();
@@ -565,7 +565,7 @@ function botDive(bot, now, wanted) {
   if (s.diving) {
     if (now < s.diving && swimming(bot)) return;
     s.diving = 0;
-    Object.assign(bot, { y: 0, under: false, surfacedAt: now });
+    surface(bot, now, true);
     return;
   }
   if (!wanted || !botCanDive(bot, now)) return;
