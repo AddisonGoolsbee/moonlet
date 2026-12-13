@@ -221,7 +221,7 @@ export const CLASSES = {
   gatling: { name: 'Gatling', tier: 2, from: 'sprayer', desc: 'Hold fire to spin up: fire rate climbs, but you walk slower. Let go for a steady pace.', bans: ['charge'], mods: { maxHp: 1.4, damage: 0.889, fireRate: 0.625, range: 1.125, spread: 0.16, ramp: 2.5, fireSlow: 0.6 } },
   bruiser: { name: 'Bruiser', tier: 1, from: 'sprout', desc: 'Tough and fast, with a short gun. Jump on things: your landing hits everything nearby.', mods: { maxHp: 1.36, moveSpeed: 1.09, damage: 0.792, range: 0.6, jump: 1.3, stomp: 44 } },
   comet: { name: 'Comet', tier: 2, from: 'bruiser', desc: 'Right mouse or Shift: a blazing dash. Nothing can hurt you, you burn what you touch, and it ends in a shockwave.', mods: { maxHp: 1.0, damage: 1.0, dash: 1 } },
-  pogo: { name: 'Pogo', tier: 2, from: 'bruiser', desc: 'Leap sky-high. Shots pass under you and your landing shakes the ground.', mods: { maxHp: 1.06, damage: 1.6, jump: 2, stomp: 52 } },
+  pogo: { name: 'Pogo', tier: 2, from: 'bruiser', desc: 'Leap sky-high. Shots pass under you and your landing shakes the ground.', mods: { maxHp: 1.15, damage: 1, jump: 2, stomp: 68 } },
   keeper: { name: 'Keeper', tier: 1, from: 'sprout', desc: 'Three fireflies circle you. Their slow fireballs pass through everything and set it on fire. They rest while you swim.', mods: { maxHp: 1.18, damage: 0.75, drones: 3 } },
   shepherd: { name: 'Shepherd', tier: 2, from: 'keeper', desc: 'Critters you knock out get back up and fight for you, up to 20.', mods: { maxHp: 1.2, damage: 1.03, raise: 20 } },
   gardener: { name: 'Gardener', tier: 2, from: 'keeper', desc: 'Right mouse or Shift: plant a turret sprout, up to 3. A fourth firefly joins you.', mods: { maxHp: 1.08, damage: 1.05, drones: 4, turrets: 3 } },
@@ -230,7 +230,7 @@ export const CLASSES = {
   stasis: { name: 'Stasis', tier: 2, from: 'mirror', desc: 'Right mouse or Shift: freeze time around you for 3.5 seconds and raise a shield that bounces shots back for 2.5 seconds. Enemy shots and enemies inside crawl.', mods: { damage: 1.12, maxHp: 1.35, stasis: 7.22 } },
   lobber: { name: 'Lobber', tier: 1, from: 'sprout', desc: 'Lobs slow shells over everything. They hit hard where they burst. Tilt the camera to choose where.', bans: ['drill', 'blast', 'big'], mods: { maxHp: 0.862, damage: 3.02, fireRate: 0.324, range: 0.9, lob: 1, splash: 2.78 } },
   gloop: { name: 'Gloop', tier: 2, from: 'lobber', desc: 'Your shells also leave a sticky puddle for 3 seconds. Enemies in it are slowed and take damage.', bans: ['drill', 'blast', 'big'], mods: { maxHp: 1.2, range: 1.055, splash: 3, goo: 1 } },
-  bertha: { name: 'Bertha', tier: 2, from: 'lobber', desc: 'Trades shells for one enormous rolling boulder that flattens everything in its path. Only a high jump clears it.', bans: ['drill'], mods: { maxHp: 1.06, damage: 2.3, fireRate: 0.528, shotRadius: 5.67, shotSpeed: 0.7, range: 1.33, pierce: 99, boulder: 1, lob: 0, splash: 0 } },
+  bertha: { name: 'Bertha', tier: 2, from: 'lobber', desc: 'Trades shells for one enormous rolling boulder that flattens everything in its path. Only a high jump clears it.', bans: ['drill'], mods: { maxHp: 1.15, damage: 2.5, fireRate: 0.528, shotRadius: 5.67, shotSpeed: 0.7, range: 1.33, pierce: 99, boulder: 1, lob: 0, splash: 0 } },
 };
 export const CLASS_KEYS = Object.keys(CLASSES);
 export const evolutionsOf = (classId) => CLASS_KEYS.filter((id) => CLASSES[id].from === classId);
