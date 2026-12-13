@@ -53,7 +53,7 @@ Balance runs also take a handicap: `--skill` on `--duel` and `--matrix`, `--skil
 
 `tools/combos.js` measures every card on every class against the same class without it. `duel` plays mirror duels where one side holds the card for certain. A duel cannot show what a card does against a crowd (Splitter's shots skip the target that set them off), so `ffa` puts four of the class among wild critters for two minutes, two of them holding the card.
 
-In the `ideal` setups a Shepherd starts with 6 raised critters, not the 20 it can hold. On top of what the brain chooses, a Comet bot dashes when a shot it noticed is a quarter of a second away, because the brains were trained before the dash let shots pass through.
+In the `ideal` setups a Shepherd starts with 6 raised critters, not the 20 it can hold. On top of what the brain chooses, a Comet bot dashes when a shot it noticed is a quarter of a second away, because the brains were trained before the dash let shots pass through. The brains also rarely use abilities, so the body plays the jumpers the way people do: a dash bot dashes through the player or critter it is fighting once the dash reaches it, and a stomp bot jumps when it can land on its target and steers onto it in the air. Without this, Bruiser, Comet and Pogo only looked balanced because bots could jump straight out of water and stomp from the pop at the end of a dive (fixed 2026-12-13).
 
 ## Training
 

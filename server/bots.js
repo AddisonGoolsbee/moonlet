@@ -679,6 +679,29 @@ function botMoon(bot) {
   }
 }
 
+// A dash bot dashes through the player or critter it is fighting once the dash reaches it, and a stomp bot jumps when it can land on one, steering onto it, the way people play them.
+function botStrike(bot, now) {
+  const prey = order.target;
+  if (bot.piloting || bot.zip || bot.bot.diving || !prey || (players.get(prey.id) !== prey && critters.get(prey.id) !== prey)) return;
+  const toward = tangent(bot.p, prey.p), gap = dist(bot.p, prey.p), stride = botStride(bot, now);
+  if (!toward) return;
+  if (bot.stats.dash > 0 && now < bot.dashUntil) {
+    order.heading = toward;
+    return;
+  }
+  if (bot.stats.dash > 0 && now >= bot.actAt && !swimming(bot) && gap <= stride * ABILITY.dash.speed * ABILITY.dash.time) {
+    order.act = true;
+    order.heading = toward;
+    return;
+  }
+  if (bot.stats.stomp <= 0) return;
+  if (bot.air) order.heading = toward;
+  else if (botCanJump(bot, now) && gap <= (stride * 2 * bot.stats.jump) / JUMP_GRAVITY) {
+    order.jump = true;
+    order.heading = toward;
+  }
+}
+
 function botEvade(bot, now) {
   const shot = bot.bot.incoming;
   if (bot.stats.dash > 0 && !bot.piloting && shot && !shot.shell && !shot.rock && shot.tau <= BOT_DASH_S && now >= bot.actAt) order.act = true;
@@ -699,6 +722,7 @@ export function botTick(bot, now, dt) {
   mindOrder(bot, now);
   botHunt(bot, now);
   botMoon(bot);
+  botStrike(bot, now);
   botBrace(bot, now);
   botEvade(bot, now);
   botBody(bot, now, dt);
